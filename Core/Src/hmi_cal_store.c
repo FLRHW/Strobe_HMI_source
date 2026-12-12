@@ -39,7 +39,7 @@ bool hmi_cal_handle_ecc_nmi(void)
         offset < NV_START - FLASH_BASE || offset >= NV_END - FLASH_BASE)
         return false;
     read_error = true;
-    FLASH->ECCR = (ecc & FLASH_ECCR_ECCCIE) | FLASH_ECCR_ECCD | FLASH_ECCR_ECCC;
+    FLASH->ECCR = (ecc & FLASH_ECCR_ECCIE) | FLASH_ECCR_ECCD | FLASH_ECCR_ECCC;
     __DSB();
     return true;
 }
@@ -72,7 +72,7 @@ static bool read_slot(void *context, uint32_t slot, HmiCalRecord *r)
             uint32_t offset = ecc & FLASH_ECCR_ADDR_ECC;
             if (!(ecc & FLASH_ECCR_SYSF_ECC) &&
                 offset >= NV_START - FLASH_BASE && offset < NV_END - FLASH_BASE)
-                FLASH->ECCR = (ecc & FLASH_ECCR_ECCCIE) | FLASH_ECCR_ECCC;
+                FLASH->ECCR = (ecc & FLASH_ECCR_ECCIE) | FLASH_ECCR_ECCC;
             read_error = true;
         }
         if (read_error) break;
@@ -96,7 +96,10 @@ bool hmi_cal_save(const HmiTouchCalibration *cal)
 {
     HmiCalRecord r;
     if (!geometry_ok() || !hmi_cal_record_make(&r, cal)) return false;
+    // An unrelated ECC indication must not be interpreted as a full journal.
+    if (FLASH->ECCR & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCC)) return false;
     HmiCalScan scan = hmi_cal_scan(read_slot, NULL);
+    if (FLASH->ECCR & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCC)) return false;
     if (scan.found && memcmp(&scan.cal, cal, sizeof *cal) == 0) return true;
     uint32_t slot = scan.next_slot > attempted_end ? scan.next_slot : attempted_end;
     if (HAL_FLASH_Unlock() != HAL_OK) return false;

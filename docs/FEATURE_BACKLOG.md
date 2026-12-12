@@ -106,10 +106,10 @@ Additional known issues: see PROJECT_HANDOVER.md. No changes to main repositorie
 
 | IDs | Status | Evidence / remaining checks |
 |---|---|---|
-| H46, H47, H48, H49, H50, H52 | Implemented; ARM build passed; final hardware validation pending | Initialisation, GPIO conflicts, RX ring/nonblocking parser, wrap-safe timing, validity mask. Latest refactor not bench-tested. |
-| H37, H38 | Implemented; pure logic offline-tested; ARM build passed | Legacy TX encoding, both complete receive layouts, CRC and format confirmation. No protocol changes/probes; reconfirm after loss. Bench compatibility checks pending. |
-| H54 | Implemented; offline/ARM build verified | Dedicated UART, encoder, parameter, measurement and screen modules; hmi.c coordinates application. Bench regression pending. |
-| H55 | Implemented; native regression tests and ARM CI passed | Tests for CRC, default TX, frames/recovery, rollover, encoder thresholds/patterns/bounce, parameter selection and bounds, telemetry mapping/validity. Actual peripheral/board tests pending. |
+| H46, H47, H48, H49, H50, H52 | Implemented; ARM build and owner functional regression passed | Initialisation, GPIO conflicts, RX ring/nonblocking parser, wrap-safe timing, validity mask. Targeted electrical/timing checks not separately performed. |
+| H37, H38 | Implemented; offline/ARM build and owner installed-board communication regression passed | Both layouts tested offline; installed-board reception/recovery passed, exact main firmware variant and separate both-format bench tests not supplied. |
+| H54 | Implemented; offline/ARM build and owner functional regression passed | Dedicated UART, encoder, parameter, measurement and screen modules; hmi.c coordinates application. |
+| H55 | Implemented; native regression, ARM CI and owner functional checklist passed | Host tests and 10/10 functional checks. Targeted peripheral timing and both-format bench tests not separately verified. |
 | Stages 2–4 | Planned | H09/H10 now approved, duration wording only. |
 
 ### Owner smoke-test update (2026-12-12)
@@ -126,4 +126,7 @@ First CI run 48993273827: native tests and pinned compiler installation passed; 
 CI fallback verified by successful run 48993575820; full target build and native tests passed, no uploaded artifacts. Baseline FLASH 55,744 B, SRAM 18,824 B. Stage 1 follow-up: investigate four ILI9341 driver warnings (two misleading-indentation, two char-subscript); H54/H55 and detailed hardware validation remain in progress. No changes to feature priorities.
 
 ### Stage 1 latest (2026-12-12)
-All ten Stage 1 backlog items implemented in source. Final CI 48994602858 (source e65d2bf9b2831de0bc01e94cae282d4da6bfb56d) passed native regression and full ARM build, 0 firmware compiler/linker warnings, FLASH 56,508 B/SRAM 18,792 B, 0 uploaded artifacts. Four previous display warnings fixed; DMA buffer and underline defects corrected. Stage 1 bench validation remains open; no claims of hardware validation of this refactor. Complete supervised bench regression before Stage 2; see SESSION_STATE. Stage priorities unchanged, H56 deferred.
+All ten Stage 1 backlog items implemented in source. Final CI 48994602858 (source e65d2bf9b2831de0bc01e94cae282d4da6bfb56d) passed native regression and full ARM build, 0 firmware compiler/linker warnings, FLASH 56,508 B/SRAM 18,792 B, 0 uploaded artifacts. Four previous display warnings fixed; DMA buffer and underline defects corrected. Stage 1 functional bench regression subsequently passed all ten owner-reported checks; see SESSION_STATE for scope and limitations. Stage 2 ready. Stage priorities unchanged, H56 deferred.
+
+### Stage 1 acceptance — 2026-12-12
+**Complete at agreed scope.** Owner reported 10/10 functional regression passes for latest Stage 1 checklist: display/startup, requested values, encoders, buttons/digits, underline, limits, 60 s expiry, telemetry, UART reconnection and responsiveness. No abnormal behavior reported. Exact flashed commit/conditions and separate both-format electrical/protocol checks not supplied. See SESSION_STATE for full checklist. Next stage H01/H02/H04/H07 ready on owner request; all other priorities unchanged. Documentation only.

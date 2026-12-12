@@ -1,13 +1,13 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 1 implementation complete; bench validation pending (2026-12-12)
+## Current status — Stage 1 complete; Stage 2 ready (2026-12-12)
 
-Working branch dev2. Firmware source candidate e65d2bf9b2831de0bc01e94cae282d4da6bfb56d, based on d8a201e12900f6c9548ef000b6a555655d53ee54, validated on dev2-check/stage1-modules before fast-forward integration with this documentation-only commit. Obtain current HEAD with git rev-parse HEAD. Older records below are historical, not current next actions.
+Working branch dev2. Firmware source candidate e65d2bf9b2831de0bc01e94cae282d4da6bfb56d, based on d8a201e12900f6c9548ef000b6a555655d53ee54, validated on dev2-check/stage1-modules before fast-forward integration at 8c3b4076b566d506bf07232536591b187fe77194. Obtain current HEAD with git rev-parse HEAD. Older records below are historical, not current next actions.
 
 ### Implemented
 - H54: hmi.c now coordinates ADC, timer, scheduling and application state; UART/DMA transport is hmi_uart.c, encoder ADC binning/debounce/pattern recognition hmi_encoder.c, measurement decoding/validity hmi_measurements.h, requested settings/selection hmi_parameters.h, dashboard rendering hmi_screen.c. Existing LL/HAL dependencies and main-board command wire order, units, bounds, defaults and nominal 200 ms transmission cadence retained. No H09/H10 UI change or other Stage 2–4 features started.
 - Transport retains 128-entry timestamped RX ring and bounded nonblocking parsing; foreground callbacks separate transport from measurements. Final idle-frame check snapshots ring/clock with interrupts masked and defers closure for pending DMA completion/error. Loss invalidates telemetry and clears format confirmation, requiring two valid matching frames again. Main-side loss-of-link/output behavior unchanged.
-- Encoder thresholds, sample settling, direction patterns and repeated-button behavior retained; parameter selection, 5 ms adjustment gate, 500 ms button gate, 60 s selection expiry and existing digit limits moved into tested model. Actual ADC timing and interaction require hardware checks.
+- Encoder thresholds, sample settling, direction patterns and repeated-button behavior retained; parameter selection, 5 ms adjustment gate, 500 ms button gate, 60 s selection expiry and existing digit limits moved into tested model. Owner reports functional encoder interaction passed; detailed ADC timing not measured.
 - Display driver: resolved four original warnings; unsigned glyph indices for the existing 256 glyph table; wait before reusing shared SPI DMA buffer; underline erase fills from buffer offset zero, uses correct exclusive end and clips to screen; bound string/drawing dimensions. No intentional dashboard layout change. Physical SPI timing/CS behavior not validated or redesigned. H21/H22 overrange and stale-age behavior still future Stage 4.
 - CubeIDE generated Debug source/object lists updated for new C files. No tracked firmware binaries modified or regenerated, no main-board repo changes.
 
@@ -16,12 +16,30 @@ Working branch dev2. Firmware source candidate e65d2bf9b2831de0bc01e94cae282d4da
 - Final candidate e65d2bf9b2831de0bc01e94cae282d4da6bfb56d: CI run https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48994602858 SUCCESS, native ASan/UBSan regression tests, verified Arm GNU Toolchain 14.3.Rel1 GCC 14.3.1, complete ARM compile/link, zero compiler/linker warnings, tracked-file check, zero uploaded artifacts. FLASH 56,508/65,536 B (86.22%, 9,028 B free, +764 B versus original CI baseline); SRAM 18,792/32,768 B (57.35%, 13,976 B free, -32 B versus baseline). Debug -O0/no LTO; no optimization flags changed. SRAM includes linker-reserved heap/stack, not measured peak stack usage.
 - Native command: gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_hmi_logic.c Core/Src/hmi_encoder.c -o /tmp/test-hmi && /tmp/test-hmi
 - H55 regression tests cover legacy command bytes/CRC, both telemetry layouts, invalid/partial/oversize/prefix frames, recovery, rollover, encoder threshold boundaries and direction sequences, bounce/button, parameter defaults/gates/digit wrapping/saturation/selection expiry and legacy-vs-extended mapping/validity. No hardware simulation of DMA, ADC or LCD; full target build is not hardware validation.
-- Prior owner-reported powered smoke test was on earlier Stage 1 firmware, not this refactor. No hardware test of final candidate yet. Existing tracked Debug ELF/objects are historical; build fresh from source.
+- Prior owner-reported powered smoke test was on earlier Stage 1 firmware, not this refactor. The subsequent owner-reported regression of the latest Stage 1 revision passed all ten checks; see below. Existing tracked Debug ELF/objects are historical; build fresh from source.
+
+### Hardware regression — owner reported (2026-12-12)
+
+| Check | Result |
+|---|---|
+| Display starts correctly, with no missing labels or corruption | PASS |
+| All three requested parameters display correctly | PASS |
+| All three encoders increase and decrease their respective parameters | PASS |
+| Encoder buttons select and change the highlighted digit | PASS |
+| Digit-selection underline is drawn and erased correctly | PASS |
+| Parameter limits remain unchanged | PASS |
+| Digit highlighting expires after 60 seconds | PASS |
+| Main-board measurements are received and displayed correctly | PASS |
+| UART communication recovers after interruption | PASS |
+| No unexpected resets, freezes or significant loss of responsiveness | PASS |
+
+**10/10 PASS.** Owner-reported functional regression, not independently witnessed. Report submitted in response to the checklist for dev2 HEAD 8c3b4076b566d506bf07232536591b187fe77194 (firmware source e65d2bf9b2831de0bc01e94cae282d4da6bfb56d); exact flashed SHA, installed main firmware variant, supply/HV conditions, test duration and instrumentation not explicitly supplied. Earlier powered smoke test was on a previous revision; do not assume the same conditions for this test. Both packet formats, CRC fault injection and exact on-wire command timing/bytes were not separately bench-verified; protocol logic has offline coverage. Physical SPI/ADC/DMA timing, long-term reliability and main-board safety behavior are not certified by these results.
+
+The agreed functional Stage 1 acceptance checklist is complete. All ten Stage 1 items are implemented, independent native tests and full ARM build passed, and owner functional hardware regression passed. Stage 1 closed at this scope; residual limitations above remain recorded, not additional acceptance blockers.
 
 ### Next actions
-1. Owner clean build in STM32CubeIDE on dev2, verify no stale generated files, then supervised low-voltage HMI bench test with HV disconnected/independent safeguards: boot labels and values, digits and underline for each of three encoders, button/rotation and idle expiry, current measurement rendering, UART loss/recovery and compatibility with installed main firmware. If possible, simulated 10-byte/19-byte packet tests and CRC corruption using a low-voltage UART source. Verify transmitted request encoding unchanged. Do not infer actual main-board safety from HMI behavior. Record exact commit, conditions and results.
-2. Stage 1 code and independent offline/ARM verification complete; close hardware validation when evidence available before moving to Stage 2. Keep stage 2–4 priorities and H56 deferred as agreed.
-3. Continue using exact-candidate CI gate or local pinned ARM compiler; preserve memory baseline and zero warning goal. Update docs after every significant change and hardware test. No scheduled CI or artifacts. No firmware updates to main-board or other branches.
+1. Begin agreed Stage 2 (H01 touchscreen driver/calibration, H02 USB CDC application interface, H04 status LED, H07 encoder acceleration) when owner requests development. Verify touch-controller identity, fitted hardware and jumper configuration before enabling touch; preserve shared SPI ownership, current wire compatibility and safe testing constraints. USB read-only by default; status LED is not a safety indicator. Stage 3/4 scope unchanged; H56 deferred as agreed.
+2. Continue exact-candidate CI or local pinned ARM compiler gate, memory baseline and zero compiler warning goal. Update handover, backlog and session state after significant changes or hardware tests. No new compiled binaries, CI artifacts, scheduled CI, or main-board updates. Record future targeted hardware evidence separately.
 
 
 ---

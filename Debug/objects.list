@@ -1,6 +1,7 @@
 "./Core/Src/ILI9341_driver.o"
 "./Core/Src/fonts.o"
 "./Core/Src/hmi.o"
+"./Core/Src/hmi_screen.o"
 "./Core/Src/hmi_uart.o"
 "./Core/Src/hmi_encoder.o"
 "./Core/Src/main.o"

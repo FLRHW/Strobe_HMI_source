@@ -8,6 +8,7 @@ C_SRCS += \
 ../Core/Src/ILI9341_driver.c \
 ../Core/Src/fonts.c \
 ../Core/Src/hmi.c \
+../Core/Src/hmi_screen.c \
 ../Core/Src/hmi_uart.c \
 ../Core/Src/hmi_encoder.c \
 ../Core/Src/main.c \
@@ -21,6 +22,7 @@ OBJS += \
 ./Core/Src/ILI9341_driver.o \
 ./Core/Src/fonts.o \
 ./Core/Src/hmi.o \
+./Core/Src/hmi_screen.o \
 ./Core/Src/hmi_uart.o \
 ./Core/Src/hmi_encoder.o \
 ./Core/Src/main.o \
@@ -34,6 +36,7 @@ C_DEPS += \
 ./Core/Src/ILI9341_driver.d \
 ./Core/Src/fonts.d \
 ./Core/Src/hmi.d \
+./Core/Src/hmi_screen.d \
 ./Core/Src/hmi_uart.d \
 ./Core/Src/hmi_encoder.d \
 ./Core/Src/main.d \
@@ -51,7 +54,7 @@ Core/Src/%.o Core/Src/%.su Core/Src/%.cyclo: ../Core/Src/%.c Core/Src/subdir.mk
 clean: clean-Core-2f-Src
 
 clean-Core-2f-Src:
-	-$(RM) ./Core/Src/ILI9341_driver.cyclo ./Core/Src/ILI9341_driver.d ./Core/Src/ILI9341_driver.o ./Core/Src/ILI9341_driver.su ./Core/Src/fonts.cyclo ./Core/Src/fonts.d ./Core/Src/fonts.o ./Core/Src/fonts.su ./Core/Src/hmi.cyclo ./Core/Src/hmi.d ./Core/Src/hmi.o ./Core/Src/hmi.su ./Core/Src/hmi_uart.cyclo ./Core/Src/hmi_uart.d ./Core/Src/hmi_uart.o ./Core/Src/hmi_uart.su ./Core/Src/hmi_encoder.cyclo ./Core/Src/hmi_encoder.d ./Core/Src/hmi_encoder.o ./Core/Src/hmi_encoder.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/stm32g4xx_hal_msp.cyclo ./Core/Src/stm32g4xx_hal_msp.d ./Core/Src/stm32g4xx_hal_msp.o ./Core/Src/stm32g4xx_hal_msp.su ./Core/Src/stm32g4xx_it.cyclo ./Core/Src/stm32g4xx_it.d ./Core/Src/stm32g4xx_it.o ./Core/Src/stm32g4xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32g4xx.cyclo ./Core/Src/system_stm32g4xx.d ./Core/Src/system_stm32g4xx.o ./Core/Src/system_stm32g4xx.su
+	-$(RM) ./Core/Src/ILI9341_driver.cyclo ./Core/Src/ILI9341_driver.d ./Core/Src/ILI9341_driver.o ./Core/Src/ILI9341_driver.su ./Core/Src/fonts.cyclo ./Core/Src/fonts.d ./Core/Src/fonts.o ./Core/Src/fonts.su ./Core/Src/hmi.cyclo ./Core/Src/hmi.d ./Core/Src/hmi.o ./Core/Src/hmi.su ./Core/Src/hmi_screen.cyclo ./Core/Src/hmi_screen.d ./Core/Src/hmi_screen.o ./Core/Src/hmi_screen.su ./Core/Src/hmi_uart.cyclo ./Core/Src/hmi_uart.d ./Core/Src/hmi_uart.o ./Core/Src/hmi_uart.su ./Core/Src/hmi_encoder.cyclo ./Core/Src/hmi_encoder.d ./Core/Src/hmi_encoder.o ./Core/Src/hmi_encoder.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/stm32g4xx_hal_msp.cyclo ./Core/Src/stm32g4xx_hal_msp.d ./Core/Src/stm32g4xx_hal_msp.o ./Core/Src/stm32g4xx_hal_msp.su ./Core/Src/stm32g4xx_it.cyclo ./Core/Src/stm32g4xx_it.d ./Core/Src/stm32g4xx_it.o ./Core/Src/stm32g4xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32g4xx.cyclo ./Core/Src/system_stm32g4xx.d ./Core/Src/system_stm32g4xx.o ./Core/Src/system_stm32g4xx.su
 
 .PHONY: clean-Core-2f-Src
 

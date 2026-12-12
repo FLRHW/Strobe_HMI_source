@@ -1,0 +1,68 @@
+#ifndef HMI_PARAMETERS_H
+#define HMI_PARAMETERS_H
+#include "hmi_logic.h"
+#include "hmi_encoder.h"
+
+/* Wire order and units: width (us), frequency (0.01 Hz), supply (V). */
+enum ParamTypes { PERIOD, FREQUENCY, SUPPLY, PARAMS };
+#define HMI_SELECT_MS 60000u
+#define HMI_BUTTON_MS 500u
+#define HMI_STEP_MS 5u
+
+typedef struct {
+    int32_t requested[PARAMS];
+    uint32_t last_action[PARAMS];
+    uint8_t digit[PARAMS];
+    bool selected[PARAMS];
+    uint8_t dirty;
+} HmiParameters;
+
+#define HMI_PARAMETERS_INITIAL { .requested = {20, 100, 600} }
+
+static inline uint8_t hmi_parameter_digits(uint8_t ch)
+{
+    static const uint8_t digits[PARAMS] = {6, 5, 4};
+    return digits[ch];
+}
+
+static inline bool hmi_parameter_active(const HmiParameters *p, uint8_t ch, uint32_t now)
+{
+    return p->selected[ch] && !hmi_elapsed(now, p->last_action[ch], HMI_SELECT_MS);
+}
+
+static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderEvent event, uint32_t now)
+{
+    static const int32_t minimum[PARAMS] = {10, 5, 400};
+    static const int32_t maximum[PARAMS] = {800000, 20000, 1000};
+    if (ch >= PARAMS || event == HMI_ENCODER_NONE) return;
+    p->dirty |= (uint8_t)(1u << ch);
+    bool active = hmi_parameter_active(p, ch, now);
+    switch (event) {
+    case HMI_ENCODER_INCREASE:
+    case HMI_ENCODER_DECREASE:
+        if (active && hmi_elapsed(now, p->last_action[ch], HMI_STEP_MS)) {
+            p->requested[ch] = hmi_step(p->requested[ch], p->digit[ch],
+                event == HMI_ENCODER_INCREASE, minimum[ch], maximum[ch]);
+            p->last_action[ch] = now;
+        }
+        break;
+    case HMI_ENCODER_BUTTON:
+        if (active && !hmi_elapsed(now, p->last_action[ch], HMI_BUTTON_MS)) break;
+        if (active && ++p->digit[ch] >= hmi_parameter_digits(ch)) p->digit[ch] = 0;
+        p->selected[ch] = true;
+        p->last_action[ch] = now;
+        break;
+    default:
+        break;
+    }
+}
+
+static inline void hmi_parameter_expire(HmiParameters *p, uint8_t ch, uint32_t now)
+{
+    if (p->selected[ch] && !hmi_parameter_active(p, ch, now)) {
+        p->selected[ch] = false;
+        p->dirty |= (uint8_t)(1u << ch);
+    }
+}
+
+#endif

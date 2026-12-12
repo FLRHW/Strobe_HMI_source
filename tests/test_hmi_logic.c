@@ -4,6 +4,7 @@
 #include "hmi_protocol.h"
 #include "hmi_encoder.h"
 #include "hmi_measurements.h"
+#include "hmi_parameters.h"
 
 static void make_frame(uint8_t *b, uint8_t size)
 {
@@ -72,6 +73,43 @@ static void test_measurements(void)
     assert(m.valid == 0x3f);
 }
 
+static void test_parameter_selection(void)
+{
+    HmiParameters p = HMI_PARAMETERS_INITIAL;
+    assert(p.requested[PERIOD] == 20 && p.requested[FREQUENCY] == 100 && p.requested[SUPPLY] == 600);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_INCREASE, 1);
+    assert(p.requested[PERIOD] == 20 && !p.selected[PERIOD]);
+    uint32_t start = UINT32_MAX - 100;
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start);
+    assert(p.selected[PERIOD] && p.digit[PERIOD] == 0);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_INCREASE, start + 4);
+    assert(p.requested[PERIOD] == 20);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_INCREASE, start + 5);
+    assert(p.requested[PERIOD] == 21);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 504);
+    assert(p.digit[PERIOD] == 0);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 505);
+    assert(p.digit[PERIOD] == 1);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_DECREASE, start + 510);
+    assert(p.requested[PERIOD] == 11);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_DECREASE, start + 515);
+    assert(p.requested[PERIOD] == 10);
+    hmi_parameter_event(&p, FREQUENCY, HMI_ENCODER_BUTTON, start + 516);
+    p.dirty = 0;
+    hmi_parameter_expire(&p, PERIOD, start + 515 + HMI_SELECT_MS);
+    assert(!p.selected[PERIOD] && p.selected[FREQUENCY] && p.dirty == (1u << PERIOD));
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_INCREASE, start + 516 + HMI_SELECT_MS);
+    assert(p.requested[PERIOD] == 10);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 517 + HMI_SELECT_MS);
+    assert(p.selected[PERIOD] && p.digit[PERIOD] == 1);
+    p.digit[SUPPLY] = 3;
+    hmi_parameter_event(&p, SUPPLY, HMI_ENCODER_BUTTON, 0);
+    hmi_parameter_event(&p, SUPPLY, HMI_ENCODER_INCREASE, 5);
+    assert(p.requested[SUPPLY] == 1000);
+    hmi_parameter_event(&p, SUPPLY, HMI_ENCODER_BUTTON, 505);
+    assert(p.digit[SUPPLY] == 0);
+}
+
 int main(void)
 {
     const int32_t request[3] = {20, 100, 600};
@@ -117,5 +155,6 @@ int main(void)
     assert(hmi_format_accept(&f, 19));
     test_encoders();
     test_measurements();
-    puts("HMI logic, encoder and measurement tests passed");
+    test_parameter_selection();
+    puts("HMI logic, encoder, parameter and measurement tests passed");
 }

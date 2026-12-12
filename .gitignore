@@ -1,0 +1,7 @@
+# STM32CubeIDE generated build output (regenerated locally)
+/Debug/
+/Release/
+
+# Python build helper caches
+__pycache__/
+*.pyc

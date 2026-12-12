@@ -2,7 +2,7 @@
 """Independently compile the CubeIDE Debug source set and report memory usage.
 
 Adapted from Desk_controller_source/scripts/check_firmware_build.py.
-No tracked Debug products are used or overwritten; no hardware is programmed.
+Uses a curated source manifest, not generated Debug products; no hardware is programmed.
 """
 import argparse
 import hashlib
@@ -27,40 +27,29 @@ CFLAGS = ['-std=gnu11', '-g3', '-O0', '-ffunction-sections', '-fdata-sections',
           '-Wall', '-fstack-usage']
 
 
-def active_fragments(root):
-    """Only generated fragments actually included by the active Debug makefile."""
-    debug = root / 'Debug'
-    paths = re.findall(r'^\s*-?include\s+([^\s]+/subdir\.mk)\s*$', (debug / 'makefile').read_text(), re.MULTILINE)
-    if not paths:
-        raise ValueError('No active CubeIDE Debug subdir.mk includes')
-    return [debug / path for path in paths]
-
-
 def source_order(root):
-    """Use CubeIDE's link order; fail on stale generated source lists."""
-    sources = set()
-    for fragment in active_fragments(root):
-        sources.update(re.findall(r'\.\./([^\s\\"%]+\.(?:c|s|S))(?=\s|$)',
-                                  fragment.read_text()))
-    by_object = {str(Path(name).with_suffix('.o')): name for name in sources}
-    if len(by_object) != len(sources):
-        raise ValueError('Duplicate source object path')
-    objects = [name.strip('"') for name in (root / 'Debug/objects.list').read_text().splitlines()
-               if name.strip()]
-    objects = [str(Path(name)) for name in objects]
-    if len(objects) != len(set(objects)) or set(objects) != set(by_object):
-        raise ValueError('CubeIDE Debug source fragments and objects.list disagree; regenerate Debug build')
+    """Read the curated source manifest, independent of CubeIDE build output."""
+    manifest = root / 'scripts/firmware_sources.txt'
+    sources = [line.strip() for line in manifest.read_text().splitlines()
+               if line.strip() and not line.lstrip().startswith('#')]
+    if len(sources) != len(set(sources)):
+        raise ValueError('Duplicate source in firmware manifest')
+    if len({str(Path(name).with_suffix('.o')) for name in sources}) != len(sources):
+        raise ValueError('Duplicate object path in firmware manifest')
+    for name in sources:
+        path = Path(name)
+        if path.is_absolute() or '..' in path.parts or path.suffix not in ('.c', '.s', '.S'):
+            raise ValueError(f'Invalid source path: {name}')
+        if not (root / path).is_file():
+            raise ValueError(f'Missing source: {name}')
     for folder in ('Core/Src', 'Core/Startup', 'Modules', 'USB_Device'):
         for source in (root / folder).rglob('*'):
             if source.is_file() and source.suffix in ('.c', '.s', '.S'):
                 if source.relative_to(root).as_posix() not in sources:
-                    raise ValueError(f'Application source not in Debug build: {source.relative_to(root)}')
+                    raise ValueError(f'Application source missing from scripts/firmware_sources.txt: {source.relative_to(root)}')
     if 'Core/Src/hmi.c' not in sources or 'Core/Src/main.c' not in sources:
-        raise ValueError('Incomplete HMI Debug source list')
-    for name in sources:
-        if not (root / name).is_file():
-            raise ValueError(f'Missing source: {name}')
-    return [by_object[name] for name in objects]
+        raise ValueError('Incomplete HMI source manifest')
+    return sources
 
 
 def memory_regions(script):
@@ -124,7 +113,7 @@ def main():
                   '-Wl,--start-group', '-lc', '-lm', '-Wl,--end-group'])
     sized = run([size_tool, elf])
     text_size, data, bss = map(int, sized.splitlines()[-1].split()[:3])
-    inputs = {root / name for name in sources} | {linker, Path(__file__).resolve(), root / 'Debug/objects.list', root / 'Debug/makefile', *active_fragments(root)}
+    inputs = {root / name for name in sources} | {linker, Path(__file__).resolve(), root / 'scripts/firmware_sources.txt', root / '.cproject'}
     for inc in INCLUDES:
         inputs.update((root / inc).rglob('*.h'))
     report = {

@@ -15,6 +15,7 @@ typedef struct {
     bool selected[PARAMS];
     uint8_t dirty;
     bool locked;
+    bool width_edit_ms; /* unit latched for the current encoder selection */
 } HmiParameters;
 
 #define HMI_PARAMETERS_INITIAL { .requested = {20, 100, 600} }
@@ -57,6 +58,19 @@ static inline bool hmi_parameter_active(const HmiParameters *p, uint8_t ch, uint
     return ch < PARAMS && !p->locked && p->selected[ch] && !hmi_elapsed(now, p->last_action[ch], HMI_SELECT_MS);
 }
 
+/* Display-only unit choice; digit indexes always refer to wire-unit
+ * powers of ten (1, 10, 100 ... microseconds). */
+static inline bool hmi_width_ms(uint32_t us)
+{
+    return us >= 1000u;
+}
+
+static inline bool hmi_parameter_width_ms(const HmiParameters *p, uint32_t now)
+{
+    return hmi_parameter_active(p, PERIOD, now) ? p->width_edit_ms :
+        hmi_width_ms((uint32_t)p->requested[PERIOD]);
+}
+
 static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderEvent event, uint32_t now)
 {
     if (p->locked || ch >= PARAMS || event == HMI_ENCODER_NONE) return;
@@ -73,6 +87,8 @@ static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderE
         break;
     case HMI_ENCODER_BUTTON:
         /* Input layer emits one qualified button event per physical press. */
+        if (ch == PERIOD && !active)
+            p->width_edit_ms = hmi_width_ms((uint32_t)p->requested[PERIOD]);
         if (active && ++p->digit[ch] >= hmi_parameter_digits(ch)) p->digit[ch] = 0;
         p->selected[ch] = true;
         p->last_action[ch] = now;

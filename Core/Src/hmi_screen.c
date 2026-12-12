@@ -64,14 +64,16 @@ static void requested(UiRow *r, const HmiParameters *p, uint8_t ch, uint32_t now
     static const char *const labels[] = {"WIDTH", "FREQUENCY", "SUPPLY"};
     static const char *const units[] = {"ms", "Hz", "V"};
     static const uint8_t fractions[] = {3,2,0};
-    uint8_t frac = fractions[ch];
+    HmiDisplayUnit u = ch == PERIOD ? hmi_width_unit(hmi_parameter_width_ms(p, now)) :
+        (HmiDisplayUnit){hmi_parameter_digits(ch), fractions[ch], units[ch]};
+    uint8_t frac = u.fraction;
     right_value(r, labels[ch], (uint32_t)p->requested[ch],
-                hmi_parameter_digits(ch), frac, units[ch], true,
+                u.count, frac, u.unit, true,
                 hmi_parameter_active(p, ch, now) ? (int8_t)p->digit[ch] : -1);
     r->color = UI_SETPOINT;
     if (hmi_parameter_active(p, ch, now)) {
         uint8_t digit = p->digit[ch];
-        r->underline = (int8_t)(17u - digit - (frac && digit >= frac ? 1u : 0u));
+        r->underline = (int8_t)hmi_digit_column(digit, frac);
     }
 }
 
@@ -81,7 +83,9 @@ static void measured(UiRow *r, const HmiMeasurements *m, const HmiLinkStatus *li
     static const char *const units[] = {"V","W","A","J","V","V"};
     static const uint8_t count[] = {4,4,3,3,4,3};
     bool valid = link->recent && (m->valid & (1u << id));
-    right_value(r, labels[id], m->value[id], count[id], 0, units[id], valid, -1);
+    HmiDisplayUnit u = id == POWER ? hmi_power_unit(m->value[id], valid) :
+        (HmiDisplayUnit){count[id], 0u, units[id]};
+    right_value(r, labels[id], m->value[id], u.count, u.fraction, u.unit, valid, -1);
     r->color = valid ? UI_MEASUREMENT : UI_MUTED;
 }
 
@@ -148,7 +152,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 5) {
             uint32_t width = (uint32_t)p->requested[PERIOD];
             uint32_t est = hmi_est_width(width, (uint32_t)p->requested[FREQUENCY]);
-            right_value(&r, "EST WIDTH", est, 6, 3, "ms", true, -1);
+            HmiDisplayUnit u = hmi_width_unit(hmi_width_ms(est));
+            right_value(&r, "EST WIDTH", est, u.count, u.fraction, u.unit, true, -1);
             r.color = est < width ? UI_WARN : UI_MUTED;
         }
         if (row == 8 && hmi_est_width((uint32_t)p->requested[PERIOD], (uint32_t)p->requested[FREQUENCY]) < (uint32_t)p->requested[PERIOD]) {
@@ -164,7 +169,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             r.color = UI_SETPOINT;
         }
         if (row == 3) {
-            right_value(&r, "WIDTH", (uint32_t)p->requested[PERIOD], 6, 3, "ms", true, -1);
+            HmiDisplayUnit u = hmi_width_unit(hmi_width_ms((uint32_t)p->requested[PERIOD]));
+            right_value(&r, "WIDTH", (uint32_t)p->requested[PERIOD], u.count, u.fraction, u.unit, true, -1);
             r.color = UI_SETPOINT;
         }
         if (row >= 4 && row <= 9) measured(&r, m, link, (uint8_t)(row-4u));
@@ -259,14 +265,15 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     memset(r.text, ' ', UI_COLS);
     r.text[UI_COLS] = '\0';
     uint8_t ch = k->channel < PARAMS ? k->channel : PERIOD;
-    if (row == 0) put(&r, 0, titles[ch]);
+    if (row == 0) put(&r, 0, ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
     if (row == 1) {
         put(&r, 0, "NEW:");
         put(&r, 5, k->length ? k->draft : "_");
         r.color = UI_SETPOINT;
     }
     if (row == 2) {
-        put(&r, 0, k->error ? "INVALID / RANGE" : ranges[ch]);
+        put(&r, 0, k->error ? "INVALID / RANGE" :
+            ch == PERIOD && !k->width_ms ? "10 - 800000 " HMI_US_UNIT : ranges[ch]);
         r.color = k->error ? UI_WARN : UI_INSTRUCTION;
     }
     return r;
@@ -288,7 +295,7 @@ static bool draw_keypad(const HmiKeypad *k)
     }
     if (key_segment < 12u) {
         uint8_t i = key_segment++;
-        uint16_t colour = i == 9u && !hmi_keypad_fraction(k->channel) ? UI_MUTED : UI_TITLE;
+        uint16_t colour = i == 9u && !hmi_keypad_fraction(k) ? UI_MUTED : UI_TITLE;
         ILI9341_DrawCenteredD((i%3u)*HMI_KEYPAD_KEY_W,
             HMI_KEYPAD_Y+(i/3u)*HMI_KEYPAD_KEY_H, HMI_KEYPAD_KEY_W,
             HMI_KEYPAD_KEY_H, keys[i], colour,

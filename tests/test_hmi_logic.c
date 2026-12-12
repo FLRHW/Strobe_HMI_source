@@ -304,20 +304,22 @@ static void test_keypad_and_lock(void)
     HmiParameters p = HMI_PARAMETERS_INITIAL;
     HmiKeypad k;
     int32_t value = 0;
-    assert(hmi_keypad_open(&k,&p,PERIOD) && !strcmp(k.draft,"0.020"));
-    assert(hmi_keypad_value(&k,&value) && value == 20);
+    assert(hmi_keypad_open(&k,&p,PERIOD,0u) && !strcmp(k.draft,"20"));
+    assert(!k.width_ms && hmi_keypad_value(&k,&value) && value == 20);
+    assert(hmi_parameter_set(&p,PERIOD,2000));
+    assert(hmi_keypad_open(&k,&p,PERIOD,0u) && k.width_ms && !strcmp(k.draft,"2.000"));
     hmi_keypad_input(&k,'1'); hmi_keypad_input(&k,'.');
     hmi_keypad_input(&k,'2'); hmi_keypad_input(&k,'3');
-    assert(!strcmp(k.draft,"1.23") && p.requested[PERIOD] == 20);
+    assert(!strcmp(k.draft,"1.23") && p.requested[PERIOD] == 2000);
     assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD] == 1230);
     hmi_keypad_input(&k,'4'); hmi_keypad_input(&k,'5');
     assert(!hmi_keypad_apply(&k,&p) && k.error && p.requested[PERIOD] == 1230);
     hmi_keypad_input(&k,HMI_KEY_DEL);
     assert(!k.error && hmi_keypad_apply(&k,&p) && p.requested[PERIOD] == 1234);
-    assert(hmi_keypad_open(&k,&p,FREQUENCY));
+    assert(hmi_keypad_open(&k,&p,FREQUENCY,0u));
     hmi_keypad_input(&k,'.'); hmi_keypad_input(&k,'0'); hmi_keypad_input(&k,'5');
     assert(hmi_keypad_apply(&k,&p) && p.requested[FREQUENCY] == 5);
-    assert(hmi_keypad_open(&k,&p,SUPPLY));
+    assert(hmi_keypad_open(&k,&p,SUPPLY,0u));
     hmi_keypad_input(&k,HMI_KEY_DEL);
     assert(!hmi_keypad_value(&k,&value));
     hmi_keypad_input(&k,'9'); hmi_keypad_input(&k,'.');
@@ -325,7 +327,7 @@ static void test_keypad_and_lock(void)
     for (uint8_t i=0;i<12;++i) hmi_keypad_input(&k,'9');
     assert(k.length == HMI_KEYPAD_MAX && !hmi_keypad_apply(&k,&p));
     assert(p.requested[SUPPLY] == 600);
-    assert(hmi_keypad_open(&k,&p,SUPPLY));
+    assert(hmi_keypad_open(&k,&p,SUPPLY,0u));
     for (const char *s="1000";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
     assert(hmi_keypad_apply(&k,&p) && p.requested[SUPPLY] == 1000);
     assert(!hmi_parameter_set(&p,PARAMS,0));
@@ -335,15 +337,15 @@ static void test_keypad_and_lock(void)
     assert(!hmi_parameter_set(&p,SUPPLY,399));
     assert(!hmi_parameter_set(&p,SUPPLY,1001));
     assert(hmi_parameter_set(&p,PERIOD,800000));
-    assert(hmi_keypad_open(&k,&p,PERIOD) && hmi_keypad_value(&k,&value) && value == 800000);
-    assert(hmi_keypad_open(&k,&p,SUPPLY));
+    assert(hmi_keypad_open(&k,&p,PERIOD,0u) && hmi_keypad_value(&k,&value) && value == 800000);
+    assert(hmi_keypad_open(&k,&p,SUPPLY,0u));
     hmi_keypad_input(&k,'4'); hmi_keypad_input(&k,'0'); hmi_keypad_input(&k,'0');
     hmi_parameter_event(&p,SUPPLY,HMI_ENCODER_BUTTON,10);
     assert(p.selected[SUPPLY]);
     hmi_parameter_lock(&p,true);
     assert(p.locked && !p.selected[SUPPLY]);
     assert(!hmi_keypad_apply(&k,&p) && p.requested[SUPPLY] == 1000);
-    assert(!hmi_keypad_open(&k,&p,FREQUENCY));
+    assert(!hmi_keypad_open(&k,&p,FREQUENCY,0u));
     assert(!hmi_parameter_set(&p,SUPPLY,400));
     hmi_parameter_event(&p,SUPPLY,HMI_ENCODER_BUTTON,20);
     hmi_parameter_event(&p,SUPPLY,HMI_ENCODER_DECREASE,30);
@@ -351,7 +353,7 @@ static void test_keypad_and_lock(void)
     hmi_parameter_lock(&p,false);
     hmi_parameter_event(&p,SUPPLY,HMI_ENCODER_DECREASE,40);
     assert(!p.selected[SUPPLY] && p.requested[SUPPLY] == 1000);
-    assert(hmi_keypad_open(&k,&p,SUPPLY));
+    assert(hmi_keypad_open(&k,&p,SUPPLY,0u));
     hmi_keypad_input(&k,'4'); hmi_keypad_input(&k,'0'); hmi_keypad_input(&k,'0');
     assert(hmi_keypad_apply(&k,&p) && p.requested[SUPPLY] == 400);
     assert(hmi_home_touch_channel(0,54) == SUPPLY);
@@ -370,6 +372,70 @@ static void test_keypad_and_lock(void)
     assert(hmi_page_next(HMI_UNLOCK)==HMI_SETTINGS);
     assert(hmi_page_tap(HMI_KEYPAD,10,300)==HMI_KEYPAD);
     assert(hmi_page_tap(HMI_UNLOCK,10,300)==HMI_UNLOCK);
+}
+
+static void test_auto_units(void)
+{
+    HmiParameters p = HMI_PARAMETERS_INITIAL;
+    HmiDisplayUnit u;
+    HmiKeypad k;
+    char field[13];
+    int32_t v;
+    u=hmi_width_unit(hmi_width_ms(999));
+    assert(u.fraction==0 && u.count==6 && !strcmp(u.unit,HMI_US_UNIT));
+    hmi_ui_number(field,999,u.count,u.fraction,true,-1);
+    assert(!strcmp(field,"   999"));
+    u=hmi_width_unit(hmi_width_ms(1000));
+    assert(u.fraction==3 && !strcmp(u.unit,"ms"));
+    hmi_ui_number(field,1000,u.count,u.fraction,true,-1);
+    assert(!strcmp(field,"  1.000"));
+    u=hmi_power_unit(999,true);
+    assert(u.count==4 && u.fraction==0 && !strcmp(u.unit,"W"));
+    u=hmi_power_unit(1000,true);
+    assert(u.fraction==3 && !strcmp(u.unit,"kW"));
+    hmi_ui_number(field,1234,u.count,u.fraction,true,-1);
+    assert(!strcmp(field,"1.234"));
+    hmi_ui_number(field,9999,u.count,u.fraction,true,-1);
+    assert(!strcmp(field,"9.999"));
+    u=hmi_power_unit(9999,false);
+    assert(!u.fraction && !strcmp(u.unit,"W"));
+    hmi_ui_number(field,9999,u.count,u.fraction,false,-1);
+    assert(!strcmp(field,"----"));
+
+    assert(hmi_parameter_set(&p,PERIOD,999));
+    hmi_parameter_event(&p,PERIOD,HMI_ENCODER_BUTTON,100);
+    assert(!hmi_parameter_width_ms(&p,100));
+    hmi_parameter_event(&p,PERIOD,HMI_ENCODER_INCREASE,105);
+    assert(p.requested[PERIOD]==1000 && !hmi_parameter_width_ms(&p,105));
+    assert(hmi_digit_column(0,0)==17 && hmi_digit_column(5,0)==12);
+    assert(hmi_keypad_open(&k,&p,PERIOD,106) && !k.width_ms && !strcmp(k.draft,"1000"));
+    assert(hmi_keypad_value(&k,&v) && v==1000);
+    assert(hmi_parameter_width_ms(&p,105+HMI_SELECT_MS));
+    hmi_parameter_expire(&p,PERIOD,105+HMI_SELECT_MS);
+    hmi_parameter_event(&p,PERIOD,HMI_ENCODER_BUTTON,70000);
+    assert(hmi_parameter_width_ms(&p,70000));
+    hmi_parameter_event(&p,PERIOD,HMI_ENCODER_DECREASE,70005);
+    assert(p.requested[PERIOD]==999 && hmi_parameter_width_ms(&p,70005));
+    assert(hmi_digit_column(0,3)==17 && hmi_digit_column(3,3)==13 && hmi_digit_column(5,3)==11);
+    assert(hmi_keypad_open(&k,&p,PERIOD,70006) && k.width_ms && !strcmp(k.draft,"0.999"));
+    assert(hmi_keypad_value(&k,&v) && v==999);
+    hmi_clear_selection(&p);
+    assert(!hmi_parameter_width_ms(&p,70006));
+    assert(hmi_keypad_open(&k,&p,PERIOD,70007) && !k.width_ms);
+    for(const char *s="800000";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
+    assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==800000);
+    assert(!k.width_ms && hmi_parameter_width_ms(&p,70008));
+    assert(hmi_keypad_open(&k,&p,PERIOD,70008) && k.width_ms);
+    for(const char *s="0.010";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
+    assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==10);
+    assert(k.width_ms && !hmi_parameter_width_ms(&p,70009));
+    assert(hmi_keypad_open(&k,&p,PERIOD,70009) && !k.width_ms);
+    hmi_keypad_input(&k,'.');
+    assert(!strcmp(k.draft,"10"));
+    hmi_keypad_input(&k,'9');
+    assert(!hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==10);
+    hmi_parameter_lock(&p,true);
+    assert(!hmi_keypad_open(&k,&p,PERIOD,70010));
 }
 
 static void test_encoder_rearm(void)
@@ -559,6 +625,7 @@ int main(void)
     test_cal_storage();
     test_digit_buttons();
     test_keypad_and_lock();
+    test_auto_units();
     test_encoder_rearm();
     test_ui_navigation();
     puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");

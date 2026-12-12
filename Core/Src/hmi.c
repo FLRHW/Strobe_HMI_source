@@ -199,7 +199,7 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         return;
     }
     if (page == HMI_HOME && hmi_keypad_open(&keypad, &parameters,
-                    hmi_home_touch_channel(touch.x,touch.y))) {
+                    hmi_home_touch_channel(touch.x,touch.y), now)) {
         change_page(HMI_KEYPAD, now);
         return;
     }

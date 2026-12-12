@@ -189,8 +189,31 @@ static inline bool hmi_ui_diag_count(char out[HMI_DIAG_COLS + 1u],
     return hmi_ui_diag_field(out, label, value);
 }
 
-/* Modal keypad: display units match the fixed HOME row units. No float math,
+/* Modal keypad: unit captured from HOME on opening and fixed until exit. No float math,
  * rounding, silent clipping, direct transmission or nonvolatile writes. */
+/* Font is a byte-indexed bitmap, not UTF-8. Slot B5 is reserved for µ. */
+#define HMI_US_UNIT "\xb5" "s"
+typedef struct {
+    uint8_t count, fraction;
+    const char *unit;
+} HmiDisplayUnit;
+
+static inline HmiDisplayUnit hmi_width_unit(bool ms)
+{
+    return (HmiDisplayUnit){6u, ms ? 3u : 0u, ms ? "ms" : HMI_US_UNIT};
+}
+
+static inline HmiDisplayUnit hmi_power_unit(uint32_t watts, bool valid)
+{
+    return (HmiDisplayUnit){4u, valid && watts >= 1000u ? 3u : 0u,
+        valid && watts >= 1000u ? "kW" : "W"};
+}
+
+static inline uint8_t hmi_digit_column(uint8_t digit, uint8_t fraction)
+{
+    return (uint8_t)(17u - digit - (fraction && digit >= fraction ? 1u : 0u));
+}
+
 #define HMI_KEYPAD_Y 78u
 #define HMI_KEYPAD_KEY_H 48u
 #define HMI_KEYPAD_KEY_W 80u
@@ -201,12 +224,13 @@ typedef enum {
 typedef struct {
     char draft[HMI_KEYPAD_MAX + 1u];
     uint8_t channel, length;
-    bool replace_first, error;
+    bool replace_first, error, width_ms;
 } HmiKeypad;
 
-static inline uint8_t hmi_keypad_fraction(uint8_t ch)
+static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
 {
-    return ch == PERIOD ? 3u : ch == FREQUENCY ? 2u : 0u;
+    return k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
+        k->channel == FREQUENCY ? 2u : 0u;
 }
 static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
 {
@@ -232,13 +256,14 @@ static inline uint8_t hmi_keypad_hit(uint16_t x, uint16_t y)
     if (y < HMI_KEYPAD_Y || y >= HMI_KEYPAD_Y + 4u * HMI_KEYPAD_KEY_H) return HMI_KEY_NONE;
     return keys[(y-HMI_KEYPAD_Y)/HMI_KEYPAD_KEY_H*3u+x/HMI_KEYPAD_KEY_W];
 }
-static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t ch)
+static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t ch, uint32_t now)
 {
     if (p->locked || ch >= PARAMS) return false;
-    *k = (HmiKeypad){.channel = ch, .replace_first = true};
+    *k = (HmiKeypad){.channel = ch, .replace_first = true,
+        .width_ms = ch == PERIOD && hmi_parameter_width_ms(p, now)};
     char field[13];
     hmi_ui_number(field, (uint32_t)p->requested[ch], hmi_parameter_digits(ch),
-                  hmi_keypad_fraction(ch), true, -1);
+                  hmi_keypad_fraction(k), true, -1);
     uint8_t i = 0;
     while (field[i] == ' ') ++i;
     while (field[i] && k->length < HMI_KEYPAD_MAX)
@@ -256,7 +281,7 @@ static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
         return;
     }
     if (!(key >= '0' && key <= '9') && key != '.') return;
-    if (key == '.' && !hmi_keypad_fraction(k->channel)) return;
+    if (key == '.' && !hmi_keypad_fraction(k)) return;
     if (k->replace_first) {
         k->length = 0;
         k->draft[0] = '\0';
@@ -276,7 +301,7 @@ static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
 static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
 {
     if (k->channel >= PARAMS || !k->length || k->length > HMI_KEYPAD_MAX) return false;
-    uint8_t frac = hmi_keypad_fraction(k->channel), after = 0;
+    uint8_t frac = hmi_keypad_fraction(k), after = 0;
     uint32_t n = 0, max = (uint32_t)hmi_parameter_max(k->channel);
     bool dot = false, digits = false;
     for (uint8_t i = 0; i < k->length; ++i) {

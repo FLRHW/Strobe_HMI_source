@@ -117,3 +117,6 @@ Owner is happy to use a simpler font if needed, but agrees no immediate change i
 
 
 Stage 2 remains open until optimized functional regression and touch coordinates confirmed. Earlier -O0 instructions historical. No main-board changes.
+
+## Local optimized firmware programming (2026-12-12)
+Owner local optimized-build programming result (2026-12-12): initial CubeIDE GDB load failed with 'Error finishing flash operation'; resolved after initial troubleshooting (terminate session, reconnect ST-LINK, power cycle, clean/rebuild/retry suggested; exact effective action and cause unconfirmed). Subsequent STM32CubeProgrammer v2.23.0 / ST-LINK GDB server 7.14.0 log: 3.27 V, 950 kHz SWD, under reset/hardware reset, device ID 0x468 STM32G43x/G44x Rev X, 64 KBytes NVM, SREC size 39.59 KB at 0x08000000, sectors 0–19 erased, download complete (1.474 s), verification successful (0.615 s). PASS local build/programming/flash verification; approximately 40,540 B if KB means 1024 B, close to independent -Og ELF flash usage 40,644 B. Programming size is rounded and not necessarily identical to ELF section totals; exact local compiler flags, ELF size, SHA and functional runtime regression not yet supplied. No option byte/mass erase changes reported. Optimized bench functional checks remain open.

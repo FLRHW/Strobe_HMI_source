@@ -212,7 +212,8 @@ HmiTouchEvent hmi_touch_poll(uint32_t now, bool ready)
         }
         return HMI_TOUCH_NONE;
     }
-    if (!ready || wait_release || sampled) return HMI_TOUCH_NONE;
+    if (!ready) { hmi_touch_discard(); return HMI_TOUCH_NONE; }
+    if (wait_release || sampled) return HMI_TOUCH_NONE;
     uint16_t x, y;
     if (!sample(&x, &y)) {
         holding = false;

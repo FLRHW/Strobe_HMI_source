@@ -14,9 +14,37 @@ typedef struct {
     uint8_t digit[PARAMS];
     bool selected[PARAMS];
     uint8_t dirty;
+    bool locked;
 } HmiParameters;
 
 #define HMI_PARAMETERS_INITIAL { .requested = {20, 100, 600} }
+
+static inline int32_t hmi_parameter_min(uint8_t ch)
+{
+    static const int32_t limits[PARAMS] = {10, 5, 400};
+    return ch < PARAMS ? limits[ch] : 0;
+}
+static inline int32_t hmi_parameter_max(uint8_t ch)
+{
+    static const int32_t limits[PARAMS] = {800000, 20000, 1000};
+    return ch < PARAMS ? limits[ch] : 0;
+}
+static inline void hmi_parameter_lock(HmiParameters *p, bool locked)
+{
+    p->locked = locked;
+    for (uint8_t i = 0; i < PARAMS; ++i) p->selected[i] = false;
+    p->dirty = (1u << PARAMS) - 1u;
+}
+/* All direct edits pass this shared integer range and lock check. */
+static inline bool hmi_parameter_set(HmiParameters *p, uint8_t ch, int32_t value)
+{
+    if (p->locked || ch >= PARAMS || value < hmi_parameter_min(ch) ||
+        value > hmi_parameter_max(ch)) return false;
+    p->requested[ch] = value;
+    p->selected[ch] = false;
+    p->dirty |= (uint8_t)(1u << ch);
+    return true;
+}
 
 static inline uint8_t hmi_parameter_digits(uint8_t ch)
 {
@@ -26,14 +54,12 @@ static inline uint8_t hmi_parameter_digits(uint8_t ch)
 
 static inline bool hmi_parameter_active(const HmiParameters *p, uint8_t ch, uint32_t now)
 {
-    return p->selected[ch] && !hmi_elapsed(now, p->last_action[ch], HMI_SELECT_MS);
+    return ch < PARAMS && !p->locked && p->selected[ch] && !hmi_elapsed(now, p->last_action[ch], HMI_SELECT_MS);
 }
 
 static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderEvent event, uint32_t now)
 {
-    static const int32_t minimum[PARAMS] = {10, 5, 400};
-    static const int32_t maximum[PARAMS] = {800000, 20000, 1000};
-    if (ch >= PARAMS || event == HMI_ENCODER_NONE) return;
+    if (p->locked || ch >= PARAMS || event == HMI_ENCODER_NONE) return;
     p->dirty |= (uint8_t)(1u << ch);
     bool active = hmi_parameter_active(p, ch, now);
     switch (event) {
@@ -41,7 +67,7 @@ static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderE
     case HMI_ENCODER_DECREASE:
         if (active && hmi_elapsed(now, p->last_action[ch], HMI_STEP_MS)) {
             p->requested[ch] = hmi_step(p->requested[ch], p->digit[ch],
-                event == HMI_ENCODER_INCREASE, minimum[ch], maximum[ch]);
+                event == HMI_ENCODER_INCREASE, hmi_parameter_min(ch), hmi_parameter_max(ch));
             p->last_action[ch] = now;
         }
         break;

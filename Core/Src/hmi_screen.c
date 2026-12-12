@@ -22,6 +22,8 @@
 #define UI_RX_STALE YELLOW
 #define UI_TAB 0x2945u
 #define UI_ACTIVE_TAB 0x0473u
+#define UI_KEY_ALT 0x18e3u
+#define UI_KEY_CONFIRM 0x0473u
 
 typedef struct {
     char text[UI_COLS + 1];
@@ -36,6 +38,10 @@ static uint8_t previous_view = 0xffu;
 static bool nav_changed;
 static uint8_t nav_segment;
 static HmiPage last_page;
+static bool clear_pending;
+static uint16_t clear_y;
+static uint8_t key_segment;
+static bool key_header_valid[3];
 
 static void put(UiRow *r, uint8_t col, const char *s)
 {
@@ -87,10 +93,18 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     r.text[UI_COLS] = '\0';
     if (row == 11) return r; /* navigation has its own colored segments */
     if (row == 10) {
-        if (page != HMI_SETTINGS && page != HMI_CAL) {
+        if (page == HMI_HOME || page == HMI_MEAS || page == HMI_DIAG) {
             put(&r, 0, "RX");
             r.color = link->recent ? UI_RX_RECENT : UI_RX_STALE;
         }
+        return r;
+    }
+    if (page == HMI_UNLOCK) {
+        if (row == 0) put(&r, 1, "UNLOCK PARAMETERS");
+        if (row == 3) put(&r, 0, "Allow setpoint edits?");
+        if (row == 5) { put(&r, 0, "Tap WIDTH: confirm"); r.color = UI_INSTRUCTION; }
+        if (row == 6) { put(&r, 0, "Tap SUP: cancel"); r.color = UI_INSTRUCTION; }
+        if (row == 8) { put(&r, 0, "Edit lock only"); r.color = UI_INSTRUCTION; }
         return r;
     }
     if (page == HMI_CAL) {
@@ -129,6 +143,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         static const char *const titles[] = {"1 kV STROBE","MEASUREMENTS","SETTINGS","DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
+        if (row == 1 && p->locked) { put(&r, 0, "PARAMETERS LOCKED"); r.color = UI_WARN; }
         if (row >= 2 && row <= 4) requested(&r, p, (uint8_t)(4u-row), now);
         if (row == 5) {
             uint32_t width = (uint32_t)p->requested[PERIOD];
@@ -161,7 +176,15 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             put(&r, 0, t.saved ? "Saved to flash" : "Not saved (RAM)");
             r.color = t.saved ? UI_INSTRUCTION : UI_WARN;
         }
-        if (row == 8) { put(&r, 0, "Isolate HV for cal"); r.color = UI_INSTRUCTION; }
+        if (row == 7) {
+            put(&r, 0, p->locked ? "PARAM LOCK: ON" : "PARAM LOCK: OFF");
+            r.color = p->locked ? UI_WARN : UI_TITLE;
+        }
+        if (row == 8) {
+            put(&r, 0, p->locked ? "Tap WIDTH: unlock" : "Tap WIDTH: lock");
+            r.color = UI_INSTRUCTION;
+        }
+        if (row == 9) { put(&r, 0, "Isolate HV for cal"); r.color = UI_INSTRUCTION; }
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
         if (row == 2)
@@ -183,6 +206,12 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
 static bool draw_nav(HmiPage page, HmiTouchView t)
 {
     static const char *const names[] = {"HOME","MEAS","SET","DIAG"};
+    if (page == HMI_UNLOCK) {
+        ILI9341_DrawCenteredD((uint16_t)(nav_segment*120u), HMI_NAV_Y, 120u,
+            HMI_NAV_HEIGHT, nav_segment ? "UNLOCK" : "CANCEL", UI_TITLE,
+            nav_segment ? UI_KEY_CONFIRM : UI_TAB);
+        return ++nav_segment == 2;
+    }
     if (page == HMI_CAL) {
         static const uint16_t xs[] = {0,60,180};
         static const uint16_t widths[] = {60,120,60};
@@ -196,6 +225,71 @@ static bool draw_nav(HmiPage page, HmiTouchView t)
     return ++nav_segment == 4;
 }
 
+/* Full-width clear in DMA-buffer-sized strips on keypad entry/exit only.
+ * The regular dashboard row spacing differs from keypad cells. */
+static void clear_strip(void)
+{
+    uint16_t y = clear_y;
+    if (y + CHARHEIGHT >= DISPHEIGHT) {
+        y = DISPHEIGHT - CHARHEIGHT;
+        clear_pending = false;
+    } else clear_y += CHARHEIGHT;
+    ILI9341_DrawCenteredD(0, y, DISPWIDTH, CHARHEIGHT, "", UI_BG, UI_BG);
+}
+
+static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
+{
+    static const char *const titles[] = {"EDIT WIDTH (ms)","EDIT FREQUENCY (Hz)","EDIT SUPPLY (V)"};
+    static const char *const ranges[] = {"0.010 - 800.000 ms","0.05 - 200.00 Hz","400 - 1000 V"};
+    UiRow r = {.color = UI_TITLE, .underline = -1};
+    memset(r.text, ' ', UI_COLS);
+    r.text[UI_COLS] = '\0';
+    uint8_t ch = k->channel < PARAMS ? k->channel : PERIOD;
+    if (row == 0) put(&r, 0, titles[ch]);
+    if (row == 1) {
+        put(&r, 0, "NEW:");
+        put(&r, 5, k->length ? k->draft : "_");
+        r.color = UI_SETPOINT;
+    }
+    if (row == 2) {
+        put(&r, 0, k->error ? "INVALID / RANGE" : ranges[ch]);
+        r.color = k->error ? UI_WARN : UI_INSTRUCTION;
+    }
+    return r;
+}
+
+static bool draw_keypad(const HmiKeypad *k)
+{
+    static const char *const keys[] = {"7","8","9","4","5","6","1","2","3",".","0","DEL"};
+    // Only the changing header is redrawn while entering digits.
+    for (uint8_t row = 0; row < 3; ++row) {
+        UiRow r = keypad_header(row,k);
+        if (!key_header_valid[row] || cache[row].color != r.color ||
+            memcmp(cache[row].text,r.text,UI_COLS)) {
+            ILI9341_DrawStringD(UI_X, UI_Y+UI_PITCH*row, r.text, r.color, UI_BG);
+            cache[row] = r;
+            key_header_valid[row] = true;
+            return false;
+        }
+    }
+    if (key_segment < 12u) {
+        uint8_t i = key_segment++;
+        uint16_t colour = i == 9u && !hmi_keypad_fraction(k->channel) ? UI_MUTED : UI_TITLE;
+        ILI9341_DrawCenteredD((i%3u)*HMI_KEYPAD_KEY_W,
+            HMI_KEYPAD_Y+(i/3u)*HMI_KEYPAD_KEY_H, HMI_KEYPAD_KEY_W,
+            HMI_KEYPAD_KEY_H, keys[i], colour,
+            ((i%3u+i/3u)&1u) ? UI_KEY_ALT : UI_TAB);
+        return false;
+    }
+    if (key_segment < 14u) {
+        bool apply = key_segment++ == 13u;
+        ILI9341_DrawCenteredD(apply ? 120u : 0u,HMI_NAV_Y,120u,HMI_NAV_HEIGHT,
+            apply ? "APPLY" : "CANCEL",UI_TITLE,apply ? UI_KEY_CONFIRM : UI_TAB);
+        return false;
+    }
+    return true;
+}
+
 void hmi_screen_init(void)
 {
     ILI9341_Init();
@@ -203,12 +297,19 @@ void hmi_screen_init(void)
 }
 
 bool hmi_screen_service(HmiPage page, const HmiParameters *p,
-    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, uint32_t now)
+    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, const HmiKeypad *keypad, uint32_t now)
 {
     /* A new page/target must be visible before input is accepted. */
     uint8_t key = (uint8_t)page;
     if (page == HMI_CAL) key = (uint8_t)(10u + (t.calibrating ? t.target : 3u));
+    if (page == HMI_SETTINGS && p->locked) key = 20u;
     if (key != previous_view) {
+        if (page == HMI_KEYPAD || last_page == HMI_KEYPAD) {
+            clear_pending = true;
+            clear_y = 0;
+        }
+        key_segment = 0;
+        memset(key_header_valid, 0, sizeof key_header_valid);
         previous_view = key;
         pending = 0x0fffu;
         cursor = 0;
@@ -216,7 +317,10 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
         nav_segment = 0;
         last_page = page;
     }
-    if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_2)) return pending == 0;
+    if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_2))
+        return !clear_pending && page != HMI_KEYPAD && pending == 0;
+    if (clear_pending) { clear_strip(); return false; }
+    if (page == HMI_KEYPAD) return draw_keypad(keypad);
     for (uint8_t n = 0; n < UI_ROWS; ++n) {
         uint8_t row = cursor;
         cursor = (uint8_t)((cursor+1u)%UI_ROWS);

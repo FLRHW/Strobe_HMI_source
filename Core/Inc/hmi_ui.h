@@ -3,7 +3,7 @@
 
 #include "hmi_parameters.h"
 
-typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL } HmiPage;
+typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK } HmiPage;
 typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HOLD_MS 1000u
 #define HMI_BUTTON_DEBOUNCE_MS 30u
@@ -11,6 +11,8 @@ typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HEIGHT 44u
 #define HMI_CAL_BUTTON_Y 54u
 #define HMI_CAL_BUTTON_END 78u
+#define HMI_LOCK_Y 174u
+#define HMI_LOCK_END 222u
 
 typedef struct {
     bool raw, down, long_sent;
@@ -64,13 +66,14 @@ static inline HmiPress hmi_nav_button(HmiNavButton *b, bool raw, uint32_t now)
 
 static inline HmiPage hmi_page_next(HmiPage page)
 {
-    if (page == HMI_CAL) return HMI_SETTINGS;
+    if (page == HMI_CAL || page == HMI_UNLOCK) return HMI_SETTINGS;
+    if (page == HMI_KEYPAD) return HMI_HOME;
     return (HmiPage)((page + 1u) % 4u);
 }
 
 static inline HmiPage hmi_page_tap(HmiPage page, uint16_t x, uint16_t y)
 {
-    if (x >= 240u || y >= 320u) return page;
+    if (x >= 240u || y >= 320u || page == HMI_KEYPAD || page == HMI_UNLOCK) return page;
     if (y >= HMI_NAV_Y) return page == HMI_CAL ? HMI_SETTINGS : (HmiPage)(x / 60u);
     if (page == HMI_SETTINGS && y >= HMI_CAL_BUTTON_Y && y < HMI_CAL_BUTTON_END)
         return HMI_CAL;
@@ -158,6 +161,123 @@ static inline bool hmi_ui_diag_count(char out[HMI_DIAG_COLS + 1u],
     for (uint8_t i = 1; i < room; ++i) value[i] = '9';
     value[room] = '\0';
     return hmi_ui_diag_field(out, label, value);
+}
+
+/* Modal keypad: display units match the fixed HOME row units. No float math,
+ * rounding, silent clipping, direct transmission or nonvolatile writes. */
+#define HMI_KEYPAD_Y 78u
+#define HMI_KEYPAD_KEY_H 48u
+#define HMI_KEYPAD_KEY_W 80u
+#define HMI_KEYPAD_MAX 9u
+typedef enum {
+    HMI_KEY_NONE = 0, HMI_KEY_DEL = 127, HMI_KEY_CANCEL = 128, HMI_KEY_APPLY
+} HmiKey;
+typedef struct {
+    char draft[HMI_KEYPAD_MAX + 1u];
+    uint8_t channel, length;
+    bool replace_first, error;
+} HmiKeypad;
+
+static inline uint8_t hmi_keypad_fraction(uint8_t ch)
+{
+    return ch == PERIOD ? 3u : ch == FREQUENCY ? 2u : 0u;
+}
+static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
+{
+    if (x >= 240u || y < 54u || y >= 126u) return PARAMS;
+    return (uint8_t)(SUPPLY - (y - 54u)/24u);
+}
+static inline bool hmi_lock_hit(uint16_t x, uint16_t y)
+{
+    return x < 240u && y >= HMI_LOCK_Y && y < HMI_LOCK_END;
+}
+static inline uint8_t hmi_modal_footer_key(uint16_t x, uint16_t y)
+{
+    if (x >= 240u || y < HMI_NAV_Y || y >= 320u) return HMI_KEY_NONE;
+    if (x < 116u) return HMI_KEY_CANCEL;
+    if (x >= 124u) return HMI_KEY_APPLY;
+    return HMI_KEY_NONE;
+}
+static inline uint8_t hmi_keypad_hit(uint16_t x, uint16_t y)
+{
+    static const uint8_t keys[] = {'7','8','9','4','5','6','1','2','3','.','0',HMI_KEY_DEL};
+    if (x >= 240u || y >= 320u) return HMI_KEY_NONE;
+    if (y >= HMI_NAV_Y) return hmi_modal_footer_key(x,y);
+    if (y < HMI_KEYPAD_Y || y >= HMI_KEYPAD_Y + 4u * HMI_KEYPAD_KEY_H) return HMI_KEY_NONE;
+    return keys[(y-HMI_KEYPAD_Y)/HMI_KEYPAD_KEY_H*3u+x/HMI_KEYPAD_KEY_W];
+}
+static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t ch)
+{
+    if (p->locked || ch >= PARAMS) return false;
+    *k = (HmiKeypad){.channel = ch, .replace_first = true};
+    char field[13];
+    hmi_ui_number(field, (uint32_t)p->requested[ch], hmi_parameter_digits(ch),
+                  hmi_keypad_fraction(ch), true, -1);
+    uint8_t i = 0;
+    while (field[i] == ' ') ++i;
+    while (field[i] && k->length < HMI_KEYPAD_MAX)
+        k->draft[k->length++] = field[i++];
+    return true;
+}
+static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
+{
+    if (key == HMI_KEY_DEL) {
+        if (k->replace_first) k->length = 0;
+        else if (k->length) --k->length;
+        k->draft[k->length] = '\0';
+        k->replace_first = false;
+        k->error = false;
+        return;
+    }
+    if (!(key >= '0' && key <= '9') && key != '.') return;
+    if (key == '.' && !hmi_keypad_fraction(k->channel)) return;
+    if (k->replace_first) {
+        k->length = 0;
+        k->draft[0] = '\0';
+        k->replace_first = false;
+    }
+    if (key == '.') {
+        for (uint8_t i = 0; i < k->length; ++i)
+            if (k->draft[i] == '.') return;
+        if (!k->length) k->draft[k->length++] = '0';
+    }
+    if (k->length < HMI_KEYPAD_MAX) {
+        k->draft[k->length++] = (char)key;
+        k->draft[k->length] = '\0';
+        k->error = false;
+    }
+}
+static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
+{
+    if (k->channel >= PARAMS || !k->length || k->length > HMI_KEYPAD_MAX) return false;
+    uint8_t frac = hmi_keypad_fraction(k->channel), after = 0;
+    uint32_t n = 0, max = (uint32_t)hmi_parameter_max(k->channel);
+    bool dot = false, digits = false;
+    for (uint8_t i = 0; i < k->length; ++i) {
+        char c = k->draft[i];
+        if (c == '.' && !dot && frac) { dot = true; continue; }
+        if (c < '0' || c > '9' || (dot && ++after > frac)) return false;
+        uint32_t d = (uint32_t)(c-'0');
+        if (n > (max-d)/10u) return false;
+        n = n*10u+d;
+        digits = true;
+    }
+    if (!digits || (dot && !after)) return false;
+    while (after < frac) {
+        if (n > max/10u) return false;
+        n *= 10u;
+        ++after;
+    }
+    if (n < (uint32_t)hmi_parameter_min(k->channel) || n > max) return false;
+    *value = (int32_t)n;
+    return true;
+}
+static inline bool hmi_keypad_apply(HmiKeypad *k, HmiParameters *p)
+{
+    int32_t n;
+    bool ok = hmi_keypad_value(k, &n) && hmi_parameter_set(p, k->channel, n);
+    k->error = !ok;
+    return ok;
 }
 
 #endif

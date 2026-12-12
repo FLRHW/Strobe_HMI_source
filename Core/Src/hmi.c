@@ -48,6 +48,7 @@ static HmiLinkStatus link_status;
 static HmiPage page = HMI_HOME;
 static HmiNavButton buttons[PARAMS];
 static bool screen_ready, home_armed;
+static HmiKeypad keypad;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
 
@@ -123,17 +124,72 @@ static void service_status(uint32_t now) {
     }
 }
 
-static void change_page(HmiPage next, uint32_t now)
+static void reset_ui_input(void)
 {
-    if (next == page) return;
-    if (page == HMI_CAL) hmi_touch_cancel();
-    page = next;
     screen_ready = false;
     home_armed = false;
     hmi_clear_selection(&parameters);
     for (uint8_t i = 0; i < PARAMS; ++i) encoders[i] = (HmiEncoder){0};
     hmi_touch_discard();
+}
+
+static void change_page(HmiPage next, uint32_t now)
+{
+    if (next == page) return;
+    if (page == HMI_CAL) hmi_touch_cancel();
+    if (page == HMI_KEYPAD) keypad = (HmiKeypad){0};
+    page = next;
+    reset_ui_input();
     if (page == HMI_CAL) hmi_touch_start(now);
+}
+
+static void request_lock(uint32_t now)
+{
+    if (parameters.locked) change_page(HMI_UNLOCK, now);
+    else {
+        hmi_parameter_lock(&parameters, true);
+        reset_ui_input();
+    }
+}
+
+static void confirm_unlock(uint32_t now)
+{
+    if (page != HMI_UNLOCK) return;
+    hmi_parameter_lock(&parameters, false);
+    change_page(HMI_SETTINGS, now);
+}
+
+static void handle_touch(HmiTouchView touch, uint32_t now)
+{
+    if (!screen_ready || touch.calibrating) return;
+    if (page == HMI_KEYPAD) {
+        uint8_t key = hmi_keypad_hit(touch.x, touch.y);
+        if (key == HMI_KEY_CANCEL) change_page(HMI_HOME, now);
+        else if (key == HMI_KEY_APPLY) {
+            if (hmi_keypad_apply(&keypad, &parameters)) change_page(HMI_HOME, now);
+            else screen_ready = false;
+        } else if (key != HMI_KEY_NONE) {
+            hmi_keypad_input(&keypad, key);
+            screen_ready = false;
+        }
+        return;
+    }
+    if (page == HMI_UNLOCK) {
+        uint8_t key = hmi_modal_footer_key(touch.x,touch.y);
+        if (key == HMI_KEY_CANCEL) change_page(HMI_SETTINGS, now);
+        else if (key == HMI_KEY_APPLY) confirm_unlock(now);
+        return;
+    }
+    if (page == HMI_SETTINGS && hmi_lock_hit(touch.x,touch.y)) {
+        request_lock(now);
+        return;
+    }
+    if (page == HMI_HOME && hmi_keypad_open(&keypad, &parameters,
+                    hmi_home_touch_channel(touch.x,touch.y))) {
+        change_page(HMI_KEYPAD, now);
+        return;
+    }
+    change_page(hmi_page_tap(page, touch.x,touch.y), now);
 }
 
 void hmi_main(void) {
@@ -153,8 +209,8 @@ void hmi_main(void) {
         HmiTouchEvent event = hmi_touch_poll(now, screen_ready);
         HmiTouchView touch = hmi_touch_view();
         if (event == HMI_TOUCH_CAL_REQUEST) change_page(HMI_CAL, now);
-        else if (event == HMI_TOUCH_TAP && !touch.calibrating)
-            change_page(hmi_page_tap(page, touch.x, touch.y), now);
+        else if (event == HMI_TOUCH_TAP)
+            handle_touch(touch, now);
 
         if (hmi_elapsed(now, uart_tr_t, UART_TX_PER)) {
             uart_tr_t = now;
@@ -174,18 +230,24 @@ void hmi_main(void) {
                     : hmi_digit_button(&buttons[ch], bin <= 3u, now);
                 if (bin != 7u || hmi_button_busy(&buttons[ch])) all_idle = false;
             }
-            if (all_idle && screen_ready && page == HMI_HOME) home_armed = true;
+            if (all_idle && screen_ready && page == HMI_HOME && !parameters.locked) home_armed = true;
 
             if (presses[SUPPLY] == HMI_PRESS_LONG) {
                 change_page(hmi_page_next(page), now);
             } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
                 if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
-                else if (page == HMI_CAL) change_page(HMI_SETTINGS, now);
-                else if (hmi_ui_can_edit(page, screen_ready, home_armed))
+                else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
+                else if (page == HMI_KEYPAD) change_page(HMI_HOME, now);
+                else if (!parameters.locked && hmi_ui_can_edit(page, screen_ready, home_armed))
                     hmi_parameter_event(&parameters, SUPPLY, HMI_ENCODER_BUTTON, now);
             }
+            if (screen_ready && presses[PERIOD] == HMI_PRESS_SHORT &&
+                presses[SUPPLY] == HMI_PRESS_NONE) {
+                if (page == HMI_SETTINGS) request_lock(now);
+                else if (page == HMI_UNLOCK) confirm_unlock(now);
+            }
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
-                bool edit = hmi_ui_can_edit(page, screen_ready, home_armed);
+                bool edit = !parameters.locked && hmi_ui_can_edit(page, screen_ready, home_armed);
                 if (ch != SUPPLY && presses[ch] == HMI_PRESS_SHORT && edit)
                     hmi_parameter_event(&parameters, ch, HMI_ENCODER_BUTTON, now);
                 if (hmi_button_busy(&buttons[ch]) || presses[ch] != HMI_PRESS_NONE) {
@@ -199,6 +261,6 @@ void hmi_main(void) {
         for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_parameter_expire(&parameters, ch, now);
         parameters.dirty = 0;
         screen_ready = hmi_screen_service(page, &parameters, &measurements,
-            &link_status, hmi_touch_view(), miliseconds);
+            &link_status, hmi_touch_view(), &keypad, miliseconds);
     }
 }

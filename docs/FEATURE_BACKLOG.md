@@ -59,6 +59,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H53 | Encoder decoding/debounce improvements | Further improvements beyond fixes/acceleration. | Deferred |
 | H54 | Modular firmware architecture | Split responsibilities, preserve behaviour. | 1 |
 | H55 | Offline unit tests | Protocol, parameter handling, timing/input tests as applicable. | 1 |
+| H56 | User-configurable discharge-bank capacitance | Default assumption 400 uF in main dev; HMI-only estimated energy/power from valid extended BUS/BRES, configurable effective capacitance in uF, preserve raw telemetry, persist when supported, no change to TX or physical control. Legacy estimates unavailable. | Deferred |
 
 ## Delivery stages (agreed)
 
@@ -113,3 +114,6 @@ Additional known issues: see PROJECT_HANDOVER.md. No changes to main repositorie
 
 ### Owner smoke-test update (2026-12-12)
 Owner reports dev2 firmware compiles and runs; exact local SHA, memory report and specific functional test results not provided. ST-LINK USB connection issue resolved. Stage 1 remains in progress; independent target build/size verification requested before future firmware integration, plus further modularisation and detailed hardware checks.
+
+### Follow-up (2026-12-12)
+Owner reports firmware running with supply on; basic functional testing underway, nothing extraordinary observed. Specific functional checks and conditions not yet recorded, so Stage 1 remains open. Owner approved reusing desk ARM GNU isolated build method; adapted script mock-tested, actual cross-compiler unavailable. Independent real ARM build/size gate remains outstanding. H56 added at owner request; no stage reassignment or firmware change.

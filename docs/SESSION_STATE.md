@@ -1,6 +1,27 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 1 HMI accepted; Stage 2 started (2026-12-12)
+## Current status — Stage 2 USB/LED increment validated offline (2026-12-12)
+
+Working branch dev2; source candidate 160fcba1c2f5e74fc7db13342afdb7e29ca7d660 based on 24ce63857794ed90c2fbe56faec572e304b97fbd, validated on dev2-check/stage2-usb-led before integration with this documentation-only commit. Obtain exact HEAD with git rev-parse HEAD. Stage 1 accepted 10/10 owner functional checks. H07 encoder acceleration deferred because existing digit selection meets coarse/fine editing needs. H01 remains blocked by actual touch IC/module identification and fitted jumper confirmation.
+
+### Implemented in this increment
+- H02: USB CDC read-only STATUS line request (LF/CRLF), HMI1 CSV reply with uptime, recent confirmed telemetry status, frame length, requested parameters and existing display-limited measurement values or NA. No write commands, no UART forwarding, no streaming, no automatic parameter changes. Line coding is USB metadata only. Exact-command bounded parser, one pending query, IRQ-safe CDC buffer/class lifetime checks; busy/disconnected responses can be dropped, host retry. USB protocol documented in docs/USB_STATUS.md. Actual USB enumeration and physical operation not yet bench-tested.
+- H04: active-low PA0 LED confirmed from hardware main netlist (D701/D702 cathodes through R726 to ST_LED). Short 100 ms heartbeat each second with confirmed recent telemetry; 250 ms on/off while waiting, stale or explicit RX loss. Freshness expires 1000 ms after last processed confirmed frame; USB suppresses stale readings, dashboard remains unchanged (H22 later). LED is not output, link integrity or safety indicator; no safety control or main-side behavioral change. Removed old display-driver debug LED write. HMI encoder model and wire TX unchanged.
+- H01: reviewed HMI hardware main schematic/netlist; generic TFT701 2.8-inch 320x240 module without controller part number, PA15 touch CS and PB4 IRQ routed through jumpers, shared SPI1. Cannot identify installed touch IC or fitted jumpers from repository. Leave touch CS inactive; no unverified SPI transactions, no calibration driver enabled. Obtain rear module marking/photo or touch controller part number and actual jumper population. H01 remains active but blocked; no speculative driver implemented.
+- S26: owner reports occasional main-board frequency shifts and multiple flashes when inter-board connection removed. Separate safety-relevant system fault, cause unknown; do not disconnect/reconnect energized. Isolate/discharge/verify safe before work, use independent output inhibit and low-voltage tests. Deferred investigation to main-board phase; no changes to main firmware.
+
+### Verified CI
+Run https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48996224550, exact source 160fcba1c2f5e74fc7db13342afdb7e29ca7d660, SUCCESS. Native ASan/UBSan tests passed (all earlier tests plus exact USB line recognition, fragmented/oversize/malformed commands, no unintended request recognition, CSV field mapping/length, freshness expiry including rollover, LED states). Complete Arm GNU 14.3.Rel1 GCC 14.3.1 target compile/link, -O0/no LTO, zero compiler/linker warnings, zero uploaded artifacts and tracked-file check passed. FLASH 58,160/65,536 B (88.75%, 7,376 B free; +1,652 B vs Stage 1). SRAM 18,808/32,768 B (57.40%, 13,960 B free; +16 B). SRAM includes linker reserved heap/stack, not runtime peak. No generated binaries committed. Physical USB, LED and encoder/display/communication regression of this revision pending.
+
+### Next actions
+1. Obtain touch module model/controller marking and jumper confirmation; then implement SPI ownership, controller-specific sample/calibration and touch events without affecting existing controls. Keep touch disabled until confirmed. H07 deferred; no acceleration. 
+2. Owner clean build and low-voltage bench verification H02/H04: USB enumeration, STATUS with LF/CRLF, invalid commands ignored, unplug/replug USB, query with both recent and missing telemetry; LED fresh vs absent/stale; existing encoder/dashboard/UART functionality. Test without HV, use independent safeguards; never use LED as proof of safe output. Do not reproduce S26 with HV enabled. Record results and exact conditions.
+3. Finish H01 and Stage 2 functional validation before Stage 3; H09/H10 width-only wording and H56 deferred remain as agreed. Use candidate-branch CI gate for every firmware increment. Main repos untouched.
+
+---
+
+
+## Previous status — Stage 1 HMI accepted; Stage 2 started (2026-12-12)
 
 Working branch dev2. Firmware source candidate e65d2bf9b2831de0bc01e94cae282d4da6bfb56d, based on d8a201e12900f6c9548ef000b6a555655d53ee54, validated on dev2-check/stage1-modules before fast-forward integration at 8c3b4076b566d506bf07232536591b187fe77194. Obtain current HEAD with git rev-parse HEAD. Older records below are historical, not current next actions.
 

@@ -99,6 +99,7 @@ This preserves the rest of the original feature audit, including hardware/main-b
 | S23 | On-screen HV warning, self-test, disconnected encoder detection | HMI candidates for future backlog review; cannot prove safety |
 | S24 | Historical maximum readings retained across resets | Extension to H19/H30 |
 | S25 | Main documentation discrepancies and coarse energy quantisation | Main review; HMI label/validity handled in H22 |
+| S26 | Intermittent frequency shifts and multiple flashes on inter-board disconnection | Owner-observed safety-relevant main/system fault; investigate during main firmware phase, no energized disconnect testing. Root cause unconfirmed. |
 
 Additional known issues: see PROJECT_HANDOVER.md. No changes to main repositories authorised.
 
@@ -133,3 +134,12 @@ All ten Stage 1 backlog items implemented in source. Final CI 48994602858 (sourc
 
 ### Stage 2 scope and main-board fault — 2026-12-12
 H07 deferred by agreement in response to owner concern; retain digit selection. H01/H02/H04 proceed. New wider system item S26: intermittent unexpected flash sequence/frequency shifts when inter-board connection removed; owner observation, root cause unconfirmed. Investigate in main firmware phase, with independent safe output inhibit and low-voltage testing; do not reproduce with HV enabled. HMI reconnect PASS does not establish main-board safe link-loss behavior. No main firmware change now.
+
+### Stage 2 increment — 2026-12-12
+| ID | Status | Evidence |
+|---|---|---|
+| H01 | Blocked, still planned | Generic TFT module schematic does not identify fitted touch IC; need module marking/photo and jumper population. No active touch code. |
+| H02 | Implemented; native and ARM CI passed | Read-only STATUS/HMI1 USB CDC, docs/USB_STATUS.md, physical USB tests pending. |
+| H04 | Implemented; native and ARM CI passed | Active-low LED recent telemetry heartbeat and stale/wait blink; hardware tests pending; not safety indicator. |
+| H07 | Deferred | Existing digit selection sufficient; unchanged encoder behavior. |
+CI 48996224550 SUCCESS at source 160fcba1c2f5e74fc7db13342afdb7e29ca7d660; FLASH 58,160 B, SRAM 18,808 B, zero compiler/linker warnings and zero artifacts. No hardware claims for this increment. S26 is deferred to main firmware work. Stage 2 remains open; H09/H10 and H56 status unchanged.

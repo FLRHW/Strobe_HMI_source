@@ -1,6 +1,6 @@
 # Feature backlog — Strobe HMI
 
-Created 2026-12-12 from the four-repository static review and H01–H55 shortlist. User accepted stages 1–4 except H09/H10, which need explanation and decision. No feature below has been newly implemented or tested in this session. Status is Planned for stages 1–4, Pending decision for H09/H10, Deferred otherwise. Update status per item (implemented, offline-tested, hardware-validated, blocked) with commit/test evidence. Revisit deferred items after stages 1–4; no main-board change in this phase.
+Created 2026-12-12 from the four-repository static review and H01–H55 shortlist. User accepted stages 1–4 including H09/H10, with pulse-duration-only display (no duty-cycle percentage). Stage column indicates schedule; implementation and validation status are tracked below. Update status per item (implemented, offline-tested, hardware-validated, blocked) with commit/test evidence. Revisit deferred items after stages 1–4; no main-board change in this phase.
 
 | ID | Feature | Scope / constraint | Stage |
 |---|---|---|---|
@@ -12,8 +12,8 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H06 | Touchscreen numeric keypad | Direct parameter entry, same validation. | 3 |
 | H07 | Encoder acceleration | Faster adjustment at rapid rotation. | 2 |
 | H08 | Parameter locking | Prevent accidental edits; not output interlock. | 3 |
-| H09 | Duty-cycle indication | Requested duty ratio only; informational. | Pending |
-| H10 | Duty-cycle limit indication | Warn of expected main-side width clipping; no change to TX. | Pending |
+| H09 | Pulse duration indication | Show requested pulse duration using existing WIDTH wording; do not show duty-cycle percentage. | 3 |
+| H10 | Pulse duration limit indication | Show expected limited pulse duration / warning when main firmware clips width; not acknowledged or measured; no change to TX. | 3 |
 | H11 | Automatic unit scaling | Scale us/ms, W/kW as appropriate. | 3 |
 | H12 | Display orientation | Portrait/landscape. | Deferred |
 | H13 | Screen sleep | Display controller sleep on inactivity. | Deferred |
@@ -64,7 +64,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 
 1. Foundations: H54, H46–H50, H52, H37–H38, H55. Preserve wire protocol, add host tests and verify target build.
 2. Hardware utilisation: H01, H02, H04, H07. Confirm fitted module, jumper population, SPI sharing; offline and bench validation before enabling new UI.
-3. UI: H05, H06, H08, H11. H09/H10 awaiting user decision; do not implement yet.
+3. UI: H05, H06, H08, H11. H09/H10 approved: show requested and predicted limited pulse duration, not duty-cycle percentage.
 4. Instrumentation: H16–H19, H21–H24, H25–H28, H31–H33. Bounded memory and storage; no automatic preset application. No main firmware dependency for active features.
 
 ## Wider review inventory (outside approved HMI-only stages)
@@ -100,3 +100,13 @@ This preserves the rest of the original feature audit, including hardware/main-b
 | S25 | Main documentation discrepancies and coarse energy quantisation | Main review; HMI label/validity handled in H22 |
 
 Additional known issues: see PROJECT_HANDOVER.md. No changes to main repositories authorised.
+
+## Stage 1 progress — dev2
+
+| IDs | Status | Evidence / remaining checks |
+|---|---|---|
+| H46, H47, H48, H49, H50, H52 | Implemented in source; target and bench validation pending | Initialised inserted, removed GPIO conflicts, one-byte DMA RX ring, nonblocking parser, wrap-safe elapsed logic, validity mask. Verify full firmware on target. |
+| H37, H38 | Implemented in source; pure logic offline-tested | Legacy TX encoding, two complete receive layouts with gap delimiter and CRC, repeated format confirmation. No protocol changes/probes. |
+| H54 | In progress | Isolated pure helpers; hardware transport, input and display still in hmi.c; further modularisation and target build required. |
+| H55 | In progress / first offline tests passed | tests/test_hmi_logic.c exercises CRC, default TX, frame decoding and recovery, rollover, bounded parameter stepping. Expand tests for actual integration/input and both main-board variants. |
+| Stages 2–4 | Planned | H09/H10 now approved, duration wording only. |

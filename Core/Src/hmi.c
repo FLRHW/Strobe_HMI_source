@@ -19,6 +19,7 @@
 #include "stm32g4xx_ll_dma.h"
 #include "stm32g4xx_ll_usart.h"
 #include "shared.h"
+#include "hmi_protocol.h"
 //#include "stm32g4xx_ll_rcc.h"
 //#include "stm32g4xx_ll_system.h"
 //#include "stm32g4xx_ll_gpio.h"
@@ -71,8 +72,7 @@
 #define ENERGYMAX			999
 #define BRESMAX				9999
 #define VCOLMAX				999
-#define RX_SIZE				(MEASCNT)*3+1	// Amount of bytes to be received from the UART - 3 BYTES PER MEASUREMENT + 1 BYTE FOR CRC
-#define TX_SIZE				10				// Amount of bytes to be transmitted by the UART
+#define RX_RING_SIZE 128u // power of two; one producer (DMA ISR), one consumer
 #define MEASCNT				6				// Amount of measured parameters
 #define SEP					1
 
@@ -81,20 +81,6 @@
 
 #define LEDON			LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_0)
 #define LEDOFF			LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0)
-
-#define GET_BYTE(x, n)  ((uint8_t)((x) >> (8 * (n)) & 0xFF))	// Returns the nth byte
-
-
-#define B0ON			LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_9)
-#define B0OFF			LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_9)
-#define B1ON			LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_8)
-#define B1OFF			LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_8)
-#define B2ON			LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_15)
-#define B2OFF			LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_15)
-
-#define ALLON			B0ON; B1ON; B2ON;
-#define ALLOFF			B0OFF; B1OFF; B2OFF;
-
 
 // ------------------------- 		ENUMS			-------------------------
 
@@ -109,28 +95,31 @@ typedef enum { INCREASE, DECREASE, BUTTONP, ACTYPES } ReqTypes;
 uint8_t loopcnt = 0;
 
 volatile uint32_t miliseconds = 0;
-uint32_t highlight_expiry[PARAMS];
+static uint32_t highlight_start[PARAMS];
+static bool highlight_selected[PARAMS];
 uint8_t bin_hist[PARAMS][HIST];			// Stores the latest bin results for each channel
 uint16_t adc_bkp[PARAMS];					// Copy of latest ADC values - requested period, frequency and supply
 uint8_t dotpos[PARAMS] = {3, 2, 0};
 uint8_t changepos[PARAMS];
-volatile bool new_rx = 0;
-
-volatile uint16_t adc_out[PARAMS];			// DMA dumps ADC readings here
-volatile uint8_t uart_rx_buf[RX_SIZE];
-//uint8_t meas_data[RX_SIZE];
+volatile uint16_t adc_out[PARAMS];
+static volatile uint8_t rx_dma_byte;
+static volatile uint8_t rx_head, rx_tail;
+static volatile uint32_t rx_loss_count;
+static volatile struct { uint32_t ms; uint8_t byte; } rx_ring[RX_RING_SIZE];
+static HmiFrameParser rx_parser;
+static HmiFormat rx_format;
+static uint8_t meas_valid;
 
 int32_t param_req[PARAMS] = {PERINI, FREQINI, SUPINI};// Stores desired Period, Frequency and Supply voltage
 const uint16_t param_min[PARAMS] = {PERMIN, FREQMIN, SUPMIN};
 const uint32_t param_max[PARAMS] = {PERMAX, FREQMAX, SUPMAX};
 uint8_t maxpos_par[PARAMS] = {6, 5, 4};	// Stores maximum number of digits for each parameter
 
-int32_t meas[MEASUREMENTS] = {BUSINI, POWERINI, IPEAKINI, ENERGYINI, BRESINI, VCOLINI};	// Buffer for decoded "meas_data"
+int32_t meas[MEASUREMENTS]; // zero-initialised; invalid until confirmed telemetry
 const uint16_t meas_min[MEASUREMENTS] = {BUSMIN, POWERMIN, IPEAKMIN, ENERGYMIN, BRESMIN, VCOLMIN};
 const uint16_t meas_max[MEASUREMENTS] = {BUSMAX, POWERMAX, IPEAKMAX, ENERGYMAX, BRESMAX, VCOLMAX};
 uint8_t maxpos_meas[MEASCNT] = {4, 4, 3, 3, 4, 3};	// Stores maximum number of digits for each measurement
-bool param_update;
-uint8_t param_disp;
+static uint8_t param_dirty;
 
 
 const uint8_t pattern[ACTYPES][PAT_SIZE] = {// Data is stored in reverse order in the array, i.e., pattern[x][0] is the last in the sequence whereas pattern [x][PAT_SIZE-1] is the 1st
@@ -158,21 +147,35 @@ void uDMA1_Channel3_IRQHandler(void) {		// USART TX
 //	LL_GPIO_TogglePin(GPIOA, LL_GPIO_PIN_0);
 }
 
-void uDMA1_Channel4_IRQHandler(void) {		// USART RX
-	LL_DMA_DisableChannel(DMA1, LL_DMA_CHANNEL_4);
-	if (LL_DMA_IsActiveFlag_TC4(DMA1)){
-  //      for (uint8_t i = 0; i < RX_SIZE; i++) {
-    //    	meas_data[i] = uart_rx_buf[i];
-      //  }
-        new_rx = true;
-    	LL_DMA_ClearFlag_TC4(DMA1);
+void uDMA1_Channel4_IRQHandler(void) {
+    LL_DMA_DisableChannel(DMA1, LL_DMA_CHANNEL_4);
+    bool complete = LL_DMA_IsActiveFlag_TC4(DMA1);
+    bool error = LL_DMA_IsActiveFlag_TE4(DMA1);
+    LL_DMA_ClearFlag_TC4(DMA1);
+    LL_DMA_ClearFlag_TE4(DMA1);
+    uint32_t flags = USART1->ISR & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE | USART_ISR_PE);
+    if (flags) {
+        LL_USART_ClearFlag_ORE(USART1);
+        LL_USART_ClearFlag_FE(USART1);
+        LL_USART_ClearFlag_NE(USART1);
+        LL_USART_ClearFlag_PE(USART1);
     }
-    if (LL_DMA_IsActiveFlag_TE4(DMA1)){
-        LL_DMA_ClearFlag_TE4(DMA1);
-        // Handle DMA error
+    if (error || flags) {
+        ++rx_loss_count;
+    } else if (complete) {
+        uint8_t next = (uint8_t)((rx_head + 1u) & (RX_RING_SIZE - 1u));
+        if (next == rx_tail) {
+            ++rx_loss_count;
+        } else {
+            rx_ring[rx_head].byte = rx_dma_byte;
+            rx_ring[rx_head].ms = miliseconds;
+            __DMB();
+            rx_head = next;
+        }
     }
-	LL_DMA_SetDataLength(DMA1, LL_DMA_CHANNEL_4, RX_SIZE);
-	LL_DMA_EnableChannel(DMA1, LL_DMA_CHANNEL_4);
+    // At 9600 baud the next byte is ~1 ms away; rearm the existing normal DMA.
+    LL_DMA_SetDataLength(DMA1, LL_DMA_CHANNEL_4, 1);
+    LL_DMA_EnableChannel(DMA1, LL_DMA_CHANNEL_4);
 }
 
 void uTIM2_IRQHandler(void) {				// Currently running @ 5 kHz. Creates system time
@@ -247,10 +250,10 @@ void hmi_config(void) {						// Carries out general configuration for the board
     // Set peripheral and memory addresses and data length
     LL_DMA_ConfigAddresses(DMA1, LL_DMA_CHANNEL_4,
         LL_USART_DMA_GetRegAddr(USART1, LL_USART_DMA_REG_DATA_RECEIVE),
-        (uint32_t)uart_rx_buf,
+        (uint32_t)&rx_dma_byte,
         LL_DMA_DIRECTION_PERIPH_TO_MEMORY);
 
-    LL_DMA_SetDataLength(DMA1, LL_DMA_CHANNEL_4, RX_SIZE);
+    LL_DMA_SetDataLength(DMA1, LL_DMA_CHANNEL_4, 1);
 
     // Enable DMA channel to start reception
     LL_DMA_EnableChannel(DMA1, LL_DMA_CHANNEL_4);
@@ -306,6 +309,10 @@ void sc_uptime(void) {
 }
 
 
+static bool highlight_active(uint8_t ch, uint32_t now) {
+    return highlight_selected[ch] && !hmi_elapsed(now, highlight_start[ch], SEL_TIME);
+}
+
 void sc_param_req(uint8_t ch) {
 	char temp_string[10+1];					// Stores up to 10 digits + null
 	uint8_t past_dot;
@@ -319,7 +326,7 @@ void sc_param_req(uint8_t ch) {
 	ILI9341_DrawStringDot(x, y, temp_string, dotpos[ch], WHITE, BLACK);
 
 	eraseTrace(x,  y + CHARHEIGHT - 1, x + (maxpos_par[ch] + 1) * CHARWIDTH, BLACK);
-	if (highlight_expiry[ch] > miliseconds) {
+	if (highlight_active(ch, miliseconds)) {
 		past_dot = ((changepos[ch] >= dotpos[ch]) ? 1 : 0);
 		drawTrace(x + (maxpos_par[ch] - changepos[ch] - past_dot ) * CHARWIDTH, y + CHARHEIGHT - 1, WHITE);
 	}
@@ -335,7 +342,7 @@ void sc_param_req(uint8_t ch) {
 		ILI9341_DrawStringDot(x, y, temp_string, dotpos[ch], WHITE, BLACK);
 
 		eraseTrace(x,  y + CHARHEIGHT - 1, x + (maxpos_par[ch] + 1) * CHARWIDTH, BLACK);
-		if (highlight_expiry[ch] > miliseconds) {
+		if (highlight_active(ch, miliseconds)) {
 			past_dot = ((changepos[ch] >= dotpos[ch]) ? 1 : 0);
 			drawTrace(x + (maxpos_par[ch] - changepos[ch] - past_dot ) * CHARWIDTH, y + CHARHEIGHT - 1, WHITE);
 		}
@@ -366,7 +373,12 @@ void sc_meas_data (uint8_t id) {				// Prints the variable contents (measurement
 	if (id > 5) {
 		return;
 	}
-	u32_to_ascii (meas[id], temp_string, maxpos_meas[id]);
+	if (meas_valid & (1u << id)) {
+        u32_to_ascii(meas[id], temp_string, maxpos_meas[id]);
+    } else {
+        for (uint8_t i = 0; i < maxpos_meas[id]; ++i) temp_string[i] = '-';
+        temp_string[maxpos_meas[id]] = '\0';
+    }
 	past_dot = 1;
 	x = 120 + (6 - maxpos_meas[id] + past_dot) * CHARWIDTH;
 	y = 106 - ((5-id) - MEASUREMENTS) * CHARHEIGHT, temp_string;
@@ -386,33 +398,12 @@ bool add_hist_data (uint8_t ch, uint8_t bin){// Adds the requested bin to the hi
 }
 
 
-void param_inc(uint8_t ch){
-	uint32_t adder = 1;
-	uint8_t i = changepos[ch];
-	// if i > number of digits in param[ch] -> error
-	while (i > 0) {
-		adder *= 10;
-		i--;
-	}
-	param_req[ch] += adder;
-	if (param_req[ch] > param_max[ch]) {
-		param_req[ch] = param_max[ch];
-	}
+void param_inc(uint8_t ch) {
+    param_req[ch] = hmi_step(param_req[ch], changepos[ch], true, param_min[ch], param_max[ch]);
 }
 
-
-void param_dec(uint8_t ch){
-	int32_t subber = 1;
-	uint8_t i = changepos[ch];
-	// if i > number of digits in param[ch] -> error
-	while (i > 0) {
-		subber *= 10;
-		i--;
-	}
-	param_req[ch] -= subber;
-	if (param_req[ch] < param_min[ch]) {
-		param_req[ch] = param_min[ch];
-	}
+void param_dec(uint8_t ch) {
+    param_req[ch] = hmi_step(param_req[ch], changepos[ch], false, param_min[ch], param_max[ch]);
 }
 
 
@@ -431,65 +422,13 @@ void pdbg_adc(uint8_t * data) {
 
 
 void process_adc (uint8_t ch) {
-	bool inserted;
+	bool inserted = false;
 	static bool action[PARAMS][ACTYPES];
 	static uint8_t bin[PARAMS], prev_bin[PARAMS], bin_cnt[PARAMS];
 
 	bin[ch] = calc_bin(adc_bkp[ch]);
 
-	// DEBUG AID
-	if (ch == 1) {
-		ALLON;
-		switch (bin[ch]) {
-			case 0:
-				B0ON;
-				B1ON;
-				B2ON;
-				break;
-			case 1:
-				B0OFF;
-				B1ON;
-				B2ON;
-				break;
-			case 2:
-				B0ON;
-				B1OFF;
-				B2ON;
-				break;
-			case 3:
-				B0OFF;
-				B1OFF;
-				B2ON;
-				break;
-			case 4:
-				B0ON;
-				B1ON;
-				B2OFF;
-				break;
-			case 5:
-				B0OFF;
-				B1ON;
-				B2OFF;
-				break;
-			case 6:
-				B0ON;
-				B1OFF;
-				B2OFF;
-				break;
-			case 7:
-				B0OFF;
-				B1OFF;
-				B2OFF;
-				break;
-			default:
-				B0OFF;
-				B1OFF;
-				B2OFF;
-				break;
-		}
-	}
-
-
+	// PA8/PA9 are reserved for OLED and PA15 for touch CS; no GPIO debug toggling.
 	if (bin[ch] <= 3) {
 		bin[ch] = 3;
 	}
@@ -518,47 +457,28 @@ void process_adc (uint8_t ch) {
 			if (action[ch][usr_req]) {
 
 				inserted = add_hist_data (ch, 0); // Adds a single 0 to break the sequence so that the action does not repeat
-				param_update = true;
-				param_disp = ch;
+				param_dirty |= (uint8_t)(1u << ch);
 				// **********************************************************************************
-				switch (usr_req) {
-					case INCREASE:
-						if (miliseconds + SEL_TIME - INC_DEC_TIME < highlight_expiry[ch] ) { // Limits how fast to increase
-							break;
-						}
-						if (miliseconds < highlight_expiry[ch]) {
-							param_inc(ch);
-							highlight_expiry[ch] = miliseconds + SEL_TIME;
-						}
-						break;
-
-					case DECREASE:
-						if (miliseconds + SEL_TIME - INC_DEC_TIME < highlight_expiry[ch] ) { // Limits how fast to decrease
-							break;
-						}
-						if (miliseconds < highlight_expiry[ch]) {
-							param_dec(ch);
-							highlight_expiry[ch] = miliseconds + SEL_TIME;
-						}
-						break;
-
-					case BUTTONP:
-						if (miliseconds + SEL_TIME - HOLD_TIME < highlight_expiry[ch] ) { // Limits how fast to change position
-							break;
-						}
-						if (miliseconds > highlight_expiry[ch]) { // Does not change pos. on first button press after idle
-							highlight_expiry[ch] = miliseconds + SEL_TIME;  // Activates highlight
-							break;
-						}
-						highlight_expiry[ch] = miliseconds + SEL_TIME;  // Activates highlight
-						if (changepos[ch]++ == maxpos_par[ch] - 1) {
-							changepos[ch] = 0;
-						}
-						break;
-
-					default:
-						break;
-				}
+				uint32_t now = miliseconds;
+                bool active = highlight_active(ch, now);
+                switch (usr_req) {
+                    case INCREASE:
+                    case DECREASE:
+                        if (active && hmi_elapsed(now, highlight_start[ch], INC_DEC_TIME)) {
+                            if (usr_req == INCREASE) param_inc(ch);
+                            else param_dec(ch);
+                            highlight_start[ch] = now;
+                        }
+                        break;
+                    case BUTTONP:
+                        if (active && !hmi_elapsed(now, highlight_start[ch], HOLD_TIME)) break;
+                        if (active && ++changepos[ch] >= maxpos_par[ch]) changepos[ch] = 0;
+                        highlight_selected[ch] = true;
+                        highlight_start[ch] = now;
+                        break;
+                    default:
+                        break;
+                }
 			}
 		}
 	}/* else {	// inserted = false;
@@ -585,133 +505,119 @@ void load_def_screen(void) {
 }
 
 
-bool uart_rx (void) {
-	static uint8_t sync_del;
-	uint8_t crc = 0;
-	bool rx_status = false;
-	for(uint8_t i = 0; i < RX_SIZE - 1; i++) {	// Calculates CRC on the new data
-		crc ^= uart_rx_buf[i];
-		for(uint8_t j = 0; j < 8; j++) {
-			crc = (crc & 0x80) ? (crc << 1) ^ 0x07 : (crc << 1);
-		}
-	}
-	if (crc == uart_rx_buf[RX_SIZE - 1]) {		// CRC is valid
-		rx_status = true;
-		uint32_t rxtemp;
-		for (uint8_t i = 0; i < MEASUREMENTS; i++) {// Converts each sequence of 3 bytes into a 24 bit value
-			rxtemp = (uart_rx_buf[3 * i]) | ((uart_rx_buf[3 * i + 1]) << 8) | ((uart_rx_buf[3 * i + 2]) << 16);
-			if (rxtemp > meas_max[i]) {			// Only stores data if within the limits specified
-				meas[i] = meas_max[i];
-			} else if (rxtemp < meas_min[i]) {
-				meas[i] = meas_min[i];
-			} else {
-				meas[i] = rxtemp;
-			}
-		}
-	} else {
-		rx_status = false;
-		LL_USART_DisableDirectionRx(USART1);
-		LL_mDelay(sync_del);
-		sync_del++;
-		crc = LL_USART_ReceiveData8(USART1);
-		LL_USART_ClearFlag_ORE(USART1);
-		LL_USART_ClearFlag_NE(USART1);
-		LL_USART_ClearFlag_FE(USART1);
-		LL_USART_ClearFlag_PE(USART1);
-		LL_USART_EnableDirectionRx(USART1);
-/*		LL_USART_Disable(USART1);				// RESET UART (might be required to resume normal operation)
-	    LL_USART_Enable(USART1);
-*/
-	}
-	return (rx_status);
+static void store_measurement(uint8_t id, uint32_t value) {
+    // Preserve the existing display limits until H21 adds overrange indication.
+    if (value > meas_max[id]) value = meas_max[id];
+    if (value < meas_min[id]) value = meas_min[id];
+    meas[id] = (int32_t)value;
+    meas_valid |= (uint8_t)(1u << id);
+}
+
+static void accept_telemetry(const HmiTelemetry *t) {
+    if (!hmi_format_accept(&rx_format, t->size)) {
+        meas_valid = 0;
+        return;
+    }
+    meas_valid = 0;
+    if (t->size == HMI_RX_EXTENDED_SIZE) {
+        for (uint8_t i = 0; i < MEASUREMENTS; ++i) store_measurement(i, t->value[i]);
+    } else {
+        // Legacy main firmware's POWER field is residual bus voltage, not watts.
+        store_measurement(BUS, t->value[0]);
+        store_measurement(BRES, t->value[1]);
+        store_measurement(IPEAK, t->value[2]);
+    }
+}
+
+static void uart_rx_poll(void) {
+    static uint32_t seen_loss;
+    HmiTelemetry t;
+    // Clear UART errors even if no DMA completion arrives after an overrun.
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (USART1->ISR & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE | USART_ISR_PE)) {
+        LL_USART_ClearFlag_ORE(USART1);
+        LL_USART_ClearFlag_FE(USART1);
+        LL_USART_ClearFlag_NE(USART1);
+        LL_USART_ClearFlag_PE(USART1);
+        ++rx_loss_count;
+    }
+    uint32_t loss = rx_loss_count;
+    if (loss != seen_loss) {
+        rx_tail = rx_head;
+        seen_loss = loss;
+        hmi_frame_loss(&rx_parser, miliseconds);
+        meas_valid = 0;
+    }
+    __set_PRIMASK(primask);
+
+    // Work is bounded even if new bytes arrive while we are draining the ring.
+    for (uint16_t i = 0; i < RX_RING_SIZE && rx_tail != rx_head; ++i) {
+        __DMB();
+        uint8_t byte = rx_ring[rx_tail].byte;
+        uint32_t ms = rx_ring[rx_tail].ms;
+        __DMB();
+        rx_tail = (uint8_t)((rx_tail + 1u) & (RX_RING_SIZE - 1u));
+        if (hmi_frame_byte(&rx_parser, byte, ms, &t)) accept_telemetry(&t);
+    }
+    if (rx_tail == rx_head && hmi_frame_idle(&rx_parser, miliseconds, &t))
+        accept_telemetry(&t);
+}
+
+void uart_tx(void) {
+    static uint8_t uart_tx_buf[HMI_TX_SIZE];
+    // Never write the buffer while DMA or the UART is using it.
+    if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_3) ||
+        !LL_USART_IsActiveFlag_TC(USART1)) return;
+    hmi_encode_request(param_req, uart_tx_buf);
+    UART1_Transmit_DMA(uart_tx_buf, HMI_TX_SIZE);
 }
 
 
-void uart_tx (void) {
-	static uint8_t uart_tx_buf[TX_SIZE];
-	uint8_t crc = 0;
-	for(uint8_t i = 0; i < TX_SIZE-1; i++) {
-		uart_tx_buf[i] = GET_BYTE(param_req[i / 3], i % 3);
-	    crc ^= uart_tx_buf[i];
-	    for(uint8_t j = 0; j < 8; j++) {
-	        crc = (crc & 0x80) ? (crc << 1) ^ 0x07 : (crc << 1);
-	    }
-	}
-	uart_tx_buf[TX_SIZE-1] = crc;
+void hmi_main(void) {
+    LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
+    uint8_t meas_sc = 0;
+    hmi_config();
 
-	if (!LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_3)) {
-		if (LL_USART_IsActiveFlag_TC(USART1)) {         // DMA channel not active// UART transmission complete
-			UART1_Transmit_DMA(uart_tx_buf,TX_SIZE);
-		}
-	}
+    ILI9341_Init();
+    load_def_screen();
+    for (uint8_t ch = 0; ch < PARAMS; ++ch) sc_param_req(ch);
+    uint32_t now = miliseconds;
+    uint32_t meas_upd_t = now - MEAS_RFSH_PER;
+    uint32_t upt_t = now - UPTIME_RFSH_PER;
+    uint32_t uart_tr_t = now - UART_TX_PER;
+
+    while (1) {
+        now = miliseconds;
+        uart_rx_poll();
+        if (hmi_elapsed(now, meas_upd_t, MEAS_RFSH_PER)) {
+            sc_meas_data(meas_sc);
+            meas_sc = (uint8_t)((meas_sc + 1u) % MEASCNT);
+            meas_upd_t = now;
+        }
+        if (hmi_elapsed(now, upt_t, UPTIME_RFSH_PER)) {
+            sc_uptime();
+            upt_t = now;
+        }
+        for (uint8_t ch = 0; ch < PARAMS; ++ch) {
+            if (highlight_selected[ch] && !highlight_active(ch, now)) {
+                highlight_selected[ch] = false;
+                param_dirty |= (uint8_t)(1u << ch);
+            }
+            if (param_dirty & (1u << ch)) {
+                param_dirty &= (uint8_t)~(1u << ch);
+                sc_param_req(ch);
+            }
+        }
+        if (hmi_elapsed(now, uart_tr_t, UART_TX_PER)) {
+            uart_tr_t = now;
+            uart_tx();
+        }
+        if (LL_ADC_IsActiveFlag_EOS(ADC1)) {
+            LL_ADC_ClearFlag_EOS(ADC1);
+            for (uint8_t ch = 0; ch < PARAMS; ++ch) adc_bkp[ch] = adc_out[ch];
+            LL_ADC_REG_StartConversion(ADC1);
+            for (uint8_t ch = 0; ch < PARAMS; ++ch) process_adc(ch);
+        }
+    }
 }
-
-
-void hmi_main() {
-	uint32_t meas_upd_t = 0, LED_tog_t = 0, uart_tr_t = 0, ain_dbg_t = 0, upt_t = 0, param_upd_t = 0;
-	LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);	// Disables LEDS
-	uint8_t meas_sc = 0;
-	hmi_config();
-
-	ILI9341_Init();
-	load_def_screen();
-	for (param_disp = 0; param_disp < 3; param_disp++) {
-		sc_param_req(param_disp);
-	}
-	param_disp = 0;
-
-	while (1) {
-		if (miliseconds > LED_tog_t) {
-			LED_tog_t = miliseconds + LED_TOGGLE_PER;
-//			LL_GPIO_TogglePin(GPIOA, LL_GPIO_PIN_0);
-		}
-		if (miliseconds > meas_upd_t) {
-			if (++meas_sc == MEASCNT) {
-				meas_sc = 0;
-			}
-			sc_meas_data(meas_sc);
-			meas_upd_t = miliseconds + MEAS_RFSH_PER;
-		}
-		if (miliseconds > ain_dbg_t) {
-			//sc_ain_dbg();
-			ain_dbg_t = miliseconds + DBG_INFO_RFSH_PER;
-		}
-		if (miliseconds > upt_t) {
-			sc_uptime();
-			upt_t = miliseconds + UPTIME_RFSH_PER;
-		}
-		if (param_update || (miliseconds > param_upd_t) ) {	// updates when a new parameter is set or when the selection is not active anymore
-			param_update = false;
-			param_upd_t = miliseconds + SEL_TIME;
-			sc_param_req(param_disp);
-		}
-		if (miliseconds > uart_tr_t) {			// Time for new transmission
-			uart_tr_t = miliseconds + UART_TX_PER;
-			uart_tx();
-		}
-		if (LL_ADC_IsActiveFlag_EOS(ADC1)) {
-			LL_ADC_ClearFlag_EOS(ADC1);
-			for (uint8_t ch = 0; ch < PARAMS; ch++) {
-				adc_bkp[ch] = adc_out[ch]; // saves a copy of ADC values before allowing new ADC conversion
-			}
-			LL_ADC_REG_StartConversion(ADC1);
-
-			process_adc(0);
-			process_adc(1);
-			process_adc(2);
-		}
-		if (new_rx) {							// RX flag active
-			uart_rx();
-			new_rx = false;
-		}
-	}
-}
-
-
-
-
-
-
-
-
-

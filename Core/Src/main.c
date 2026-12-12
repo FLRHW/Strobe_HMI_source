@@ -594,16 +594,10 @@ static void MX_GPIO_Init(void)
   LL_GPIO_ResetOutputPin(DISP_DC_GPIO_Port, DISP_DC_Pin);
 
   /**/
-  LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_8);
-
-  /**/
-  LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_9);
-
-  /**/
   LL_GPIO_ResetOutputPin(DISP_RST_GPIO_Port, DISP_RST_Pin);
 
   /**/
-  LL_GPIO_ResetOutputPin(TCH_CS_GPIO_Port, TCH_CS_Pin);
+  LL_GPIO_SetOutputPin(TCH_CS_GPIO_Port, TCH_CS_Pin);
 
   /**/
   GPIO_InitStruct.Pin = ST_LED_Pin;
@@ -631,17 +625,13 @@ static void MX_GPIO_Init(void)
 
   /**/
   GPIO_InitStruct.Pin = LL_GPIO_PIN_8;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
+  GPIO_InitStruct.Mode = LL_GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
   LL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /**/
   GPIO_InitStruct.Pin = LL_GPIO_PIN_9;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
+  GPIO_InitStruct.Mode = LL_GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
   LL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 

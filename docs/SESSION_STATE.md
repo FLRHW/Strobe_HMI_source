@@ -3,34 +3,17 @@
 Date: 2026-12-12
 
 ## Branch and baseline
+Repository FLRHW/Strobe_HMI_source. Owner requested all new development on dev2, branched from documentation commit 46b7847af346e4138a888bb434e6f2463e5581db on dev (original firmware c74395bad7188d6ca4ce79360540d4d885cdeb34). This document accompanies the first Stage 1 source commit; use git rev-parse HEAD for its exact SHA. Neither dev nor main nor either main-board repo changed. H09/H10 approved for Stage 3: use pulse duration/WIDTH wording; no displayed duty-cycle percentage, no change to TX.
 
-Repository: FLRHW/Strobe_HMI_source; working branch: dev. Firmware baseline commit: c74395bad7188d6ca4ce79360540d4d885cdeb34 ("Updated to exchange more data w main board"). The commit introducing this document is documentation-only, so the firmware baseline remains the same; obtain current full HEAD via git rev-parse HEAD. No source/build changes in this session. Default branch main remains untouched. Main firmware reviewed at dev 7e4186e162bf811e9f2bf33d26a0fe06d4d7cd5f and main ebcbdb50625514458a668631c64c6ba914800e96.
+## Stage 1 increment
+Implemented in source: H46 initialised inserted; H47 removed debug pin toggles, PA8/PA9 inputs and PA15 CS high (IOC and GPIO init); H48/H49 one-byte DMA receive with 128-entry timestamped ring, nonblocking gap/CRC parsing; H50 wrap-safe intervals and digit highlight expiry; H52 initial invalid measurements and missing legacy fields shown as dashes; H37/H38 pure legacy TX encoder and 10/19-byte receive format detection. Legacy power field is residual voltage, mapped to BRES; legacy POWER, ENERGY, VCOL unavailable. Existing command encoding, defaults, min/max and nominal 200 ms cadence preserved. TX buffer no longer rewritten while in flight. H54 partially completed by extracting pure protocol/timing/parameter helpers into headers, H55 partially completed by adding host regression tests. No Stage 2–4 work started.
 
-## Completed this session
+## Testing
+- Host GCC: `gcc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address -I Core/Inc tests/test_hmi_logic.c -o /tmp/test-hmi && /tmp/test-hmi` passed for pure header logic and tests. Verified fixture CRC independently, standard check vector, default request bytes, both layouts, CRC-valid prefix, invalid/partial/oversize frames, loss recovery, rollover, parameter saturation and format change. Does not test actual MCU DMA/IRQ, SPI, GPIO, application integration or timing.
+- Target build NOT performed: environment lacks arm-none-eabi-gcc and direct GitHub DNS access. Existing generated Debug makefile has an absolute linker path; regenerate via STM32CubeIDE and perform clean build. Existing tracked Debug ELF/objects are unchanged baseline artifacts, NOT built from dev2 source.
+- Hardware validation NONE in this session. Actual installed main-board/HMI firmware, touch module and jumper population not confirmed. Do not flash before clean target build and supervised low-voltage verification. Main board startup/loss-of-link hazard unchanged.
 
-- Static review of HMI/main hardware and firmware repositories, their relevant branches, schematics/netlists, README/changelog and available issue history.
-- Documented architecture, legacy UART protocol, safety limits, compatibility rules, historical findings and durable workflow in PROJECT_HANDOVER.md.
-- Added complete H01–H55 backlog and wider system feature inventory in FEATURE_BACKLOG.md.
-- Owner accepted initial stages 1–4 except H09/H10 pending explanation. After stages 1–4, review updated backlog together before starting deferred work.
-
-## Implementation and test status
-
-| Category | Status |
-|---|---|
-| Existing implemented in reviewed source | Encoder digit edits, TFT text dashboard, ADC DMA, UART TX/RX CRC, uptime; dev six-field telemetry decode; CDC stack initialisation only |
-| Newly implemented | None (documentation only) |
-| Offline-tested | None in this session; no compiler or unit-test execution |
-| Hardware-validated | None in this session; working prototypes reported in hardware README but exact revision/firmware and results unverified |
-| Planned | Approved stages 1–4 (see backlog); H09/H10 pending |
-| Deferred / blocked | Other H-items and system items; do not modify main firmware; actual installed touch controller/jumpers and firmware refs not confirmed |
-
-## Known problems / risks
-
-See PROJECT_HANDOVER.md for details. Stage 1 fixes: uninitialised local, debug pin conflicts, UART race and blocking resync, rollover, initial invalid measurement display. Main dev ADC1 initialisation regression, startup output, and loss-of-link behaviour are main-side problems; no HMI workaround can guarantee safe shutdown. Existing packet formats differ between main/dev; validate both without modifying outgoing wire format. No applied-parameter or protection acknowledgement from legacy main board.
-
-## Next actions
-
-1. Explain H09/H10 and record user's decision; these remain excluded until explicitly accepted.
-2. Begin stage 1 with source/build baseline inspection, a small modular design, test fixtures for legacy UART/parameter behaviours, target build/memory baseline if tools available, and small reviewed commits. Preserve functionality and unchanged TX bytes/limits/cadence.
-3. Verify stage 1 offline and record build and test evidence; obtain bench validation where appropriate before proceeding with hardware-dependent features. Then progress through stages 2–4 in order.
-4. Revisit backlog with owner after stage 4. Update handover, session state and backlog after significant changes and before ending each development session. Record actual committed source, test commands/results, unresolved items and next steps.
+## Next
+1. Verify source and target clean build (CubeIDE), memory report, GPIO init and IOC regeneration; review ring/DMA timing and error recovery. Offline tests for application integration/encoder and receive loss cases; further separate transport, input and UI responsibilities (H54). Stage 1 not complete.
+2. Bench test HMI with main board output disabled/independent safeguards, both legacy 10-byte and extended 19-byte telemetry (simulated UART first), unplug/reconnect, corruption, rollover logic, parameter edits and TX compatibility. Confirm no main firmware update needed.
+3. Record build/test outcomes and update handover/backlog before moving to Stage 2; later complete stages 2–4 and reassess backlog with owner. Do not implement deferred features without agreement.

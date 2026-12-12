@@ -194,7 +194,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
         if (row == 2)
-            (void)hmi_ui_diag_field(r.text, "Frame:", !link->recent ? "--" : m->format.confirmed == 19 ? "19 bytes" : "10 bytes");
+            (void)hmi_ui_diag_field(r.text, "Frame:", !link->recent ? "--" : m->format.confirmed == 126 ? "126 bytes" : m->format.confirmed == 19 ? "19 bytes" : "10 bytes");
         if (row == 3)
             (void)hmi_ui_diag_field(r.text, "USB CDC:", "READ ONLY");
         if (row == 4)

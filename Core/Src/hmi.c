@@ -32,7 +32,7 @@
 
 // ------------------------- 		DEFINES 		-------------------------
 
-#define UART_TX_PER			200				// Time between subsequent uart transmissions, in ms
+#define UART_TX_PER			100				// Time between subsequent uart transmissions, in ms
 // ------------------------- 		VARIABLES 		-------------------------
 
 
@@ -116,7 +116,7 @@ void hmi_config(void) {						// Carries out general configuration for the board
 
 static void accept_telemetry(const HmiTelemetry *t) {
     hmi_measurements_accept(&measurements, t);
-    hmi_link_note(&link_status, measurements.valid != 0u, miliseconds);
+    hmi_link_note(&link_status, t->new_wire || measurements.valid != 0u, miliseconds);
 }
 
 static void invalidate_telemetry(void) {

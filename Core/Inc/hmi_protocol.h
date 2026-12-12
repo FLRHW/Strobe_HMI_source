@@ -14,6 +14,9 @@
 typedef struct {
     uint8_t size;
     uint32_t value[6];
+    bool new_wire;
+    uint8_t payload[110];
+    uint32_t sender_boot,sender_uptime,local_boot;
 } HmiTelemetry;
 
 typedef struct {
@@ -52,6 +55,7 @@ static inline bool hmi_decode_telemetry(const uint8_t *bytes, uint8_t size, HmiT
     if (size != HMI_RX_LEGACY_SIZE && size != HMI_RX_EXTENDED_SIZE) return false;
     if (hmi_crc8(bytes, size - 1) != bytes[size - 1]) return false;
     out->size = size;
+    out->new_wire = false;
     for (uint8_t i = 0; i < 6; ++i) {
         out->value[i] = 0;
         if (i < (size - 1) / 3) {

@@ -1,6 +1,31 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 2 calibration pass and build cleanup (2026-12-12)
+## Current status — optimized Debug build; Stage 2 bench validation ongoing (2026-12-12)
+
+Working branch dev2; runtime source remains 463c2acc06b14203e7bbac7be9c8b948915e5f35. Build-only candidate 72047c65b053f35c3d8f55c0e7f8f409e8c2c7ca validated on dev2-check/opt before integration. Obtain actual HEAD with git rev-parse HEAD.
+
+Optimization comparison: same manifest, Arm GNU 14.3.Rel1 GCC14.3.1, no LTO, same other options, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48999542957, candidate 3b5d5347e257cab369c6c1a881e62af6fa9e5ccb. All five builds succeeded, zero warnings.
+
+| Level | Flash B | Free flash B | SRAM B |
+|---|---:|---:|---:|
+| -O0 | 65172 | 364 | 18888 |
+| -Og | 40644 | 24892 | 18896 |
+| -O1 | 40344 | 25192 | 18896 |
+| -O2 | 38860 | 26676 | 18896 |
+| -Os | 35576 | 29960 | 18888 |
+
+Selected -Og for CubeIDE Debug C/C++ and default independent build; retain existing -Os Release, no LTO. Final exact candidate CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48999689754 SUCCESS: host regression compiled -Og with ASan/UBSan, full ARM build 40,644 B flash (62.02%, 24,892 B free; 24,528 B reduction), SRAM 18,896 B (57.67%, 13,872 B free; +8 B), zero compiler/linker warnings, zero artifacts and unchanged tracked files. SRAM includes reserved heap/stack. No runtime code, system clock, SPI divider or main-board changes. Local CubeIDE option regeneration and optimized hardware behavior not yet tested. Optimization can affect software timing, especially encoder sample counts, SPI wait loops and interrupt/DMA interaction; verify bench regression with HV isolated before Stage 3.
+
+Owner test 2026-12-12: /dev/ttyACM0 present after requested USB reconnect procedure; INVALID, STATUSX and HELLO each ignored (1 s read timeout); following STATUS returned HMI1,238410,1,19,20,100,600,0,0,0,0,0,0. PASS for invalid-command rejection and subsequent valid communication. Reconnection procedure inferred from submitted results, physical unplug/replug not separately stated; requested values unchanged relative to prior reported STATUS. Exact local SHA and HV conditions not supplied. No unsafe output inference.
+
+Owner is happy to use a simpler font if needed, but agrees no immediate change is necessary with recovered flash. Retain existing font/layout for now; optional future memory optimization: font11x23 contains 256 glyphs x 23 rows x 2 bytes = 11,776 B. Restrict character repertoire (e.g. printable ASCII 95 glyphs = 4,370 B, theoretical table saving 7,406 B before lookup/fallback overhead), or use compact bitmap packing. Preserve readable digits, required symbols and fallback glyph; verify actual linked size and screen rendering before adopting. Not a new active feature or stage priority.
+
+Stage 2 H01 touch detection/calibration passed earlier, coordinate accuracy pending; H02 enumeration, STATUS and invalid command tests passed on pre-optimization firmware; H04 LED normal/communication loss response passed; H07 deferred. Next: pull optimized config, refresh and clean build in CubeIDE, confirm -Og in console and flash size, test existing UI/encoders, touch calibration and coordinates, USB and LED again. S26 unresolved, do not disconnect inter-board cable with HV energized. H28 persistence later, Stage 3 not started.
+
+---
+
+
+## Previous status — Stage 2 calibration pass and build cleanup (2026-12-12)
 
 Working branch dev2; latest runtime source remains 463c2acc06b14203e7bbac7be9c8b948915e5f35, with build-only candidate 83d974a2722eead6d98535f11a85ec680e32e900 validated on dev2-check/build-cleanup before integration. Use git rev-parse HEAD for actual HEAD.
 

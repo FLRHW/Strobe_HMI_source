@@ -28,3 +28,5 @@ echo "$response"
 exec 3>&-
 ```
 Owner result on 2026-12-12: HMI1,419011,1,19,20,100,600,0,0,0,0,0,0. A replacement data cable resolved missing enumeration. Exact flashed SHA and HV conditions not reported. Do not use measurements to infer electrical safety.
+
+Owner test 2026-12-12: /dev/ttyACM0 present after requested USB reconnect procedure; INVALID, STATUSX and HELLO each ignored (1 s read timeout); following STATUS returned HMI1,238410,1,19,20,100,600,0,0,0,0,0,0. PASS for invalid-command rejection and subsequent valid communication. Reconnection procedure inferred from submitted results, physical unplug/replug not separately stated; requested values unchanged relative to prior reported STATUS. Exact local SHA and HV conditions not supplied. No unsafe output inference.

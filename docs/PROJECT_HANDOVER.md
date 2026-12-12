@@ -97,3 +97,23 @@ Owner directed reuse of Desk Controller XPT2046 implementation; Strobe fitted co
 Owner approved removal of generated Debug output after local CubeIDE changes blocked git pull. Debug/ and Release/ ignored; 189 generated files removed from current tree, no history rewrite. Project/source/linker files retained. CI checker now uses scripts/firmware_sources.txt (48 ordered sources) and validates application coverage; update manifest with source additions/removals and selected vendor drivers. See docs/BUILD_GUIDE.md. Clean-checkout CI 48998800020 SUCCESS for build-only candidate 83d974a2722eead6d98535f11a85ec680e32e900: same 65,172 B flash/18,888 B SRAM, zero warnings/artifacts. No runtime source changes. Owner reported successful touch long press, three cross taps and TOUCH CAL OK after updating firmware; calibration overlay on existing UI observed as designed. Coordinate accuracy and remaining Stage 2 bench checks pending; Owner reports after the generated-build cleanup: “pulled, built, flashed, all ok so far”. User-reported PASS for Git pull/migration, CubeIDE local build, programming and initial operation. Exact local SHA, build size, git status after build and individual functional checks not supplied. This is a smoke test, not full Stage 2 regression. Exact flashed SHA/conditions not supplied. S26 unresolved; HV isolated for testing. H07 deferred, H28 persistence later. Earlier Debug-dependent build instructions are historical, use current guide.
 
 Owner subsequently reports status LED working fine and responding to removal of UART communications (2026-12-12). H04 functional hardware check PASS: normal operation and response to communication loss. Exact blink periods, timeout, reconnection response and test supply conditions not separately measured/reported. This is a telemetry indicator, not a safety indicator; S26 unexpected main-board output on inter-board disconnection remains unresolved. Do not disconnect/reconnect inter-board wiring with HV energized.
+
+## Compiler optimization and USB bench follow-up (2026-12-12)
+Optimization comparison: same manifest, Arm GNU 14.3.Rel1 GCC14.3.1, no LTO, same other options, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48999542957, candidate 3b5d5347e257cab369c6c1a881e62af6fa9e5ccb. All five builds succeeded, zero warnings.
+
+| Level | Flash B | Free flash B | SRAM B |
+|---|---:|---:|---:|
+| -O0 | 65172 | 364 | 18888 |
+| -Og | 40644 | 24892 | 18896 |
+| -O1 | 40344 | 25192 | 18896 |
+| -O2 | 38860 | 26676 | 18896 |
+| -Os | 35576 | 29960 | 18888 |
+
+Selected -Og for CubeIDE Debug C/C++ and default independent build; retain existing -Os Release, no LTO. Final exact candidate CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48999689754 SUCCESS: host regression compiled -Og with ASan/UBSan, full ARM build 40,644 B flash (62.02%, 24,892 B free; 24,528 B reduction), SRAM 18,896 B (57.67%, 13,872 B free; +8 B), zero compiler/linker warnings, zero artifacts and unchanged tracked files. SRAM includes reserved heap/stack. No runtime code, system clock, SPI divider or main-board changes. Local CubeIDE option regeneration and optimized hardware behavior not yet tested. Optimization can affect software timing, especially encoder sample counts, SPI wait loops and interrupt/DMA interaction; verify bench regression with HV isolated before Stage 3.
+
+Owner test 2026-12-12: /dev/ttyACM0 present after requested USB reconnect procedure; INVALID, STATUSX and HELLO each ignored (1 s read timeout); following STATUS returned HMI1,238410,1,19,20,100,600,0,0,0,0,0,0. PASS for invalid-command rejection and subsequent valid communication. Reconnection procedure inferred from submitted results, physical unplug/replug not separately stated; requested values unchanged relative to prior reported STATUS. Exact local SHA and HV conditions not supplied. No unsafe output inference.
+
+Owner is happy to use a simpler font if needed, but agrees no immediate change is necessary with recovered flash. Retain existing font/layout for now; optional future memory optimization: font11x23 contains 256 glyphs x 23 rows x 2 bytes = 11,776 B. Restrict character repertoire (e.g. printable ASCII 95 glyphs = 4,370 B, theoretical table saving 7,406 B before lookup/fallback overhead), or use compact bitmap packing. Preserve readable digits, required symbols and fallback glyph; verify actual linked size and screen rendering before adopting. Not a new active feature or stage priority.
+
+
+Stage 2 remains open until optimized functional regression and touch coordinates confirmed. Earlier -O0 instructions historical. No main-board changes.

@@ -253,3 +253,33 @@ CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49016750411 SUCCESS f
 
 Next: owner pull/build/flash; with HV isolated/discharged and verified safe, test all three keypad parameters at nominal/range boundaries, draft cancellation, invalid entries, DEL and decimal precision, compare USB STATUS before/during/cancel/after APPLY, physical cancel, no stray edits on returning HOME. Lock via touch and physical WIDTH, check every encoder and keypad blocked, navigation/measurements remain, cancel unlock then confirm via touch/physical WIDTH, normal edits restored, reset defaults lock OFF and retains calibration. Check screen clearing, responsiveness, RX/USB/LED. No live HV tests, S26 unresolved; never disconnect inter-board wiring energized. H11 next after H06/H08 hardware validation. Stage 3 open. No main changes.
 
+
+## Current status — H06/H08 hardware results and intermittent startup encoder issue (2026-12-12)
+
+Working branch dev2. Owner supplied all 16 checklist results as PASS:
+
+- PASS: Calibration retained after firmware update
+- PASS: Keypad opens for all three parameters
+- PASS: Valid numerical entries applied correctly
+- PASS: Invalid values and excessive precision rejected
+- PASS: DEL and decimal keys work correctly
+- PASS: CANCEL discards changes
+- PASS: SUP button cancels keypad
+- PASS: Parameter lock accessible through touch and WIDTH button
+- PASS: All encoder adjustments blocked while locked
+- PASS: Keypad editing blocked while locked
+- PASS: Page navigation remains available while locked
+- PASS: Cancelling unlock retains lock
+- PASS: Confirming unlock restores normal editing
+- PASS: Reset clears lock but retains calibration
+- PASS: USB, measurements and RX status work normally
+- PASS: No leftover graphics, freezes or excessive redraw delays
+
+Owner added: reset clears lock, retains calibration, but does not retain last setpoints; following one reset it took over five attempts to edit setpoints using an encoder push button; another reset restored normal UI operation. H06/H08 functional checks accepted within reported scope, but intermittent post-reset encoder availability remains open and must not be treated as a clean startup regression pass. Exact affected channels, ADC values, timing, reset method, flashed SHA, local build size, test duration and HV conditions not supplied. H28 calibration reflash retention reconfirmed. No physical erase rollover or ECC fault tests reported.
+
+Setpoint reset behavior is intentional current design, not a persistence fault: HMI_PARAMETERS_INITIAL restores WIDTH 20 us, FREQUENCY 1.00 Hz, SUPPLY 600 V; lock defaults OFF; only touch calibration persists. H26 manual recall presets remains planned; no automatic restoration/transmission of prior operating settings without an explicit reviewed startup policy, particularly since main firmware starts without an independent output interlock. Owner observation recorded, not an explicit request to change this behavior.
+
+Inspection of hmi.c found global home_armed requires all three ADC encoder bins to be 7 simultaneously and all button debouncers idle before any HOME edit can occur. This can couple one non-idle encoder to unrelated channels; plausible contributor to startup symptom, not proven root cause. Investigate per-channel release/rearm without weakening locked/off-page gating or accepting a held button across page changes, and preserve ADC thresholds until measured evidence. If issue persists, inspect raw ADC and bin readings at startup before modifying thresholds.
+
+Unchanged build baseline 4166b54c896690e238e3f43d698ee0438191c5c0, CI 49016750411, FLASH 49,848/63,488 B, 13,640 B free, reserved 2,048 B, SRAM 19,328/32,768 B, zero warnings/artifacts. Documentation-only acceptance. H11 automatic unit scaling remains next planned feature after startup reliability follow-up. Stage 3 open. S26 remains unresolved; HV isolated/discharged and verified safe for testing, no energized inter-board disconnects. No main changes.
+

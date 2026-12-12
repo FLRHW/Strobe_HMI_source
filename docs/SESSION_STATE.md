@@ -1,6 +1,25 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 3 persistent touchscreen calibration (2026-12-12)
+## Current status — H28 touchscreen persistence hardware acceptance (2026-12-12)
+
+Working branch dev2. Owner supplied the following hardware results after the persistent calibration update (6/6 PASS):
+
+- PASS: Complete calibration and confirm 'Saved to flash'
+- PASS: Return HOME and verify touchscreen navigation
+- PASS: Reset the MCU and verify calibration is retained
+- PASS: Power-cycle the HMI and verify calibration is retained
+- PASS: Perform a second calibration and check retention again
+- PASS: Verify encoder buttons, USB, status LED and RX counters
+
+H28 touchscreen persistence accepted within the reported bench scope: successful calibration/save indication, navigation, reset and power-cycle retention, subsequent calibration/retention, and existing interface regression. No inference of exact physical slot count, coefficient values, whether the second calibration required a new flash record (identical coefficients skip a write), exact flashed SHA, local build size, individual RX counter readings, test duration or HV conditions. Encoder calibration remains deferred. No on-target page rollover/erase, interrupted-write or physical ECC fault-injection tests, or firmware-download retention test reported; native journal recovery tests and independent ELF reserved-page checks remain the evidence for those offline cases. Normal selective downloads should retain page 31; verify during next routine firmware update rather than force extra writes. Full chip erase can remove calibration.
+
+Validated source baseline unchanged: 270a5306cf39963e3c3386c1aa05af9a429b5775, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49015501840, 46,600 B firmware in 63,488 B application FLASH, 2,048 B reserved page 31, 16,888 B available application flash; SRAM 19,304/32,768 B (13,464 B free), zero compiler/linker warnings and uploaded artifacts. This acceptance is documentation-only; no firmware, linker, calibration format or protocol changes. No build/reflash required for this documentation update.
+
+Next Stage 3: H06 touchscreen numeric keypad, H08 parameter lock and H11 automatic units. H14 runtime themes, H25/H27 general preferences/reset and non-touch part of H28 remain later. Stage 3 remains open. S26 unresolved; isolate/discharge HV and verify safe before calibration, no energized inter-board cable disconnects. Acceptance is not output safety certification. No main-board changes.
+
+---
+
+## Previous status — Stage 3 persistent touchscreen calibration (pre-bench record) (2026-12-12)
 
 Working branch dev2. Owner confirmed encoder buttons respond more consistently after revision 6 and approved single-page persistent calibration; layout previously accepted for now. This is a reported improvement, not all individual button/timing checks re-run.
 

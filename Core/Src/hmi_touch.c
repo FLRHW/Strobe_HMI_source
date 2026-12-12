@@ -14,7 +14,10 @@
 #define TOUCH_IRQ LL_GPIO_PIN_4
 
 static HmiTouchCalibration calibration;
-static bool calibrated;
+static bool calibrated, init_pending = true;
+static uint32_t last_point;
+static uint16_t shown_x, shown_y;
+static bool shown;
 static uint32_t last_poll, hold_start, cal_start;
 static bool holding, calibrating, wait_release, sampled;
 static uint8_t target, stable;
@@ -112,12 +115,7 @@ void hmi_touch_init(void)
     LL_GPIO_SetPinMode(GPIOB, TOUCH_IRQ, LL_GPIO_MODE_INPUT);
     LL_GPIO_SetPinPull(GPIOB, TOUCH_IRQ, LL_GPIO_PULL_UP);
     LL_GPIO_SetOutputPin(TCH_CS_GPIO_Port, TCH_CS_Pin);
-    uint32_t saved;
-    uint16_t unused;
-    if (begin(&saved)) {
-        (void)read12(0xb0, &unused); // PD0=0, enable pen interrupt as in Desk Controller.
-        (void)end(saved);
-    }
+    init_pending = true;
 }
 
 static void finish_cal(bool success)
@@ -128,6 +126,7 @@ static void finish_cal(bool success)
     wait_release = true;
     stable = 0;
     sampled = false;
+    shown = false;
     hmi_screen_touch_message(success ? "TOUCH CAL OK" : "TOUCH CAL FAILED");
 }
 
@@ -135,6 +134,17 @@ void hmi_touch_poll(uint32_t now)
 {
     if (!hmi_elapsed(now, last_poll, TOUCH_PERIOD_MS)) return;
     last_poll = now;
+    // First screen render can still own DMA; initialize once when the bus is idle.
+    if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_2)) return;
+    if (init_pending) {
+        uint32_t saved;
+        uint16_t unused;
+        if (!begin(&saved)) return;
+        (void)read12(0xb0, &unused);
+        (void)end(saved);
+        init_pending = false;
+        return;
+    }
     if (calibrating && hmi_elapsed(now, cal_start, TOUCH_CAL_TIMEOUT_MS)) {
         finish_cal(false);
         return;
@@ -183,6 +193,9 @@ void hmi_touch_poll(uint32_t now)
         hmi_screen_touch_marker(0, true);
         return;
     }
-    if (calibrated && hmi_touch_cal_apply(&calibration, x, y, &x, &y))
+    if (calibrated && hmi_touch_cal_apply(&calibration, x, y, &x, &y) &&
+        (!shown || (hmi_elapsed(now, last_point, 100u) && (x != shown_x || y != shown_y)))) {
         hmi_screen_touch_point(x, y);
+        shown = true; shown_x = x; shown_y = y; last_point = now;
+    }
 }

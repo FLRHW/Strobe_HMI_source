@@ -24,7 +24,7 @@ COMMON = ['-mcpu=cortex-m4', '-mfpu=fpv4-sp-d16', '-mfloat-abi=hard',
           '-mthumb', '--specs=nano.specs']
 DEFINES = ['-DDEBUG', '-DSTM32G431xx', '-DUSE_FULL_LL_DRIVER', '-DUSE_HAL_DRIVER']
 CFLAGS = ['-std=gnu11', '-g3', '-O0', '-ffunction-sections', '-fdata-sections',
-          '-Wall', '-fstack-usage', '-fcyclomatic-complexity']
+          '-Wall', '-fstack-usage']
 
 
 def active_fragments(root):
@@ -128,7 +128,7 @@ def main():
     for inc in INCLUDES:
         inputs.update((root / inc).rglob('*.h'))
     report = {
-        'compiler': version, 'configuration': 'CubeIDE Debug, -O0, no LTO',
+        'compiler': version, 'configuration': 'CubeIDE Debug, -O0, no LTO (ST-only complexity report omitted)',
         'flash_image_bytes': text_size + data, 'flash_region_bytes': regions['FLASH'],
         'flash_free_bytes': regions['FLASH'] - text_size - data,
         'ram_data_bss_bytes': data + bss, 'ram_region_bytes': regions['RAM'],

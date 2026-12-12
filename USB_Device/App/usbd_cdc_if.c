@@ -22,6 +22,9 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
+#include "hmi_status.h"
+#include "stm32g4xx.h"
+#include <string.h>
 
 /* USER CODE END INCLUDE */
 
@@ -94,6 +97,9 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
+static HmiUsbParser status_parser;
+static volatile uint8_t status_requested;
+static uint8_t line_coding[7] = {0x00, 0xC2, 0x01, 0x00, 0, 0, 8}; // 115200 8N1
 
 /* USER CODE END PRIVATE_VARIABLES */
 
@@ -152,6 +158,8 @@ USBD_CDC_ItfTypeDef USBD_Interface_fops_FS =
 static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
+  status_parser = (HmiUsbParser){0};
+  status_requested = 0;
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
@@ -166,6 +174,8 @@ static int8_t CDC_Init_FS(void)
 static int8_t CDC_DeInit_FS(void)
 {
   /* USER CODE BEGIN 4 */
+  status_parser = (HmiUsbParser){0};
+  status_requested = 0;
   return (USBD_OK);
   /* USER CODE END 4 */
 }
@@ -220,11 +230,11 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
   /* 6      | bDataBits  |   1   | Number Data bits (5, 6, 7, 8 or 16).          */
   /*******************************************************************************/
     case CDC_SET_LINE_CODING:
-
+      if (length == sizeof line_coding) memcpy(line_coding, pbuf, sizeof line_coding);
     break;
 
     case CDC_GET_LINE_CODING:
-
+      if (length == sizeof line_coding) memcpy(pbuf, line_coding, sizeof line_coding);
     break;
 
     case CDC_SET_CONTROL_LINE_STATE:
@@ -261,6 +271,9 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
+  for (uint32_t i = 0; i < *Len; ++i) {
+    if (hmi_usb_feed(&status_parser, Buf[i])) status_requested = 1;
+  }
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
   return (USBD_OK);
@@ -282,12 +295,22 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len)
 {
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 7 */
+  // Foreground only. Protect class lifetime and TX buffer ownership against USB IRQ.
+  // Copy to the existing persistent USB buffer before submitting; caller can use stack data.
+  if (Len == 0 || Len > APP_TX_DATA_SIZE || Buf == NULL) return USBD_FAIL;
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceFS.pClassData;
-  if (hcdc->TxState != 0){
-    return USBD_BUSY;
+  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || hcdc == NULL) {
+    result = USBD_FAIL;
+  } else if (hcdc->TxState != 0U) {
+    result = USBD_BUSY;
+  } else {
+    memcpy(UserTxBufferFS, Buf, Len);
+    USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, Len);
+    result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
   }
-  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, Buf, Len);
-  result = USBD_CDC_TransmitPacket(&hUsbDeviceFS);
+  __set_PRIMASK(primask);
   /* USER CODE END 7 */
   return result;
 }
@@ -316,6 +339,16 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
+uint8_t CDC_TakeStatusRequest(void)
+{
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  uint8_t requested = status_requested;
+  status_requested = 0;
+  __set_PRIMASK(primask);
+  return requested;
+}
+
 
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 

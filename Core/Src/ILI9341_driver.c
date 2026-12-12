@@ -231,9 +231,6 @@ void ILI9341_DrawStringD(uint16_t x, uint16_t y, const char* str, uint16_t colou
         	}
         }
     }
-if (loopcnt == 2){
-   	LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_0);	// LED ON
-}
     while ((DMA1_Channel2->CCR & DMA_CCR_EN));
     drawD(x, y, len * CHARWIDTH, CHARHEIGHT);
 }

@@ -5,6 +5,7 @@
 #include "hmi_encoder.h"
 #include "hmi_measurements.h"
 #include "hmi_parameters.h"
+#include "hmi_status.h"
 
 static void make_frame(uint8_t *b, uint8_t size)
 {
@@ -110,6 +111,57 @@ static void test_parameter_selection(void)
     assert(p.digit[SUPPLY] == 0);
 }
 
+static void test_status_interface(void)
+{
+    HmiUsbParser parser = {0};
+    const char *input = "SET 100\nSTATUSx\nSTAT\rUS\nSTATUS\r\nSTATUS\n";
+    unsigned requests = 0;
+    while (*input) if (hmi_usb_feed(&parser, (uint8_t)*input++)) ++requests;
+    assert(requests == 2);
+    for (unsigned i = 0; i < 2000; ++i)
+        assert(!hmi_usb_feed(&parser, 'S'));
+    assert(!hmi_usb_feed(&parser, '\n'));
+    const char *status = "STATUS\n";
+    for (unsigned i = 0; i < 6; ++i) assert(!hmi_usb_feed(&parser, (uint8_t)status[i]));
+    assert(hmi_usb_feed(&parser, '\n'));
+
+    HmiParameters p = HMI_PARAMETERS_INITIAL;
+    HmiMeasurements m = {0};
+    HmiLinkStatus link = {0};
+    char line[HMI_STATUS_CAPACITY];
+    uint16_t len = hmi_status_line(line, 0, &link, &p, &m);
+    assert(strcmp(line, "HMI1,0,0,0,20,100,600,NA,NA,NA,NA,NA,NA\r\n") == 0);
+    assert(len == strlen(line));
+    assert(hmi_led_on(&link, 0) && !hmi_led_on(&link, 250));
+    HmiTelemetry legacy = {10, {600, 550, 45, 0, 0, 0}};
+    hmi_measurements_accept(&m, &legacy);
+    hmi_measurements_accept(&m, &legacy);
+    uint32_t start = UINT32_MAX - 50u;
+    hmi_link_note(&link, m.valid != 0u, start);
+    hmi_link_poll(&link, start + 999u);
+    assert(link.recent);
+    assert(hmi_led_on(&link, 0) && !hmi_led_on(&link, 100));
+    hmi_status_line(line, 9, &link, &p, &m);
+    assert(strcmp(line, "HMI1,9,1,10,20,100,600,600,NA,45,NA,550,NA\r\n") == 0);
+    hmi_link_poll(&link, start + 1000u);
+    assert(!link.recent);
+    hmi_status_line(line, 1000, &link, &p, &m);
+    assert(strcmp(line, "HMI1,1000,0,0,20,100,600,NA,NA,NA,NA,NA,NA\r\n") == 0);
+    hmi_link_poll(&link, start);
+    assert(!link.recent); // cannot become fresh again at rollover without telemetry
+    hmi_link_note(&link, true, 1001);
+    hmi_link_note(&link, false, 1002);
+    assert(!link.recent);
+
+    m.valid = 0x3f;
+    m.format.confirmed = 19;
+    for (uint8_t i = 0; i < MEASUREMENTS; ++i) m.value[i] = UINT32_MAX;
+    for (uint8_t i = 0; i < PARAMS; ++i) p.requested[i] = INT32_MAX;
+    hmi_link_note(&link, true, UINT32_MAX);
+    len = hmi_status_line(line, UINT32_MAX, &link, &p, &m);
+    assert(len < HMI_STATUS_CAPACITY && len == strlen(line));
+}
+
 int main(void)
 {
     const int32_t request[3] = {20, 100, 600};
@@ -156,5 +208,6 @@ int main(void)
     test_encoders();
     test_measurements();
     test_parameter_selection();
-    puts("HMI logic, encoder, parameter and measurement tests passed");
+    test_status_interface();
+    puts("HMI logic, encoder, parameter, measurement and USB/status tests passed");
 }

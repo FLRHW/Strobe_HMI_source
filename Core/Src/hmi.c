@@ -17,6 +17,8 @@
 #include "shared.h"
 #include "hmi_uart.h"
 #include "hmi_screen.h"
+#include "hmi_status.h"
+#include "usbd_cdc_if.h"
 //#include "stm32g4xx_ll_rcc.h"
 //#include "stm32g4xx_ll_system.h"
 //#include "stm32g4xx_ll_gpio.h"
@@ -43,6 +45,7 @@ static HmiEncoder encoders[PARAMS];
 uint16_t adc_bkp[PARAMS];					// Copy of latest ADC values - requested period, frequency and supply
 volatile uint16_t adc_out[PARAMS];
 static HmiMeasurements measurements;
+static HmiLinkStatus link_status;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
 
@@ -96,10 +99,25 @@ void hmi_config(void) {						// Carries out general configuration for the board
 
 static void accept_telemetry(const HmiTelemetry *t) {
     hmi_measurements_accept(&measurements, t);
+    hmi_link_note(&link_status, measurements.valid != 0u, miliseconds);
 }
 
 static void invalidate_telemetry(void) {
     hmi_measurements_invalidate(&measurements);
+    hmi_link_note(&link_status, false, miliseconds);
+}
+
+static void service_status(uint32_t now) {
+    hmi_link_poll(&link_status, now);
+    if (hmi_led_on(&link_status, now)) LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_0);
+    else LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
+
+    // Read-only request. Coalesced requests or USB busy are handled by host retry.
+    if (CDC_TakeStatusRequest()) {
+        char line[HMI_STATUS_CAPACITY];
+        uint16_t len = hmi_status_line(line, now, &link_status, &parameters, &measurements);
+        (void)CDC_Transmit_FS((uint8_t *)line, len);
+    }
 }
 
 void hmi_main(void) {
@@ -117,6 +135,7 @@ void hmi_main(void) {
     while (1) {
         now = miliseconds;
         hmi_uart_poll(accept_telemetry, invalidate_telemetry);
+        service_status(miliseconds);
         if (hmi_elapsed(now, meas_upd_t, MEAS_RFSH_PER)) {
             hmi_screen_measurement(&measurements, meas_sc);
             meas_sc = (uint8_t)((meas_sc + 1u) % MEASUREMENTS);

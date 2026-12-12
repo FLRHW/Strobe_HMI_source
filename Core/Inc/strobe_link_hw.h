@@ -81,7 +81,8 @@ static void sw_poll(uint32_t now,uint8_t wanted,uint16_t budget,void (*frame)(co
             __set_PRIMASK(primask);loss();break;
         }
         if(sw_tail==sw_head){
-            if(sw_parser.n&&(uint16_t)((uint16_t)now-sw_parser.last)>25u){sw_loss(&sw_parser);++sw_stats[2];}
+            uint16_t age=(uint16_t)((uint16_t)now-sw_parser.last);
+            if(sw_parser.n&&age>25u&&age<0x8000u){sw_loss(&sw_parser);++sw_stats[2];}
             __set_PRIMASK(primask);break;
         }
         uint8_t b=sw_ring[sw_tail];uint16_t stamp=sw_times[sw_tail];sw_tail=(uint16_t)((sw_tail+1u)&(SW_RING-1u));

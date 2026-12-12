@@ -126,7 +126,9 @@ static void invalidate_telemetry(void) {
 }
 
 static void service_status(uint32_t now) {
+    bool was_recent=link_status.recent;
     hmi_link_poll(&link_status, now);
+    if(was_recent&&!link_status.recent)hmi_measurements_invalidate(&measurements);
     if (hmi_led_on(&link_status, now)) LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_0);
     else LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
 

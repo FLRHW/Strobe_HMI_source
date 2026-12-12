@@ -1,6 +1,19 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 2 functionally accepted; Stage 3 ready (2026-12-12)
+## Current status — Stage 3 page navigation increment (2026-12-12)
+
+Working branch dev2. Stage 2 accepted at functional scope. Owner approved UI mock-up, requested provisional colors for real-screen review, physical encoder/button navigation fallback and removal of HOME "Tap a setting to edit". Exact source candidate 20905175b0af03287a6219b72f6686d565c37078, based on c5103b2a6519ecc49ce6bf78017688a4029633a9, tested on dev2-check/ui-nav before integration. Use git rev-parse HEAD for actual HEAD.
+
+H05 initial implementation: HOME, MEAS, SET, DIAG and dedicated CAL page. hmi_ui.h pure navigation/press classification and width-estimate helper; hmi_screen.c cached row renderer with central palette, existing font; hmi_touch.c provides qualified release events and calibration view; hmi.c coordinates pages and gates editing. Supply button short on HOME retains digit selection on release; hold ~1 s then release advances page, no duplicate short action. SET short opens calibration, CAL short/long returns to SET. Touch navigation independent of physical fallback; uncalibrated long touch shortcut retained; calibrated users use SET. On page change clear selections and decoder histories, block edits off HOME and during redraw, require idle encoders before rearming. Dedicated CAL targets (20,41),(218,41),(218,257), RAM only, no overlay. HOME requested parameters in fixed units, EST WIDTH and WIDTH LIMITED (EST) from verified main main/dev integer formula; no duty-cycle percent or actual acknowledgement claim. H09/H10 initial implementation. Recent telemetry gate on UI (stale dashes); no raw measurement changes. No touch-based parameter edit, lock or auto units yet (H06/H08/H11 next). No change to UART encoding, requested defaults/ranges, nominal TX cadence, USB STATUS, LED policy, SPI/system clocks or main firmware. S26 remains unresolved.
+
+CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49003655136 SUCCESS for exact candidate 20905175b0af03287a6219b72f6686d565c37078: optimized host ASan/UBSan regression including long vs short, debounce/rollover, page cycle/hitboxes, selection clear, edit gating and width limit calculation; full Arm GNU GCC 14.3.1 -Og/no LTO build, FLASH 42,856/65,536 B (65.39%, 22,680 free; +2,212 B vs Stage 2), SRAM 19,264/32,768 B (58.79%, 13,504 free; +368 B), zero compiler/linker warnings, zero uploaded artifacts, tracked-file check. SRAM includes reserved heap/stack, not measured runtime peak. Actual SPI/display redraw timing and new UI/physical navigation not bench-tested. Native tests cover pure model, not peripheral interactions. No generated binaries.
+
+Next: owner low-voltage bench test new pages, short/long supply gestures and off-page edit prevention, dedicated calibration/coordinate accuracy, touch footer, existing USB/LED/encoder/display and width warning. See docs/UI_STAGE3.md. Review actual colors/legibility and layout before further UI work. H06 keypad, H08 lock and H11 automatic units remain planned, H07 deferred, H28/H56 later. Do not reproduce S26 with HV energized. No main-board updates.
+
+---
+
+
+## Previous status — Stage 2 functionally accepted; Stage 3 ready (2026-12-12)
 
 Working branch dev2; runtime source remains 463c2acc06b14203e7bbac7be9c8b948915e5f35. Build-only candidate 72047c65b053f35c3d8f55c0e7f8f409e8c2c7ca validated on dev2-check/opt before integration. Obtain actual HEAD with git rev-parse HEAD.
 

@@ -1,6 +1,16 @@
 # Session state — Strobe HMI
 
-## Current status — H53 startup encoder rearm and ADC diagnostics (2026-12-12)
+## Current status — H53 startup encoder follow-up accepted provisionally (2026-12-12)
+
+Working branch dev2. Owner reports "I could not reproduce the issue with the latest firmware" following the independent encoder rearm and ADC/DMA completion correction. Treat the previously intermittent post-reset button nonresponse as provisionally resolved, not a proven root cause or exhaustive reliability validation. Exact flashed SHA, reset count/type, test duration, per-channel observations and HV conditions were not supplied. No new firmware changes. Retain DIAG ADC freshness/raw/bin diagnostics; if issue recurs, capture those readings before resetting, including released and held affected buttons. H53 startup follow-up no longer blocks Stage 3; other decoder improvements deferred. H06/H08 prior 16/16 functional checks accepted, H28 touch persistence including reflash accepted, UI layout accepted for now.
+
+Source baseline remains 9ddd15c242de99161c029f6b787a1d437c44b15e, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49018336993, FLASH 50,312/63,488 B application (13,176 free), reserved 2,048 B calibration page, SRAM 19,344/32,768 B (13,424 free), zero compiler/linker warnings/artifacts. Documentation-only update; no rebuild or reflash needed. Setpoints still reset to original defaults and lock OFF by design; touch calibration persists.
+
+Next planned Stage 3 implementation: H11 automatic unit scaling (width us/ms, power W/kW), preserve exact requested integer values, digit-selection alignment and editing behavior, keypad validation, wire units and protocol. H09/H10 targeted width-limit check not separately reported; retain in remaining validation. No automatic setpoint restoration. Stage 3 remains open. S26 unresolved; test with HV isolated/discharged and verified safe; no energized inter-board disconnect. No main-board changes.
+
+---
+
+## Previous status — H53 startup encoder rearm and ADC diagnostics (2026-12-12)
 
 Working branch dev2. H06/H08 owner 16/16 functional checks recorded in parent documentation commit 32f2de59dd23ba53577537d74c3af037b1a56c75, with post-reset encoder issue open. Owner subsequently reproduced nonresponsive encoder push buttons after another reset while touchscreen responded immediately. Exact affected channels, ADC values, duration and reset method not specified; not a global UI freeze by reported observation. Setpoint retention is not implemented by design; default requests and lock OFF after reset unchanged. H28 touchscreen calibration retention across reset/power-cycle/reflash hardware accepted.
 

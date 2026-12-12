@@ -56,7 +56,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H50 | Rollover-safe timing | Wrap-safe elapsed-time logic. | 1 |
 | H51 | HMI watchdog | Deferred until reset behaviour safe. | Deferred |
 | H52 | Remove fictitious measurements | Invalid until valid telemetry. | 1 |
-| H53 | Encoder decoding/debounce improvements | Repeated post-reset nonresponse; independent rearm, ADC/DMA completion ordering and ADC diagnostics implemented, native/ARM CI passed; bench pending. Other improvements deferred. | 3 (startup follow-up); otherwise deferred |
+| H53 | Encoder decoding/debounce improvements | Startup rearm and ADC/DMA fix passed native/ARM CI; owner could not reproduce issue on latest firmware. Provisionally resolved; retain ADC diagnostics and monitor recurrence. Other improvements deferred. | 3 (startup follow-up accepted provisionally); otherwise deferred |
 | H54 | Modular firmware architecture | Split responsibilities, preserve behaviour. | 1 |
 | H55 | Offline unit tests | Protocol, parameter handling, timing/input tests as applicable. | 1 |
 | H56 | User-configurable discharge-bank capacitance | Default assumption 400 uF in main dev; HMI-only estimated energy/power from valid extended BUS/BRES, configurable effective capacitance in uF, preserve raw telemetry, persist when supported, no change to TX or physical control. Legacy estimates unavailable. | Deferred |
@@ -346,4 +346,14 @@ Also address ADC/DMA sampling ordering: explicitly allow 1 ms regulator settle b
 CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49018336993 SUCCESS exact candidate: native ASan/UBSan includes independent rearm with held/mid-detent channels, lock/page/readiness gating, qualified release after transition, existing tests. ARM GCC14.3.1 -Og/no LTO FLASH 50,312/63,488 B (79.25%, 13,176 free, +464 B), SRAM 19,344/32,768 B (59.03%, 13,424 free, +16 B), reserved 2,048 B page unchanged, no ELF overlap, zero compiler/linker warnings/artifacts, tracked-file check. Native tests validate pure logic, not physical ADC/DMA behavior. No binaries committed.
 
 Next: owner pull/build/flash, with HV isolated/discharged and verified safe, repeat several resets, test all three buttons and rotations soon after HOME fully drawn, try independent channels while one held, check DIAG ADC and lock/keypad/navigation/calibration/USB regression. If problem repeats, collect DIAG details before resetting. H11 planned after startup issue resolved. Stage 3 open; S26 unresolved, no energized inter-board disconnect. No main-board changes.
+
+
+### H53 startup retest — 2026-12-12
+## Current status — H53 startup encoder follow-up accepted provisionally (2026-12-12)
+
+Working branch dev2. Owner reports "I could not reproduce the issue with the latest firmware" following the independent encoder rearm and ADC/DMA completion correction. Treat the previously intermittent post-reset button nonresponse as provisionally resolved, not a proven root cause or exhaustive reliability validation. Exact flashed SHA, reset count/type, test duration, per-channel observations and HV conditions were not supplied. No new firmware changes. Retain DIAG ADC freshness/raw/bin diagnostics; if issue recurs, capture those readings before resetting, including released and held affected buttons. H53 startup follow-up no longer blocks Stage 3; other decoder improvements deferred. H06/H08 prior 16/16 functional checks accepted, H28 touch persistence including reflash accepted, UI layout accepted for now.
+
+Source baseline remains 9ddd15c242de99161c029f6b787a1d437c44b15e, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49018336993, FLASH 50,312/63,488 B application (13,176 free), reserved 2,048 B calibration page, SRAM 19,344/32,768 B (13,424 free), zero compiler/linker warnings/artifacts. Documentation-only update; no rebuild or reflash needed. Setpoints still reset to original defaults and lock OFF by design; touch calibration persists.
+
+Next planned Stage 3 implementation: H11 automatic unit scaling (width us/ms, power W/kW), preserve exact requested integer values, digit-selection alignment and editing behavior, keypad validation, wire units and protocol. H09/H10 targeted width-limit check not separately reported; retain in remaining validation. No automatic setpoint restoration. Stage 3 remains open. S26 unresolved; test with HV isolated/discharged and verified safe; no energized inter-board disconnect. No main-board changes.
 

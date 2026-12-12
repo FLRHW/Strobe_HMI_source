@@ -296,3 +296,12 @@ CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49018336993 SUCCESS e
 
 Next: owner pull/build/flash, with HV isolated/discharged and verified safe, repeat several resets, test all three buttons and rotations soon after HOME fully drawn, try independent channels while one held, check DIAG ADC and lock/keypad/navigation/calibration/USB regression. If problem repeats, collect DIAG details before resetting. H11 planned after startup issue resolved. Stage 3 open; S26 unresolved, no energized inter-board disconnect. No main-board changes.
 
+
+## Current status — H53 startup encoder follow-up accepted provisionally (2026-12-12)
+
+Working branch dev2. Owner reports "I could not reproduce the issue with the latest firmware" following the independent encoder rearm and ADC/DMA completion correction. Treat the previously intermittent post-reset button nonresponse as provisionally resolved, not a proven root cause or exhaustive reliability validation. Exact flashed SHA, reset count/type, test duration, per-channel observations and HV conditions were not supplied. No new firmware changes. Retain DIAG ADC freshness/raw/bin diagnostics; if issue recurs, capture those readings before resetting, including released and held affected buttons. H53 startup follow-up no longer blocks Stage 3; other decoder improvements deferred. H06/H08 prior 16/16 functional checks accepted, H28 touch persistence including reflash accepted, UI layout accepted for now.
+
+Source baseline remains 9ddd15c242de99161c029f6b787a1d437c44b15e, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49018336993, FLASH 50,312/63,488 B application (13,176 free), reserved 2,048 B calibration page, SRAM 19,344/32,768 B (13,424 free), zero compiler/linker warnings/artifacts. Documentation-only update; no rebuild or reflash needed. Setpoints still reset to original defaults and lock OFF by design; touch calibration persists.
+
+Next planned Stage 3 implementation: H11 automatic unit scaling (width us/ms, power W/kW), preserve exact requested integer values, digit-selection alignment and editing behavior, keypad validation, wire units and protocol. H09/H10 targeted width-limit check not separately reported; retain in remaining validation. No automatic setpoint restoration. Stage 3 remains open. S26 unresolved; test with HV isolated/discharged and verified safe; no energized inter-board disconnect. No main-board changes.
+

@@ -8,13 +8,13 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H02 | USB CDC communication | Application-level serial interface, read-only default. | 2 |
 | H03 | OLED display support | Optional I2C display, verify fitted hardware. | Deferred |
 | H04 | Status LED | HMI and link status; not safety indicator. | 2 |
-| H05 | Multiple display pages | Dashboard, measurements, settings, diagnostics. | 3 |
+| H05 | Multiple display pages | Dashboard, measurements, settings, diagnostics; owner accepted navigation and UI layout. | 3 (accepted) |
 | H06 | Touchscreen numeric keypad | Modal direct entry, shared bounds, explicit APPLY/CANCEL; owner functional tests passed. | 3 (accepted) |
 | H07 | Encoder acceleration | Deferred: digit-selection already enables coarse/fine adjustment; avoid unpredictable acceleration unless later requested. | Deferred |
 | H08 | Parameter locking | Session-only edit lock and deliberate unlock; owner functional tests passed, reset behavior confirmed. Not an output interlock. | 3 (accepted) |
-| H09 | Pulse duration indication | Show requested pulse duration using existing WIDTH wording; do not show duty-cycle percentage. | 3 |
-| H10 | Pulse duration limit indication | Show expected limited pulse duration / warning when main firmware clips width; not acknowledged or measured; no change to TX. | 3 |
-| H11 | Automatic unit scaling | Width/estimate us/ms and power W/kW, exact integer representation, latched width encoder/keypad unit; native/ARM CI passed, bench pending. | 3 |
+| H09 | Pulse duration indication | Requested WIDTH display, no duty-cycle percentage; owner hardware checks passed. | 3 (accepted) |
+| H10 | Pulse duration limit indication | Estimated limit and warning; owner verified 8 ms requested at 100 Hz gives 5.000 ms estimate and warning. Not acknowledged or measured; no change to TX. | 3 (accepted) |
+| H11 | Automatic unit scaling | Width/estimate us/ms and power W/kW, exact integer representation, latched width encoder/keypad unit; native/ARM CI and owner hardware checklist passed (power item conditional as submitted). | 3 (accepted) |
 | H12 | Display orientation | Portrait/landscape. | Deferred |
 | H13 | Screen sleep | Display controller sleep on inactivity. | Deferred |
 | H14 | Display themes and semantic colour customisation | Named roles (setpoint, measurement, instruction, diagnostic, warning, title, background, tabs, RX status, muted); configurable palettes/high contrast, validated legibility and distinct status indications, restore default colours, persistence when supported. Compile-time semantic roles introduced in Stage 3; runtime customisation deferred. | Deferred |
@@ -56,7 +56,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H50 | Rollover-safe timing | Wrap-safe elapsed-time logic. | 1 |
 | H51 | HMI watchdog | Deferred until reset behaviour safe. | Deferred |
 | H52 | Remove fictitious measurements | Invalid until valid telemetry. | 1 |
-| H53 | Encoder decoding/debounce improvements | Startup rearm and ADC/DMA fix passed native/ARM CI; owner could not reproduce issue on latest firmware. Provisionally resolved; retain ADC diagnostics and monitor recurrence. Other improvements deferred. | 3 (startup follow-up accepted provisionally); otherwise deferred |
+| H53 | Encoder decoding/debounce improvements | Startup rearm and ADC/DMA fix passed native/ARM CI; owner could not reproduce issue and H11 retest reports no recurrence. Provisionally resolved; retain ADC diagnostics and monitor recurrence. Other improvements deferred. | 3 (startup follow-up accepted provisionally); otherwise deferred |
 | H54 | Modular firmware architecture | Split responsibilities, preserve behaviour. | 1 |
 | H55 | Offline unit tests | Protocol, parameter handling, timing/input tests as applicable. | 1 |
 | H56 | User-configurable discharge-bank capacitance | Default assumption 400 uF in main dev; HMI-only estimated energy/power from valid extended BUS/BRES, configurable effective capacitance in uF, preserve raw telemetry, persist when supported, no change to TX or physical control. Legacy estimates unavailable. | Deferred |
@@ -368,4 +368,33 @@ HOME WIDTH unit latched on first active digit selection and retained while selec
 CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49019450054 SUCCESS exact candidate: native ASan/UBSan covers width/power 999/1000 boundary, exact formatting, max power, stale display format, latched unit across both directions and timeout/clear, underline positions, keypad opening with latched unit, full range in either mode, invalid entry and lock regression. Full ARM GCC14.3.1 -Og/no LTO FLASH 50,752/63,488 B (79.94%, 12,736 free, +440 B), SRAM 19,352/32,768 B (59.06%, 13,416 free, +8 B), 2,048 B reserved calibration unchanged, no ELF overlap, zero compiler/linker warnings/artifacts, tracked-file check. No generated binaries. Actual rendering and input behavior pending bench.
 
 Next: owner pull/build/flash, with HV isolated/discharged and verified safe, confirm default 20 us, glyph, width 999/1000 and exact integer keypad entries in both units, encoder crossing both ways with fixed unit/underline and reformat after clear/page change, cancellation and lock, calibration retained, MEAS power scaling if safe simulated telemetry available. Targeted H09/H10 estimate warning test still pending: requested 8 ms, 100 Hz -> EST WIDTH 5.000 ms, warning, requested USB value unchanged; use isolated low-voltage setup, restore normal test settings. Do not energize HV solely to exercise power display. H53 provisional startup resolution retained; if recurs collect DIAG before reset. H11 is final planned Stage 3 implementation, stage open until bench acceptance and outstanding targeted checks reviewed. S26 unresolved, no energized inter-board disconnect. No main changes.
+
+
+### Stage 3 hardware acceptance — 2026-12-12
+## Current status — Stage 3 hardware acceptance (2026-12-12)
+
+Working branch dev2. Owner submitted H11 and remaining Stage 3 hardware results, all 14 marked PASS:
+
+- PASS: Default WIDTH displays 20 µs
+- PASS: Microsecond symbol is displayed correctly
+- PASS: WIDTH scales correctly between µs and ms
+- PASS: Encoder digit alignment and selection remain correct
+- PASS: Units remain fixed during encoder adjustment
+- PASS: Units rescale after selection is cleared
+- PASS: Keypad works correctly in both µs and ms modes
+- PASS: EST WIDTH scales correctly
+- PASS: POWER scales correctly between W and kW (if suitable telemetry is available)
+- PASS: Parameter lock remains functional
+- PASS: Calibration retained after reflashing
+- PASS: No recurrence of encoder startup issue
+- PASS: No display corruption or other regressions
+- PASS: At 100 Hz and requested 8 ms, EST WIDTH displays 5.000 ms and limitation warning
+
+H11 automatic units accepted within reported scope, including µ glyph, latched editing units and keypad operation. POWER item recorded as submitted PASS with its conditional qualifier; specific telemetry values/source and test conditions not supplied. H09/H10 requested/estimated width display and limit warning hardware accepted at the reported example; not confirmation of physical pulse duration, main-board acknowledgement, or a separate USB comparison of requested value. H05/H06/H08 previously accepted; H28 touch persistence including reflash accepted, encoder portion later. H53 startup issue remains provisionally resolved (no recurrence reported again), root cause not conclusively isolated. No exact flashed SHA, local build size, test duration, number of resets, or HV conditions supplied.
+
+Stage 3 accepted at planned functional scope; H07 encoder acceleration deferred by prior agreement. Stage 4 ready for owner direction, not started. Remaining limitations include untested physical flash rollover/interrupted-write/ECC fault injection and previously documented safety/system issues. S26 remains unresolved; isolate/discharge HV and verify safe for bench testing; no energized inter-board disconnect. No safety certification or new main-board behavior implied.
+
+Separate development-tool issue reported by owner: intermittent STM32CubeIDE debug launch fails at GDB load of Debug/StrobeHMI.elf with "Error finishing flash operation"; worsened recently, several retries eventually succeed. Debugger screenshot shows local ST-LINK GDB server, SWD 1000 kHz requested, access port 0 Cortex-M4, connect under reset, debug in low power modes enabled, watchdog suspension no configuration. Failure stage/root cause not established; collect complete failed console output, programmer log if available and Startup tab configuration before changing settings. No firmware/programmer configuration changes or mass erase/option-byte changes made for this investigation. Preserve calibration page. Keep this issue open independently of Stage 3 functional acceptance.
+
+Unchanged validated source baseline 10c2811f43f3cb0314af714a509610450a731869, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49019450054, FLASH 50,752/63,488 B application (79.94%, 12,736 free), reserved calibration 2,048 B, SRAM 19,352/32,768 B (59.06%, 13,416 free), zero compiler/linker warnings/artifacts. This is a documentation-only update: no rebuild/reflash required, no firmware, wire protocol, calibration format or main-board changes.
 

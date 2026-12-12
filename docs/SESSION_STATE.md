@@ -1,6 +1,35 @@
 # Session state — Strobe HMI
 
-## Current status — H11 automatic unit scaling implemented (2026-12-12)
+## Current status — Stage 3 hardware acceptance (2026-12-12)
+
+Working branch dev2. Owner submitted H11 and remaining Stage 3 hardware results, all 14 marked PASS:
+
+- PASS: Default WIDTH displays 20 µs
+- PASS: Microsecond symbol is displayed correctly
+- PASS: WIDTH scales correctly between µs and ms
+- PASS: Encoder digit alignment and selection remain correct
+- PASS: Units remain fixed during encoder adjustment
+- PASS: Units rescale after selection is cleared
+- PASS: Keypad works correctly in both µs and ms modes
+- PASS: EST WIDTH scales correctly
+- PASS: POWER scales correctly between W and kW (if suitable telemetry is available)
+- PASS: Parameter lock remains functional
+- PASS: Calibration retained after reflashing
+- PASS: No recurrence of encoder startup issue
+- PASS: No display corruption or other regressions
+- PASS: At 100 Hz and requested 8 ms, EST WIDTH displays 5.000 ms and limitation warning
+
+H11 automatic units accepted within reported scope, including µ glyph, latched editing units and keypad operation. POWER item recorded as submitted PASS with its conditional qualifier; specific telemetry values/source and test conditions not supplied. H09/H10 requested/estimated width display and limit warning hardware accepted at the reported example; not confirmation of physical pulse duration, main-board acknowledgement, or a separate USB comparison of requested value. H05/H06/H08 previously accepted; H28 touch persistence including reflash accepted, encoder portion later. H53 startup issue remains provisionally resolved (no recurrence reported again), root cause not conclusively isolated. No exact flashed SHA, local build size, test duration, number of resets, or HV conditions supplied.
+
+Stage 3 accepted at planned functional scope; H07 encoder acceleration deferred by prior agreement. Stage 4 ready for owner direction, not started. Remaining limitations include untested physical flash rollover/interrupted-write/ECC fault injection and previously documented safety/system issues. S26 remains unresolved; isolate/discharge HV and verify safe for bench testing; no energized inter-board disconnect. No safety certification or new main-board behavior implied.
+
+Separate development-tool issue reported by owner: intermittent STM32CubeIDE debug launch fails at GDB load of Debug/StrobeHMI.elf with "Error finishing flash operation"; worsened recently, several retries eventually succeed. Debugger screenshot shows local ST-LINK GDB server, SWD 1000 kHz requested, access port 0 Cortex-M4, connect under reset, debug in low power modes enabled, watchdog suspension no configuration. Failure stage/root cause not established; collect complete failed console output, programmer log if available and Startup tab configuration before changing settings. No firmware/programmer configuration changes or mass erase/option-byte changes made for this investigation. Preserve calibration page. Keep this issue open independently of Stage 3 functional acceptance.
+
+Unchanged validated source baseline 10c2811f43f3cb0314af714a509610450a731869, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49019450054, FLASH 50,752/63,488 B application (79.94%, 12,736 free), reserved calibration 2,048 B, SRAM 19,352/32,768 B (59.06%, 13,416 free), zero compiler/linker warnings/artifacts. This is a documentation-only update: no rebuild/reflash required, no firmware, wire protocol, calibration format or main-board changes.
+
+---
+
+## Previous status — H11 automatic unit scaling implemented (2026-12-12)
 
 Working branch dev2. Owner approved proceeding with H11 after provisional acceptance of startup encoder fix. Exact source candidate 10c2811f43f3cb0314af714a509610450a731869 on dev2-check/auto-units based on a52aae5758a7fe910ffd4815be257573d414f460. Automatic WIDTH on HOME/MEAS and EST WIDTH on HOME: integer us below 1000 us; ms with three decimal places at or above 1000 us. Valid POWER on MEAS: integer W below 1000 W; kW with three decimal places at or above 1000 W. Invalid/stale power shows ---- W rather than scaled stale value. Existing power clipping at 9999 W remains (H21 later); no new raw telemetry behavior. Frequency Hz and voltage V unchanged. All values remain integer wire units, no floating point or rounding. Right edge, two-character units field and suppressed leading zeros retained.
 

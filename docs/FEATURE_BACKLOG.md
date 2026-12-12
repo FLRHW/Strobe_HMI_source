@@ -122,3 +122,5 @@ Owner reports firmware running with supply on; basic functional testing underway
 Owner approved GitHub Actions fallback for H55/Stage 1, with existing standalone script retained. Workflow configured with pinned compiler, source/test/build push filters, candidate branches and logs-only memory reporting; no schedule/artifacts/binary commits. First real CI run pending verification. No new runtime feature or change to stages 1–4.
 
 First CI run 48993273827: native tests and pinned compiler installation passed; standalone checker stopped on inactive historical Modules fragment. Corrected checker to use only active Makefile includes. Real link/size verification still pending repeat run.
+
+CI fallback verified by successful run 48993575820; full target build and native tests passed, no uploaded artifacts. Baseline FLASH 55,744 B, SRAM 18,824 B. Stage 1 follow-up: investigate four ILI9341 driver warnings (two misleading-indentation, two char-subscript); H54/H55 and detailed hardware validation remain in progress. No changes to feature priorities.

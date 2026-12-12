@@ -74,3 +74,5 @@ Use .github/workflows/hmi-build.yml when local Arm GNU Toolchain is unavailable.
 Build checker detail: use only active subdir.mk includes from Debug/makefile; obsolete Debug/Modules/subdir.mk refers to deleted Modules/HMI_main.c but is not included by the actual build. Do not blindly scan all generated fragments. Validate active objects.list and application source membership; fingerprint active build files.
 
 Upstream Arm GNU GCC does not support CubeIDE's ST-specific -fcyclomatic-complexity diagnostic flag. The independent checker omits this flag only; retains -O0, no LTO, CPU, ABI, section GC and stack-usage flags; does not modify CubeIDE flags. Do not assume byte-identical output across ST and upstream toolchains.
+
+Verified build baseline: run 48993575820, commit 3ae1de7d497d56b8e19a50cce82ddaab1881f6f7, SUCCESS. GCC 14.3.1, -O0/no LTO: FLASH 55,744 B of 65,536; SRAM 18,824 B of 32,768 (includes reserved heap/stack); four display-driver warnings, zero uploaded artifacts. CI fallback operational, use same toolchain/options for comparisons. See SESSION_STATE.md for detailed results and warning locations.

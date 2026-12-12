@@ -23,7 +23,7 @@ INCLUDES = [
 COMMON = ['-mcpu=cortex-m4', '-mfpu=fpv4-sp-d16', '-mfloat-abi=hard',
           '-mthumb', '--specs=nano.specs']
 DEFINES = ['-DDEBUG', '-DSTM32G431xx', '-DUSE_FULL_LL_DRIVER', '-DUSE_HAL_DRIVER']
-CFLAGS = ['-std=gnu11', '-g3', '-O0', '-ffunction-sections', '-fdata-sections',
+CFLAGS = ['-std=gnu11', '-g3', '-ffunction-sections', '-fdata-sections',
           '-Wall', '-fstack-usage']
 
 
@@ -65,6 +65,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--toolchain-dir', type=Path, help='Directory containing arm-none-eabi-gcc and size')
     parser.add_argument('--out', type=Path, help='Empty output directory outside repository (default: temporary directory)')
+    parser.add_argument('--opt', choices=['O0', 'Og', 'O1', 'O2', 'Os'], default='O0', help='C compiler optimization level')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     compiler = args.toolchain_dir / 'arm-none-eabi-gcc' if args.toolchain_dir else shutil.which('arm-none-eabi-gcc')
@@ -103,7 +104,7 @@ def main():
         source = root / name
         obj = build / Path(name).with_suffix('.o')
         obj.parent.mkdir(parents=True, exist_ok=True)
-        flags = [*DEFINES, *CFLAGS, *['-I' + str(root / inc) for inc in INCLUDES]] if source.suffix == '.c' else ['-g3', '-DDEBUG', '-x', 'assembler-with-cpp']
+        flags = [*DEFINES, *CFLAGS, '-' + args.opt, *['-I' + str(root / inc) for inc in INCLUDES]] if source.suffix == '.c' else ['-g3', '-DDEBUG', '-x', 'assembler-with-cpp']
         run([compiler, *COMMON, *flags, '-c', source, '-o', obj])
         objects.append(obj)
     elf = build / 'StrobeHMI.elf'
@@ -117,7 +118,7 @@ def main():
     for inc in INCLUDES:
         inputs.update((root / inc).rglob('*.h'))
     report = {
-        'compiler': version, 'configuration': 'CubeIDE Debug, -O0, no LTO (ST-only complexity report omitted)',
+        'compiler': version, 'configuration': f'CubeIDE Debug flags, -{args.opt}, no LTO (ST-only complexity report omitted)',
         'flash_image_bytes': text_size + data, 'flash_region_bytes': regions['FLASH'],
         'flash_free_bytes': regions['FLASH'] - text_size - data,
         'ram_data_bss_bytes': data + bss, 'ram_region_bytes': regions['RAM'],

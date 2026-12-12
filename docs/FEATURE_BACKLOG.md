@@ -31,7 +31,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H25 | Persistent HMI preferences | Flash storage, capacity/endurance checks. | 4 |
 | H26 | Operating presets | Manual recall only, no auto-apply. | 4 |
 | H27 | Factory reset | Restore HMI config; no automatic output changes. | 4 |
-| H28 | Encoder/touch calibration | Retain coefficients; validate fit. | 4 |
+| H28 | Encoder/touch calibration | Persistent touch coefficients prioritised as next update; validate fit, versioned CRC-protected record, reserved flash, power-loss/recovery and endurance checks. Encoder calibration remains later. | 3 (touch next); 4 (encoder) |
 | H29 | Lifetime HMI operating hours | Persistent cumulative time. | Deferred |
 | H30 | Persistent diagnostic history | Selected communication errors/reset events. | Deferred |
 | H31 | USB measurement streaming | Forward available valid telemetry. | 4 |
@@ -224,4 +224,16 @@ Renderer compile-time semantic roles UI_SETPOINT (cyan), UI_MEASUREMENT (green),
 CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49008304366 SUCCESS for exact candidate: native ASan/UBSan tests including updated calibration hitbox boundaries; ARM GCC14.3.1 -Og/no LTO FLASH 43,588/65,536 B (66.51%, 21,948 free, +16 B), SRAM 19,240/32,768 B (58.72%, 13,528 free, unchanged), zero compiler/linker warnings, zero uploaded artifacts, tracked-file check. Hardware appearance and hitbox not yet tested. Earlier revision-3 immediate hold and layout results not explicitly confirmed by owner; larger finger navigation targets confirmed improved on revision 2.
 
 Next: pull/build/flash and check latest layouts, immediate long hold, RX flicker and counters, graphics, number formatting, calibration and width warning as previously documented. H06/H08/H11 next; H14 remains deferred. HV isolated, S26 unresolved. No main changes.
+
+
+### Stage 3 alignment revision and H28 priority — 2026-12-12
+## Current status — Stage 3 alignment; persistent calibration prioritised next (2026-12-12)
+
+Working branch dev2. Owner requested right-align DIAG text values with numeric values, add colons to RX error/timeout labels, move HOME measurement rows immediately after EST WIDTH, correct capital I optical alignment and prioritise persistent touchscreen calibration in the next update.
+
+Exact candidate 71d74d8f07036ebfba0c54eb0c5af8e08944c659 on dev2-check/ui-align based on 9d72b820dad5a37c2a1ba3c473a1a975709565c6. HOME BUS/IPEAK rows 6/7, immediately following EST WIDTH; conditional WIDTH LIMITED (EST) warning moved to row 8 so measurement positions remain fixed. RX remains row 10. MEAS layout otherwise unchanged. Font11x23 uppercase I top and bottom rows widened from 5 to 9 visible columns (0x1F00 -> 0x7FC0); same cell metrics and storage, globally affects capital I. DIAG right-aligns Frame, USB CDC and Touch values to same column 17 as numeric values, with minimum one blank after label. Uncalibrated DIAG abbreviated "not cal." to fit; full wording on SET retained. RX errors:/RX timeout: use common alignment helper, oversized counters display explicit >999999/>99999 lower bounds rather than overlapping label or truncating. Pure helper tests verify alignment, overflow and rejection of overlong strings. No protocol, clock, parameter, or calibration behavior change.
+
+CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49009323558 SUCCESS for exact candidate: native ASan/UBSan regression, full ARM GCC14.3.1 -Og/no LTO compile/link FLASH 43,868/65,536 B (66.94%, 21,668 free, +280 B), SRAM 19,240/32,768 B (58.72%, 13,528 free, unchanged), zero warnings, zero artifacts, tracked-file check. Revised appearance not yet hardware tested; revision 4 feedback is requested refinement, not comprehensive acceptance.
+
+Next priority H28 touchscreen persistence, before H06/H08/H11, per owner. Current firmware still RAM-only; no flash writes or linker reservation in this UI-only increment. Reviewed same MCU Desk_controller_source main Core/Src/touch_calibration.c and STM32G431K8TX_FLASH.ld as precedent: linker-excluded last 2 KiB erase page, versioned affine calibration record with CRC and final commit marker. For Strobe plan evaluate two reserved 2 KiB pages for preserving previous committed record across page erase/power loss, with explicit linker bounds, verified device geometry, version/dimensions/orientation, CRC and matrix validation, commit last/readback, append only on successful manual calibration, retain previous record on failure, load on startup, physical fallback if absent/corrupt. No automatic restoration of strobe requested parameters or output state. Budget 4 KiB if two-page design selected; confirm programming erase mode does not erase storage on normal firmware download; mass erase/older firmware may destroy calibration. Single-bank erase/program can stall execution and disrupt communications, so explicitly assess timing and bench test with HV isolated, no live inter-board disconnect (S26). H25/H27 and non-touch calibration remain later. H14 runtime palette deferred. No main changes. UI retest pending.
 

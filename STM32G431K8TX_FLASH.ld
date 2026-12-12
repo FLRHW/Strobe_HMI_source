@@ -45,8 +45,15 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 MEMORY
 {
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 32K
-  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 64K
+  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 62K
+  HMI_NV   (r)     : ORIGIN = 0x800F800,   LENGTH = 2K
 }
+
+/* No loadable section is placed in the last physical erase page. */
+_hmi_nv_start = ORIGIN(HMI_NV);
+_hmi_nv_end = ORIGIN(HMI_NV) + LENGTH(HMI_NV);
+ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == ORIGIN(HMI_NV), "HMI NVM overlaps application")
+ASSERT(_hmi_nv_start == 0x0800F800 && _hmi_nv_end == 0x08010000, "Unexpected HMI NVM geometry")
 
 /* Sections */
 SECTIONS

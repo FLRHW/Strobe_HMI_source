@@ -1,13 +1,13 @@
-/* Volatile affine calibration adapted from Desk_controller_source/Core/Src/touch_calibration.c. */
+/* Affine calibration adapted from Desk_controller_source/Core/Src/touch_calibration.c. */
 #include "hmi_touch_cal.h"
 #include <stddef.h>
 #include <limits.h>
 #define Q16 65536LL
-#define DISPWIDTH 240
-#define DISPHEIGHT 320
+#define DISPWIDTH ((int)HMI_TOUCH_WIDTH)
+#define DISPHEIGHT ((int)HMI_TOUCH_HEIGHT)
 static int64_t magnitude(int64_t v) { return v < 0 ? -v : v; }
 
-static bool valid_matrix(const HmiTouchCalibration *cal)
+bool hmi_touch_cal_valid(const HmiTouchCalibration *cal)
 {
     if (cal == NULL) return false;
     for (unsigned i = 0; i < 6; ++i) {
@@ -45,7 +45,7 @@ bool hmi_touch_cal_build(HmiTouchCalibration *cal, const uint16_t raw[3][2],
         next.c[axis * 3 + 1] = (int32_t)b;
         next.c[axis * 3 + 2] = (int32_t)c;
     }
-    if (!valid_matrix(&next)) return false;
+    if (!hmi_touch_cal_valid(&next)) return false;
     *cal = next;
     return true;
 }
@@ -53,7 +53,7 @@ bool hmi_touch_cal_build(HmiTouchCalibration *cal, const uint16_t raw[3][2],
 bool hmi_touch_cal_apply(const HmiTouchCalibration *cal, uint16_t raw_x, uint16_t raw_y,
                     uint16_t *x, uint16_t *y)
 {
-    if (!valid_matrix(cal) || raw_x > 4095 || raw_y > 4095 || x == NULL || y == NULL)
+    if (!hmi_touch_cal_valid(cal) || raw_x > 4095 || raw_y > 4095 || x == NULL || y == NULL)
         return false;
     int64_t sx = ((int64_t)cal->c[0] * raw_x + (int64_t)cal->c[1] * raw_y + cal->c[2]) / Q16;
     int64_t sy = ((int64_t)cal->c[3] * raw_x + (int64_t)cal->c[4] * raw_y + cal->c[5]) / Q16;

@@ -5,6 +5,8 @@ Core/Src/ILI9341_driver.c
 Core/Src/fonts.c
 Core/Src/hmi.c
 Core/Src/hmi_touch_cal.c
+Core/Src/hmi_cal_record.c
+Core/Src/hmi_cal_store.c
 Core/Src/hmi_touch.c
 Core/Src/hmi_screen.c
 Core/Src/hmi_uart.c

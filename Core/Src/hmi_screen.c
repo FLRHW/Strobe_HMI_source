@@ -102,6 +102,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             }
             if (row == 3) put(&r, 1, "TAP + THEN RELEASE");
             if (row == 5) put(&r, 1, "Short SUP: cancel");
+            if (row == 7) { put(&r, 1, "Isolate HV for cal"); r.color = UI_INSTRUCTION; }
         } else {
             if (row == 3) {
                 put(&r, 1, t.result > 0 ? "TOUCH CAL OK" : t.result < 0 ? "TOUCH CAL FAILED" : "CALIBRATION");
@@ -117,7 +118,10 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 put(&r, 1, "TOUCH "); put(&r, 7, xy);
             }
             if (row == 7) put(&r, 1, "Short SUP: back");
-            if (row == 8) put(&r, 1, "Lost on power off");
+            if (row == 8 && t.result > 0) {
+                put(&r, 1, t.saved ? "Saved to flash" : "NOT SAVED (RAM)");
+                r.color = t.saved ? UI_INSTRUCTION : UI_WARN;
+            }
         }
         return r;
     }
@@ -153,6 +157,11 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 2) { put(&r, 0, "Tap SUP: calibrate"); r.color = UI_INSTRUCTION; }
         if (row == 3) { put(&r, 0, "Hold SUP: next page"); r.color = UI_INSTRUCTION; }
         if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
+        if (row == 6 && t.calibrated) {
+            put(&r, 0, t.saved ? "Saved to flash" : "Not saved (RAM)");
+            r.color = t.saved ? UI_INSTRUCTION : UI_WARN;
+        }
+        if (row == 8) { put(&r, 0, "Isolate HV for cal"); r.color = UI_INSTRUCTION; }
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
         if (row == 2)

@@ -4,7 +4,7 @@
 
 typedef enum { HMI_TOUCH_NONE, HMI_TOUCH_TAP, HMI_TOUCH_CAL_REQUEST } HmiTouchEvent;
 typedef struct {
-    bool calibrated, calibrating;
+    bool calibrated, calibrating, saved;
     uint8_t target;
     int8_t result; /* 0 none, 1 pass, -1 fail */
     bool point_valid;

@@ -7,6 +7,7 @@
 #include "hmi_parameters.h"
 #include "hmi_status.h"
 #include "hmi_touch_cal.h"
+#include "hmi_cal_store.h"
 #include "hmi_ui.h"
 
 static void make_frame(uint8_t *b, uint8_t size)
@@ -195,6 +196,73 @@ static void test_touch_cal(void)
     assert(!hmi_touch_cal_apply(&c, 4096,0,&x,&y));
 }
 
+typedef struct {
+    HmiCalRecord slots[HMI_CAL_SLOTS];
+    uint32_t unreadable;
+} MockCalPage;
+
+static bool mock_cal_read(void *context, uint32_t slot, HmiCalRecord *r)
+{
+    MockCalPage *page = context;
+    if (page->unreadable & (1u << slot)) return false;
+    *r = page->slots[slot];
+    return true;
+}
+
+static void test_cal_storage(void)
+{
+    MockCalPage page;
+    memset(page.slots, 0xff, sizeof page.slots);
+    page.unreadable = 0;
+    HmiCalScan scan = hmi_cal_scan(mock_cal_read, &page);
+    assert(!scan.found && scan.next_slot == 0);
+    const uint16_t raw[3][2] = {{200,300},{3800,300},{3800,3800}};
+    const uint16_t screen[3][2] = {{20,41},{218,41},{218,233}};
+    HmiTouchCalibration old, next, decoded;
+    assert(hmi_touch_cal_build(&old,raw,screen));
+    next = old; ++next.c[2];
+    HmiCalRecord first, second;
+    assert(hmi_cal_record_make(&first,&old));
+    assert(hmi_cal_record_make(&second,&next));
+    assert(hmi_cal_record_decode(&first,&decoded));
+    assert(!memcmp(&old,&decoded,sizeof old));
+    page.slots[0] = first;
+    // Model interruption after every possible programmed doubleword.
+    for (uint32_t n = 0; n < HMI_CAL_WORDS; n += 2u) {
+        memset(&page.slots[1],0xff,sizeof first);
+        memcpy(&page.slots[1],&second,n*4u);
+        scan = hmi_cal_scan(mock_cal_read,&page);
+        assert(scan.found && !memcmp(&scan.cal,&old,sizeof old));
+        assert(scan.next_slot == (n ? 2u : 1u));
+    }
+    page.slots[1] = second;
+    scan = hmi_cal_scan(mock_cal_read,&page);
+    assert(scan.found && scan.next_slot == 2 && !memcmp(&scan.cal,&next,sizeof next));
+    // Corruption in any word invalidates the record and retains older data.
+    for (uint32_t i = 0; i < HMI_CAL_WORDS; ++i) {
+        page.slots[1] = second;
+        page.slots[1].word[i] ^= 1u;
+        scan = hmi_cal_scan(mock_cal_read,&page);
+        assert(scan.found && scan.next_slot == 2 && !memcmp(&scan.cal,&old,sizeof old));
+    }
+    page.slots[1] = second;
+    page.unreadable = 1u << 1;
+    scan = hmi_cal_scan(mock_cal_read,&page);
+    assert(scan.found && scan.next_slot == 2 && !memcmp(&scan.cal,&old,sizeof old));
+    page.slots[3] = second; // never reuse slot 2 ahead of valid slot 3
+    scan = hmi_cal_scan(mock_cal_read,&page);
+    assert(scan.found && scan.next_slot == 4 && !memcmp(&scan.cal,&next,sizeof next));
+    page.slots[31] = second;
+    scan = hmi_cal_scan(mock_cal_read,&page);
+    assert(scan.found && scan.next_slot == HMI_CAL_SLOTS);
+    memset(page.slots,0xff,sizeof page.slots);
+    page.unreadable = 0;
+    scan = hmi_cal_scan(mock_cal_read,&page);
+    assert(!scan.found && scan.next_slot == 0);
+    HmiTouchCalibration invalid = {0};
+    assert(!hmi_cal_record_make(&first,&invalid));
+}
+
 static void test_digit_buttons(void)
 {
     HmiNavButton b = {0};
@@ -379,6 +447,7 @@ int main(void)
     test_parameter_selection();
     test_status_interface();
     test_touch_cal();
+    test_cal_storage();
     test_digit_buttons();
     test_ui_navigation();
     puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");

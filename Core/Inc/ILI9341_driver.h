@@ -37,6 +37,7 @@ bool ILI9341_TryWaitForIdle(void);
 #define ILI9341_PASET     0x2B
 #define ILI9341_RAMWR     0x2C
 #define ILI9341_MADCTL    0x36
+#define ILI9341_ORIENTATION 0x88u
 #define ILI9341_COLMOD    0x3A
 #define ILI9341_DINVCTRL  0xB4
 

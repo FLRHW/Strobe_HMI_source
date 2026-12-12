@@ -134,7 +134,7 @@ void ILI9341_Init(void) {
     DC_LOW();
     ILI9341_SPI_Send(ILI9341_MADCTL);
     DC_HIGH();
-    ILI9341_SPI_Send(0x88); // RGB, portrait
+    ILI9341_SPI_Send(ILI9341_ORIENTATION); // RGB, portrait
     DC_LOW();
     ILI9341_SPI_Send(ILI9341_DISPON);
     LL_mDelay(120);
@@ -620,7 +620,7 @@ void ILI9341_Init(void) {
     ILI9341_WriteData(0x55); // 16-bit color
 
     ILI9341_WriteCommand(ILI9341_MADCTL);
-    ILI9341_WriteData(0x88); // RGB, portrait
+    ILI9341_WriteData(ILI9341_ORIENTATION); // RGB, portrait
 
     ILI9341_WriteCommand(ILI9341_DISPON);
     LL_mDelay(120);

@@ -1,6 +1,7 @@
 /* XPT2046-compatible touch transport and local diagnostic/calibration.
  * Adapted from Desk Controller; all calls in foreground only. */
 #include "hmi_touch.h"
+#include "hmi_cal_store.h"
 #include "hmi_logic.h"
 #include "main.h"
 #include "ILI9341_driver.h"
@@ -114,6 +115,8 @@ void hmi_touch_init(void)
     LL_GPIO_SetPinMode(GPIOB, TOUCH_IRQ, LL_GPIO_MODE_INPUT);
     LL_GPIO_SetPinPull(GPIOB, TOUCH_IRQ, LL_GPIO_PULL_UP);
     LL_GPIO_SetOutputPin(TCH_CS_GPIO_Port, TCH_CS_Pin);
+    calibrated = hmi_cal_load(&calibration);
+    view.saved = calibrated;
     init_pending = true;
 }
 
@@ -188,7 +191,13 @@ HmiTouchEvent hmi_touch_poll(uint32_t now, bool ready)
             if (++target == 3) {
                 HmiTouchCalibration next;
                 bool ok = hmi_touch_cal_build(&next, (const uint16_t (*)[2])raw, points);
-                if (ok) { calibration = next; calibrated = true; }
+                if (ok) {
+                    // Persist only here, after the final qualified tap/release.
+                    // On failure retain usable RAM calibration; report unsaved.
+                    view.saved = hmi_cal_save(&next);
+                    calibration = next;
+                    calibrated = true;
+                }
                 finish_cal(ok);
                 return HMI_TOUCH_NONE;
             }

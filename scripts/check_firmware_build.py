@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import struct
 import tempfile
 
 INCLUDES = [
@@ -112,6 +113,22 @@ def main():
                   '-Wl,--gc-sections', '-Wl,-Map=' + str(build / 'StrobeHMI.map'),
                   '-Wl,--print-memory-usage', '-o', elf, *objects,
                   '-Wl,--start-group', '-lc', '-lm', '-Wl,--end-group'])
+    # Verify every file-backed ELF load segment lies outside reserved NVM.
+    # ELF32 little endian, program headers: p_type,p_offset,p_vaddr,p_paddr,
+    # p_filesz,p_memsz,p_flags,p_align. .data load address is p_paddr.
+    image = elf.read_bytes()
+    if image[:6] != b'\x7fELF\x01\x01':
+        raise ValueError('Unexpected target ELF format')
+    phoff = struct.unpack_from('<I', image, 28)[0]
+    phentsize, phnum = struct.unpack_from('<HH', image, 42)
+    nv_start, nv_end = 0x0800F800, 0x08010000
+    for i in range(phnum):
+        kind, _, _, paddr, filesz, _, _, _ = struct.unpack_from('<8I', image, phoff + i*phentsize)
+        if kind == 1 and filesz and paddr < nv_end and paddr + filesz > nv_start:
+            raise ValueError('ELF load segment overlaps reserved calibration page')
+    if regions['FLASH'] != nv_start - 0x08000000:
+        raise ValueError('Unexpected application flash region')
+    print('Reserved calibration page: 0x0800F800..0x0800FFFF; no ELF load overlap')
     sized = run([size_tool, elf])
     text_size, data, bss = map(int, sized.splitlines()[-1].split()[:3])
     inputs = {root / name for name in sources} | {linker, Path(__file__).resolve(), root / 'scripts/firmware_sources.txt', root / '.cproject'}
@@ -121,6 +138,7 @@ def main():
         'compiler': version, 'configuration': f'CubeIDE Debug flags, -{args.opt}, no LTO (ST-only complexity report omitted)',
         'flash_image_bytes': text_size + data, 'flash_region_bytes': regions['FLASH'],
         'flash_free_bytes': regions['FLASH'] - text_size - data,
+        'flash_reserved_bytes': 2048, 'flash_physical_bytes': 65536,
         'ram_data_bss_bytes': data + bss, 'ram_region_bytes': regions['RAM'],
         'ram_free_bytes': regions['RAM'] - data - bss,
         'linker_memory_usage': linked, 'warning_count': len(warnings), 'warnings': warnings,

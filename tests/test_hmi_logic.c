@@ -7,6 +7,7 @@
 #include "hmi_parameters.h"
 #include "hmi_status.h"
 #include "hmi_touch_cal.h"
+#include "hmi_ui.h"
 
 static void make_frame(uint8_t *b, uint8_t size)
 {
@@ -180,6 +181,47 @@ static void test_touch_cal(void)
     assert(!hmi_touch_cal_apply(&c, 4096,0,&x,&y));
 }
 
+static void test_ui_navigation(void)
+{
+    HmiNavButton b = {0};
+    uint32_t start = UINT32_MAX-100u;
+    assert(hmi_nav_button(&b,true,start) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,start+10u) == HMI_PRESS_NONE); /* bounce */
+    assert(hmi_nav_button(&b,true,start+20u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,start+50u) == HMI_PRESS_NONE && b.down);
+    assert(hmi_nav_button(&b,true,start+1050u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,start+1050u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,start+1080u) == HMI_PRESS_LONG);
+    assert(hmi_nav_button(&b,false,start+2000u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,2000u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,2030u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,2100u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,2130u) == HMI_PRESS_SHORT);
+    assert(hmi_page_next(HMI_HOME) == HMI_MEAS);
+    assert(hmi_page_next(HMI_MEAS) == HMI_SETTINGS);
+    assert(hmi_page_next(HMI_SETTINGS) == HMI_DIAG);
+    assert(hmi_page_next(HMI_DIAG) == HMI_HOME);
+    assert(hmi_page_next(HMI_CAL) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_HOME,120,300) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_SETTINGS,10,70) == HMI_CAL);
+    assert(hmi_page_tap(HMI_CAL,10,300) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_HOME,240,300) == HMI_HOME);
+    assert(hmi_page_tap(HMI_HOME,50,100) == HMI_HOME);
+    assert(hmi_ui_can_edit(HMI_HOME,true,true));
+    assert(!hmi_ui_can_edit(HMI_HOME,false,true));
+    assert(!hmi_ui_can_edit(HMI_HOME,true,false));
+    assert(!hmi_ui_can_edit(HMI_MEAS,true,true));
+    HmiParameters p = HMI_PARAMETERS_INITIAL;
+    p.selected[SUPPLY] = true;
+    hmi_clear_selection(&p);
+    assert(!p.selected[SUPPLY] && p.requested[SUPPLY] == 600);
+    assert(hmi_est_width(8000,10000) == 5000);
+    assert(hmi_est_width(20000,20000) == 2500);
+    assert(hmi_est_width(10,5) == 10);
+    assert(hmi_est_width(800000,3560) == 14000);
+    assert(hmi_est_width(10,0) == 0);
+}
+
 int main(void)
 {
     const int32_t request[3] = {20, 100, 600};
@@ -228,5 +270,6 @@ int main(void)
     test_parameter_selection();
     test_status_interface();
     test_touch_cal();
-    puts("HMI logic, encoder, parameter, measurement and USB/status tests passed");
+    test_ui_navigation();
+    puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");
 }

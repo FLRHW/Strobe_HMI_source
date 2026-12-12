@@ -1,0 +1,70 @@
+#ifndef HMI_UI_H
+#define HMI_UI_H
+
+#include "hmi_parameters.h"
+
+typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL } HmiPage;
+typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
+#define HMI_NAV_HOLD_MS 1000u
+#define HMI_BUTTON_DEBOUNCE_MS 30u
+#define HMI_NAV_Y 294u
+#define HMI_CAL_BUTTON_Y 54u
+#define HMI_CAL_BUTTON_END 102u
+
+typedef struct {
+    bool raw, down;
+    uint32_t changed, started;
+} HmiNavButton;
+
+/* Only emit on debounced release, so a hold never also selects a digit. */
+static inline HmiPress hmi_nav_button(HmiNavButton *b, bool raw, uint32_t now)
+{
+    if (b->raw != raw) {
+        b->raw = raw;
+        b->changed = now;
+    }
+    if (b->down == raw || !hmi_elapsed(now, b->changed, HMI_BUTTON_DEBOUNCE_MS))
+        return HMI_PRESS_NONE;
+    b->down = raw;
+    if (raw) {
+        b->started = now;
+        return HMI_PRESS_NONE;
+    }
+    return hmi_elapsed(now, b->started, HMI_NAV_HOLD_MS) ? HMI_PRESS_LONG : HMI_PRESS_SHORT;
+}
+
+static inline HmiPage hmi_page_next(HmiPage page)
+{
+    if (page == HMI_CAL) return HMI_SETTINGS;
+    return (HmiPage)((page + 1u) % 4u);
+}
+
+static inline HmiPage hmi_page_tap(HmiPage page, uint16_t x, uint16_t y)
+{
+    if (x >= 240u || y >= 320u) return page;
+    if (y >= HMI_NAV_Y) return page == HMI_CAL ? HMI_SETTINGS : (HmiPage)(x / 60u);
+    if (page == HMI_SETTINGS && y >= HMI_CAL_BUTTON_Y && y < HMI_CAL_BUTTON_END)
+        return HMI_CAL;
+    return page;
+}
+
+static inline bool hmi_ui_can_edit(HmiPage page, bool ready, bool armed)
+{
+    return page == HMI_HOME && ready && armed;
+}
+
+static inline void hmi_clear_selection(HmiParameters *p)
+{
+    for (uint8_t i = 0; i < PARAMS; ++i) p->selected[i] = false;
+    p->dirty = 0;
+}
+
+/* Main main/dev use integer division before multiplication. Estimate only. */
+static inline uint32_t hmi_est_width(uint32_t width, uint32_t freq)
+{
+    if (freq == 0) return 0;
+    uint32_t limit = 50u * (1000000u / freq);
+    return width < limit ? width : limit;
+}
+
+#endif

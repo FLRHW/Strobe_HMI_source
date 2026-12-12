@@ -1,16 +1,14 @@
 #ifndef HMI_SCREEN_H
 #define HMI_SCREEN_H
 
-#include "hmi_parameters.h"
-#include "hmi_measurements.h"
+#include "hmi_ui.h"
+#include "hmi_status.h"
+#include "hmi_touch.h"
 
-/* Dashboard rendering: values only; never changes the requested settings. */
+/* Render one changed row per call, no repeated full-screen fills.
+ * Returns true once every row of the selected page has been rendered. */
 void hmi_screen_init(void);
-void hmi_screen_uptime(uint32_t now);
-void hmi_screen_parameter(const HmiParameters *p, uint8_t ch, uint32_t now);
-void hmi_screen_measurement(const HmiMeasurements *m, uint8_t id);
+bool hmi_screen_service(HmiPage page, const HmiParameters *p,
+    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView touch, uint32_t now);
 
-void hmi_screen_touch_message(const char *message);
-void hmi_screen_touch_marker(uint8_t index, bool visible);
-void hmi_screen_touch_point(uint16_t x, uint16_t y);
 #endif

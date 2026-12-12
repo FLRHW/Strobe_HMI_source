@@ -32,8 +32,6 @@
 
 // ------------------------- 		DEFINES 		-------------------------
 
-#define MEAS_RFSH_PER		33				// Time between subsequent screen updates (measurement data), in ms
-#define	UPTIME_RFSH_PER		200			// Time between subsequent screen updates (uptime information), in ms
 #define UART_TX_PER			200				// Time between subsequent uart transmissions, in ms
 // ------------------------- 		VARIABLES 		-------------------------
 
@@ -47,6 +45,9 @@ uint16_t adc_bkp[PARAMS];					// Copy of latest ADC values - requested period, f
 volatile uint16_t adc_out[PARAMS];
 static HmiMeasurements measurements;
 static HmiLinkStatus link_status;
+static HmiPage page = HMI_HOME;
+static HmiNavButton nav_button;
+static bool screen_ready, home_armed;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
 
@@ -121,40 +122,37 @@ static void service_status(uint32_t now) {
     }
 }
 
+static void change_page(HmiPage next, uint32_t now)
+{
+    if (next == page) return;
+    if (page == HMI_CAL) hmi_touch_cancel();
+    page = next;
+    screen_ready = false;
+    home_armed = false;
+    hmi_clear_selection(&parameters);
+    for (uint8_t i = 0; i < PARAMS; ++i) encoders[i] = (HmiEncoder){0};
+    hmi_touch_discard();
+    if (page == HMI_CAL) hmi_touch_start(now);
+}
+
 void hmi_main(void) {
     LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
-    uint8_t meas_sc = 0;
     hmi_config();
-
     hmi_screen_init();
     hmi_touch_init();
-    for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_screen_parameter(&parameters, ch, miliseconds);
     uint32_t now = miliseconds;
-    uint32_t meas_upd_t = now - MEAS_RFSH_PER;
-    uint32_t upt_t = now - UPTIME_RFSH_PER;
     uint32_t uart_tr_t = now - UART_TX_PER;
 
     while (1) {
         now = miliseconds;
         hmi_uart_poll(accept_telemetry, invalidate_telemetry);
-        service_status(miliseconds);
-        hmi_touch_poll(miliseconds);
-        if (hmi_elapsed(now, meas_upd_t, MEAS_RFSH_PER)) {
-            hmi_screen_measurement(&measurements, meas_sc);
-            meas_sc = (uint8_t)((meas_sc + 1u) % MEASUREMENTS);
-            meas_upd_t = now;
-        }
-        if (hmi_elapsed(now, upt_t, UPTIME_RFSH_PER)) {
-            hmi_screen_uptime(now);
-            upt_t = now;
-        }
-        for (uint8_t ch = 0; ch < PARAMS; ++ch) {
-            hmi_parameter_expire(&parameters, ch, now);
-            if (parameters.dirty & (1u << ch)) {
-                parameters.dirty &= (uint8_t)~(1u << ch);
-                hmi_screen_parameter(&parameters, ch, miliseconds);
-            }
-        }
+        service_status(now);
+        HmiTouchEvent event = hmi_touch_poll(now, screen_ready);
+        HmiTouchView touch = hmi_touch_view();
+        if (event == HMI_TOUCH_CAL_REQUEST) change_page(HMI_CAL, now);
+        else if (event == HMI_TOUCH_TAP && !touch.calibrating)
+            change_page(hmi_page_tap(page, touch.x, touch.y), now);
+
         if (hmi_elapsed(now, uart_tr_t, UART_TX_PER)) {
             uart_tr_t = now;
             hmi_uart_send(parameters.requested);
@@ -163,10 +161,31 @@ void hmi_main(void) {
             LL_ADC_ClearFlag_EOS(ADC1);
             for (uint8_t ch = 0; ch < PARAMS; ++ch) adc_bkp[ch] = adc_out[ch];
             LL_ADC_REG_StartConversion(ADC1);
+            bool all_idle = true;
+            for (uint8_t ch = 0; ch < PARAMS; ++ch)
+                if (hmi_encoder_bin(adc_bkp[ch]) != 7u) all_idle = false;
+            if (all_idle && screen_ready && page == HMI_HOME && !nav_button.down && !nav_button.raw)
+                home_armed = true;
+
+            HmiPress press = hmi_nav_button(&nav_button, hmi_encoder_bin(adc_bkp[SUPPLY]) <= 3u, now);
+            if (press == HMI_PRESS_LONG) {
+                change_page(hmi_page_next(page), now);
+            } else if (press == HMI_PRESS_SHORT && screen_ready) {
+                if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
+                else if (page == HMI_CAL) change_page(HMI_SETTINGS, now);
+                else if (hmi_ui_can_edit(page, screen_ready, home_armed))
+                    hmi_parameter_event(&parameters, SUPPLY, HMI_ENCODER_BUTTON, now);
+            }
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
-                HmiEncoderEvent event = hmi_encoder_sample(&encoders[ch], adc_bkp[ch]);
-                hmi_parameter_event(&parameters, ch, event, miliseconds);
+                HmiEncoderEvent e = hmi_encoder_sample(&encoders[ch], adc_bkp[ch]);
+                if (ch == SUPPLY && (e == HMI_ENCODER_BUTTON || nav_button.down || nav_button.raw)) continue;
+                if (hmi_ui_can_edit(page, screen_ready, home_armed))
+                    hmi_parameter_event(&parameters, ch, e, now);
             }
         }
+        for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_parameter_expire(&parameters, ch, now);
+        parameters.dirty = 0;
+        screen_ready = hmi_screen_service(page, &parameters, &measurements,
+            &link_status, hmi_touch_view(), miliseconds);
     }
 }

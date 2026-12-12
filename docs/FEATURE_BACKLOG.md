@@ -152,3 +152,6 @@ CI 48996224550 SUCCESS at source 160fcba1c2f5e74fc7db13342afdb7e29ca7d660; FLASH
 | H04 | Implemented; native/ARM CI passed | Physical LED test pending. |
 | H07 | Deferred | Existing digit selection unchanged. |
 CI 48997521367 passed exact source 463c2acc06b14203e7bbac7be9c8b948915e5f35. FLASH 65,172 B (364 B free), SRAM 18,888 B; 0 compiler/linker warnings, 0 artifacts. Optimization evaluation needed before more growth. Stage 2 open, H28 persistence later, S26 main-side fault unresolved. No safety certification.
+
+### Stage 2 latest — touchscreen acceptance increment and build hygiene (2026-12-12)
+H01 owner reports long press, three calibration crosses and TOUCH CAL OK: functional calibration PASS, coordinate accuracy and further regression pending. Overlay is temporary diagnostic UI; dedicated calibration UI later. H02 enumeration/STATUS already passed, remaining USB and LED tests pending. Owner-approved repository cleanup removes generated Debug files, ignores Debug/Release, CI source manifest replaces generated object lists. Run 48998800020 SUCCESS from clean checkout, memory unchanged (65,172 B flash/18,888 B SRAM), zero warnings/artifacts. No firmware change. Stage 2 remains open; optimization needed before Stage 3.

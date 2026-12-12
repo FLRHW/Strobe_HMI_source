@@ -1,6 +1,21 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 2 touch/USB/LED implementation; bench validation in progress (2026-12-12)
+## Current status — Stage 2 calibration pass and build cleanup (2026-12-12)
+
+Working branch dev2; latest runtime source remains 463c2acc06b14203e7bbac7be9c8b948915e5f35, with build-only candidate 83d974a2722eead6d98535f11a85ec680e32e900 validated on dev2-check/build-cleanup before integration. Use git rev-parse HEAD for actual HEAD.
+
+Owner initially attempted to test touch on c246987 because git pull was blocked by locally regenerated Debug/Core/Src/subdir.mk and Debug/objects.list. After updating to the touch revision, owner reported: holding screen for 1 s shows a cross and TAP + THEN RELEASE over existing UI; after tapping three crosses, TOUCH CAL OK appears. PASS: physical touch detection, long press, three calibration target acquisitions and calibration acceptance. Exact flashed SHA/conditions not explicitly reported. Actual coordinate accuracy, reset behavior, full display/encoder/UART regression, LED timing and remaining USB tests not yet reported. Overlay is temporary diagnostic UI; dedicated calibration page for future UI work. RAM-only calibration remains intentional; persistence H28 later.
+
+Repository cleanup owner approved: removed all 189 tracked Debug files (42,459,764 bytes; approximately 40.5 MiB) from current tree; added /Debug/ and /Release/ ignores, retained project configuration, source, linker and vendor libraries. No history rewritten. Independent checker now reads scripts/firmware_sources.txt (48 source files in exact previously validated link order) rather than generated makefiles/objects.list. Manifest must be maintained for new/removed sources and selected vendor drivers; checker rejects missing application sources, duplicate object/source paths and absent files. CI filters no longer depend on Debug. See docs/BUILD_GUIDE.md for one-time migration and local rebuild; do not discard source edits or stage generated files.
+
+Exact candidate 83d974a2722eead6d98535f11a85ec680e32e900 CI run https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48998800020 SUCCESS: native tests and full ARM build from checkout without Debug, GCC14.3.1 -O0/no LTO, FLASH 65,172 B (364 free), SRAM 18,888 B (13,880 free), zero warnings, zero uploaded artifacts, no changed tracked files. Same memory usage as previous touch build; no runtime source or optimization changes. CubeIDE regeneration after cleanup not yet owner-tested.
+
+Next: one-time Git migration, clean CubeIDE rebuild (only if needed for local testing), finish touch coordinate accuracy and existing UI regression, USB/LED checks with HV isolated. Evaluate controlled optimization before Stage 3 due to low flash margin. H07 deferred; H28 persistence later, S26 main-side fault remains unresolved. No main-board changes.
+
+---
+
+
+## Previous status — Stage 2 touch/USB/LED implementation; bench validation in progress (2026-12-12)
 
 Working branch dev2; touch source candidate 463c2acc06b14203e7bbac7be9c8b948915e5f35, based on c246987cf11d91df364d4ac4ecfad68c7936fd0e, validated on dev2-check/stage2-touch before integration with this documentation-only commit. Obtain current HEAD with git rev-parse HEAD. Stage 1 accepted; H07 encoder acceleration deferred.
 

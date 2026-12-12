@@ -85,6 +85,32 @@ static inline bool hmi_ui_can_edit(HmiPage page, bool ready, bool armed)
     return page == HMI_HOME && ready && armed;
 }
 
+/* Rearm each HOME encoder independently after a qualified button release.
+ * A released encoder can be between detents (bins 4..6).
+ * Direction decoding still requires the complete original rotary pattern.
+ * Call AFTER processing this scan's events: a pending release cannot edit
+ * a parameter on the same scan that arms an initially disabled channel. */
+static inline uint8_t hmi_home_rearm(uint8_t armed, uint8_t ch, uint8_t bin,
+                                     const HmiNavButton *button, uint32_t now)
+{
+    if (ch < PARAMS && bin >= 4u && bin <= 7u && !hmi_button_busy(button) &&
+        hmi_elapsed(now, button->changed, HMI_BUTTON_DEBOUNCE_MS))
+        armed |= (uint8_t)(1u << ch);
+    return armed;
+}
+
+static inline bool hmi_home_edit_allowed(HmiPage page, bool ready, bool locked,
+                                        uint8_t armed, uint8_t ch)
+{
+    return ch < PARAMS && !locked &&
+           hmi_ui_can_edit(page, ready, (armed & (1u << ch)) != 0u);
+}
+
+typedef struct {
+    uint16_t raw[PARAMS];
+    bool fresh;
+} HmiEncoderDiag;
+
 static inline void hmi_clear_selection(HmiParameters *p)
 {
     for (uint8_t i = 0; i < PARAMS; ++i) p->selected[i] = false;

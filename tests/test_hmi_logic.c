@@ -372,6 +372,42 @@ static void test_keypad_and_lock(void)
     assert(hmi_page_tap(HMI_UNLOCK,10,300)==HMI_UNLOCK);
 }
 
+static void test_encoder_rearm(void)
+{
+    HmiNavButton button[PARAMS] = {0};
+    uint8_t armed = 0;
+    assert(!hmi_home_edit_allowed(HMI_HOME,true,false,armed,PERIOD));
+    // One encoder between detents, one held, and one idle.
+    assert(hmi_digit_button(&button[FREQUENCY],true,10u)==HMI_PRESS_NONE);
+    armed = hmi_home_rearm(armed,PERIOD,5u,&button[PERIOD],40u);
+    armed = hmi_home_rearm(armed,FREQUENCY,3u,&button[FREQUENCY],40u);
+    armed = hmi_home_rearm(armed,SUPPLY,7u,&button[SUPPLY],40u);
+    assert(armed == ((1u<<PERIOD)|(1u<<SUPPLY)));
+    assert(hmi_home_edit_allowed(HMI_HOME,true,false,armed,PERIOD));
+    assert(hmi_home_edit_allowed(HMI_HOME,true,false,armed,SUPPLY));
+    assert(!hmi_home_edit_allowed(HMI_HOME,true,false,armed,FREQUENCY));
+    assert(!hmi_home_edit_allowed(HMI_HOME,true,true,armed,SUPPLY));
+    assert(!hmi_home_edit_allowed(HMI_MEAS,true,false,armed,SUPPLY));
+    assert(!hmi_home_edit_allowed(HMI_HOME,false,false,armed,SUPPLY));
+    assert(!hmi_home_edit_allowed(HMI_HOME,true,false,armed,PARAMS));
+    assert(hmi_digit_button(&button[FREQUENCY],true,40u)==HMI_PRESS_SHORT);
+    assert(hmi_digit_button(&button[FREQUENCY],false,60u)==HMI_PRESS_NONE);
+    assert(hmi_home_rearm(armed,FREQUENCY,7u,&button[FREQUENCY],89u)==armed);
+    assert(hmi_digit_button(&button[FREQUENCY],false,90u)==HMI_PRESS_NONE);
+    armed = hmi_home_rearm(armed,FREQUENCY,7u,&button[FREQUENCY],90u);
+    assert(armed == 7u);
+    // New HOME transition: still-held SUP cannot apply its release event.
+    armed=0;
+    assert(hmi_nav_button(&button[SUPPLY],true,100u)==HMI_PRESS_NONE);
+    assert(hmi_nav_button(&button[SUPPLY],true,130u)==HMI_PRESS_NONE);
+    assert(hmi_nav_button(&button[SUPPLY],false,150u)==HMI_PRESS_NONE);
+    assert(hmi_home_rearm(armed,SUPPLY,7u,&button[SUPPLY],179u)==0);
+    assert(hmi_nav_button(&button[SUPPLY],false,180u)==HMI_PRESS_SHORT);
+    assert(!hmi_home_edit_allowed(HMI_HOME,true,false,armed,SUPPLY));
+    armed = hmi_home_rearm(armed,SUPPLY,7u,&button[SUPPLY],180u);
+    assert(hmi_home_edit_allowed(HMI_HOME,true,false,armed,SUPPLY));
+}
+
 static void test_ui_navigation(void)
 {
     char diag[HMI_DIAG_COLS + 1u];
@@ -523,6 +559,7 @@ int main(void)
     test_cal_storage();
     test_digit_buttons();
     test_keypad_and_lock();
+    test_encoder_rearm();
     test_ui_navigation();
     puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");
 }

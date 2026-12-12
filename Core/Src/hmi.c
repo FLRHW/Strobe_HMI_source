@@ -47,7 +47,11 @@ static HmiMeasurements measurements;
 static HmiLinkStatus link_status;
 static HmiPage page = HMI_HOME;
 static HmiNavButton buttons[PARAMS];
-static bool screen_ready, home_armed;
+static bool screen_ready;
+static uint8_t home_armed; /* independent bit per released encoder */
+static HmiEncoderDiag encoder_diag;
+static uint32_t adc_last_ms, adc_diag_ms;
+static bool adc_seen;
 static HmiKeypad keypad;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
@@ -81,14 +85,24 @@ void hmi_config(void) {						// Carries out general configuration for the board
 	    LL_DMA_DIRECTION_PERIPH_TO_MEMORY
 	);
 	LL_DMA_SetDataLength(DMA1, LL_DMA_CHANNEL_1, PARAMS);
+    // Channel 1 is foreground-polled; do not leave pending DMA flags.
+    LL_DMA_DisableIT_TC(DMA1, LL_DMA_CHANNEL_1);
+    LL_DMA_DisableIT_HT(DMA1, LL_DMA_CHANNEL_1);
+    LL_DMA_DisableIT_TE(DMA1, LL_DMA_CHANNEL_1);
+    LL_DMA_ClearFlag_GI1(DMA1);
 	LL_DMA_EnableChannel(DMA1, LL_DMA_CHANNEL_1);
 
+    // Cube-generated regulator delay uses an optimisable empty loop.
+    // Guarantee settling independently of compiler optimisation.
+    LL_mDelay(1);
 	LL_ADC_StartCalibration(ADC1, LL_ADC_SINGLE_ENDED);	// Calibrates, enables and starts ADC
 	while (LL_ADC_IsCalibrationOnGoing(ADC1));
 	LL_mDelay(1);
 	LL_ADC_Enable(ADC1);
 	while (!LL_ADC_IsActiveFlag_ADRDY(ADC1));
-	LL_ADC_REG_StartConversion(ADC1);
+	LL_ADC_ClearFlag_EOS(ADC1);
+    LL_ADC_ClearFlag_OVR(ADC1);
+    LL_ADC_REG_StartConversion(ADC1);
 
 
 
@@ -127,7 +141,7 @@ static void service_status(uint32_t now) {
 static void reset_ui_input(void)
 {
     screen_ready = false;
-    home_armed = false;
+    home_armed = 0;
     hmi_clear_selection(&parameters);
     for (uint8_t i = 0; i < PARAMS; ++i) encoders[i] = (HmiEncoder){0};
     hmi_touch_discard();
@@ -216,21 +230,26 @@ void hmi_main(void) {
             uart_tr_t = now;
             hmi_uart_send(parameters.requested);
         }
-        if (LL_ADC_IsActiveFlag_EOS(ADC1)) {
-            LL_ADC_ClearFlag_EOS(ADC1);
+        // ADC EOS alone does not guarantee that the final DMA write arrived.
+        // Start the next software-triggered scan only after both are complete.
+        if (LL_ADC_IsActiveFlag_EOS(ADC1) && LL_DMA_IsActiveFlag_TC1(DMA1) &&
+            !LL_DMA_IsActiveFlag_TE1(DMA1)) {
+            __DMB();
             for (uint8_t ch = 0; ch < PARAMS; ++ch) adc_bkp[ch] = adc_out[ch];
+            LL_DMA_ClearFlag_GI1(DMA1);
+            LL_ADC_ClearFlag_EOS(ADC1);
             LL_ADC_REG_StartConversion(ADC1);
             now = miliseconds;
-            bool all_idle = true;
+            adc_last_ms = now;
+            adc_seen = true;
             HmiPress presses[PARAMS];
+            uint8_t bins[PARAMS];
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
-                uint8_t bin = hmi_encoder_bin(adc_bkp[ch]);
+                uint8_t bin = bins[ch] = hmi_encoder_bin(adc_bkp[ch]);
                 presses[ch] = ch == SUPPLY
                     ? hmi_nav_button(&buttons[ch], bin <= 3u, now)
                     : hmi_digit_button(&buttons[ch], bin <= 3u, now);
-                if (bin != 7u || hmi_button_busy(&buttons[ch])) all_idle = false;
             }
-            if (all_idle && screen_ready && page == HMI_HOME && !parameters.locked) home_armed = true;
 
             if (presses[SUPPLY] == HMI_PRESS_LONG) {
                 change_page(hmi_page_next(page), now);
@@ -238,7 +257,7 @@ void hmi_main(void) {
                 if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
                 else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
                 else if (page == HMI_KEYPAD) change_page(HMI_HOME, now);
-                else if (!parameters.locked && hmi_ui_can_edit(page, screen_ready, home_armed))
+                else if (hmi_home_edit_allowed(page, screen_ready, parameters.locked, home_armed, SUPPLY))
                     hmi_parameter_event(&parameters, SUPPLY, HMI_ENCODER_BUTTON, now);
             }
             if (screen_ready && presses[PERIOD] == HMI_PRESS_SHORT &&
@@ -247,20 +266,30 @@ void hmi_main(void) {
                 else if (page == HMI_UNLOCK) confirm_unlock(now);
             }
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
-                bool edit = !parameters.locked && hmi_ui_can_edit(page, screen_ready, home_armed);
+                bool edit = hmi_home_edit_allowed(page, screen_ready, parameters.locked, home_armed, ch);
                 if (ch != SUPPLY && presses[ch] == HMI_PRESS_SHORT && edit)
                     hmi_parameter_event(&parameters, ch, HMI_ENCODER_BUTTON, now);
-                if (hmi_button_busy(&buttons[ch]) || presses[ch] != HMI_PRESS_NONE) {
+                if (!edit || hmi_button_busy(&buttons[ch]) || presses[ch] != HMI_PRESS_NONE) {
                     encoders[ch] = (HmiEncoder){0};
                     continue;
                 }
                 HmiEncoderEvent e = hmi_encoder_sample(&encoders[ch], adc_bkp[ch]);
                 if (edit) hmi_parameter_event(&parameters, ch, e, now);
             }
+            if (page == HMI_HOME && screen_ready && !parameters.locked)
+                for (uint8_t ch = 0; ch < PARAMS; ++ch)
+                    home_armed = hmi_home_rearm(home_armed, ch, bins[ch], &buttons[ch], now);
+        }
+        // Rate-limit diagnostic rendering; keep last complete scan on fault.
+        now = miliseconds;
+        encoder_diag.fresh = adc_seen && !hmi_elapsed(now, adc_last_ms, 100u);
+        if (hmi_elapsed(now, adc_diag_ms, 200u)) {
+            adc_diag_ms = now;
+            for (uint8_t ch = 0; ch < PARAMS; ++ch) encoder_diag.raw[ch] = adc_bkp[ch];
         }
         for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_parameter_expire(&parameters, ch, now);
         parameters.dirty = 0;
         screen_ready = hmi_screen_service(page, &parameters, &measurements,
-            &link_status, hmi_touch_view(), &keypad, miliseconds);
+            &link_status, hmi_touch_view(), &keypad, &encoder_diag, miliseconds);
     }
 }

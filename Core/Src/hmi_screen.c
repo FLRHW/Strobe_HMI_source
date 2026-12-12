@@ -86,7 +86,7 @@ static void measured(UiRow *r, const HmiMeasurements *m, const HmiLinkStatus *li
 }
 
 static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
-    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, uint32_t now)
+    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, const HmiEncoderDiag *enc, uint32_t now)
 {
     UiRow r = {.color = UI_TITLE, .underline = -1};
     memset(r.text, ' ', UI_COLS);
@@ -198,6 +198,20 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         }
         if (row == 6) (void)hmi_ui_diag_count(r.text, "RX errors:", link->losses);
         if (row == 7) (void)hmi_ui_diag_count(r.text, "RX timeout:", link->timeouts);
+        if (row == 8) {
+            put(&r, 0, enc->fresh ? "ADC W/F/S: OK" : "ADC W/F/S: STALE");
+            if (!enc->fresh) r.color = UI_WARN;
+        }
+        if (row == 9) {
+            for (uint8_t ch = 0; ch < PARAMS; ++ch) {
+                char field[13];
+                hmi_ui_number(field, enc->raw[ch], 4, 0, true, -1);
+                put(&r, ch*7u, field);
+                r.text[ch*7u+4u] = '/';
+                r.text[ch*7u+5u] = (char)('0'+hmi_encoder_bin(enc->raw[ch]));
+            }
+            if (!enc->fresh) r.color = UI_WARN;
+        }
     }
     return r;
 }
@@ -297,7 +311,7 @@ void hmi_screen_init(void)
 }
 
 bool hmi_screen_service(HmiPage page, const HmiParameters *p,
-    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, const HmiKeypad *keypad, uint32_t now)
+    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, const HmiKeypad *keypad, const HmiEncoderDiag *enc, uint32_t now)
 {
     /* A new page/target must be visible before input is accepted. */
     uint8_t key = (uint8_t)page;
@@ -337,7 +351,7 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
             }
             continue;
         }
-        UiRow r = row_for(page,row,p,m,link,t,now);
+        UiRow r = row_for(page,row,p,m,link,t,enc,now);
         if ((pending & bit) || cache[row].color != r.color ||
             cache[row].underline != r.underline || memcmp(cache[row].text,r.text,UI_COLS)) {
             uint16_t y = (uint16_t)(UI_Y+UI_PITCH*row);

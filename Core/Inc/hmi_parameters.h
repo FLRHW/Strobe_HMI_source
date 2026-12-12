@@ -6,7 +6,6 @@
 /* Wire order and units: width (us), frequency (0.01 Hz), supply (V). */
 enum ParamTypes { PERIOD, FREQUENCY, SUPPLY, PARAMS };
 #define HMI_SELECT_MS 60000u
-#define HMI_BUTTON_MS 500u
 #define HMI_STEP_MS 5u
 
 typedef struct {
@@ -47,7 +46,7 @@ static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderE
         }
         break;
     case HMI_ENCODER_BUTTON:
-        if (active && !hmi_elapsed(now, p->last_action[ch], HMI_BUTTON_MS)) break;
+        /* Input layer emits one qualified button event per physical press. */
         if (active && ++p->digit[ch] >= hmi_parameter_digits(ch)) p->digit[ch] = 0;
         p->selected[ch] = true;
         p->last_action[ch] = now;

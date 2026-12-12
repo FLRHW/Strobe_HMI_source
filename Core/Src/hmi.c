@@ -46,7 +46,7 @@ volatile uint16_t adc_out[PARAMS];
 static HmiMeasurements measurements;
 static HmiLinkStatus link_status;
 static HmiPage page = HMI_HOME;
-static HmiNavButton nav_button;
+static HmiNavButton buttons[PARAMS];
 static bool screen_ready, home_armed;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
@@ -164,26 +164,36 @@ void hmi_main(void) {
             LL_ADC_ClearFlag_EOS(ADC1);
             for (uint8_t ch = 0; ch < PARAMS; ++ch) adc_bkp[ch] = adc_out[ch];
             LL_ADC_REG_StartConversion(ADC1);
+            now = miliseconds;
             bool all_idle = true;
-            for (uint8_t ch = 0; ch < PARAMS; ++ch)
-                if (hmi_encoder_bin(adc_bkp[ch]) != 7u) all_idle = false;
-            if (all_idle && screen_ready && page == HMI_HOME && !nav_button.down && !nav_button.raw)
-                home_armed = true;
+            HmiPress presses[PARAMS];
+            for (uint8_t ch = 0; ch < PARAMS; ++ch) {
+                uint8_t bin = hmi_encoder_bin(adc_bkp[ch]);
+                presses[ch] = ch == SUPPLY
+                    ? hmi_nav_button(&buttons[ch], bin <= 3u, now)
+                    : hmi_digit_button(&buttons[ch], bin <= 3u, now);
+                if (bin != 7u || hmi_button_busy(&buttons[ch])) all_idle = false;
+            }
+            if (all_idle && screen_ready && page == HMI_HOME) home_armed = true;
 
-            HmiPress press = hmi_nav_button(&nav_button, hmi_encoder_bin(adc_bkp[SUPPLY]) <= 3u, now);
-            if (press == HMI_PRESS_LONG) {
+            if (presses[SUPPLY] == HMI_PRESS_LONG) {
                 change_page(hmi_page_next(page), now);
-            } else if (press == HMI_PRESS_SHORT && screen_ready) {
+            } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
                 if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
                 else if (page == HMI_CAL) change_page(HMI_SETTINGS, now);
                 else if (hmi_ui_can_edit(page, screen_ready, home_armed))
                     hmi_parameter_event(&parameters, SUPPLY, HMI_ENCODER_BUTTON, now);
             }
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
+                bool edit = hmi_ui_can_edit(page, screen_ready, home_armed);
+                if (ch != SUPPLY && presses[ch] == HMI_PRESS_SHORT && edit)
+                    hmi_parameter_event(&parameters, ch, HMI_ENCODER_BUTTON, now);
+                if (hmi_button_busy(&buttons[ch]) || presses[ch] != HMI_PRESS_NONE) {
+                    encoders[ch] = (HmiEncoder){0};
+                    continue;
+                }
                 HmiEncoderEvent e = hmi_encoder_sample(&encoders[ch], adc_bkp[ch]);
-                if (ch == SUPPLY && (e == HMI_ENCODER_BUTTON || nav_button.down || nav_button.raw)) continue;
-                if (hmi_ui_can_edit(page, screen_ready, home_armed))
-                    hmi_parameter_event(&parameters, ch, e, now);
+                if (edit) hmi_parameter_event(&parameters, ch, e, now);
             }
         }
         for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_parameter_expire(&parameters, ch, now);

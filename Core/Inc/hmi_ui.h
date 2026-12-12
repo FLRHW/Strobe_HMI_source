@@ -17,26 +17,42 @@ typedef struct {
     uint32_t changed, started;
 } HmiNavButton;
 
-/* Long press fires once while held; release is silent after a long press.
- * Short presses are emitted on debounced release. Count from the raw edge
- * once it has been qualified by the debounce interval. */
-static inline HmiPress hmi_nav_button(HmiNavButton *b, bool raw, uint32_t now)
+/* Common time-based debounce for all three ADC-encoded push buttons.
+ * Return true only when the qualified state changes. */
+static inline bool hmi_button_update(HmiNavButton *b, bool raw, uint32_t now)
 {
     if (b->raw != raw) {
         b->raw = raw;
         b->changed = now;
     }
-    if (b->down != raw && hmi_elapsed(now, b->changed, HMI_BUTTON_DEBOUNCE_MS)) {
-        b->down = raw;
-        if (raw) {
-            b->started = b->changed;
-            b->long_sent = false;
-        } else {
-            if (b->long_sent) return HMI_PRESS_NONE;
-            // If a poll missed the threshold, use the observed release edge.
-            return hmi_elapsed(b->changed, b->started, HMI_NAV_HOLD_MS)
-                ? HMI_PRESS_LONG : HMI_PRESS_SHORT;
-        }
+    if (b->down == raw || !hmi_elapsed(now, b->changed, HMI_BUTTON_DEBOUNCE_MS))
+        return false;
+    b->down = raw;
+    if (raw) {
+        b->started = b->changed;
+        b->long_sent = false;
+    }
+    return true;
+}
+
+static inline bool hmi_button_busy(const HmiNavButton *b)
+{
+    return b->raw || b->down;
+}
+
+/* WIDTH/FREQUENCY select on the debounced press edge, not repeatedly on hold. */
+static inline HmiPress hmi_digit_button(HmiNavButton *b, bool raw, uint32_t now)
+{
+    return hmi_button_update(b, raw, now) && b->down ? HMI_PRESS_SHORT : HMI_PRESS_NONE;
+}
+
+/* SUP long press fires once while held; short press fires on debounced release. */
+static inline HmiPress hmi_nav_button(HmiNavButton *b, bool raw, uint32_t now)
+{
+    if (hmi_button_update(b, raw, now) && !b->down) {
+        if (b->long_sent) return HMI_PRESS_NONE;
+        return hmi_elapsed(b->changed, b->started, HMI_NAV_HOLD_MS)
+            ? HMI_PRESS_LONG : HMI_PRESS_SHORT;
     }
     if (b->down && raw && !b->long_sent &&
         hmi_elapsed(now, b->started, HMI_NAV_HOLD_MS)) {

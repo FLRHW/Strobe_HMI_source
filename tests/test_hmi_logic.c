@@ -44,10 +44,21 @@ static void test_encoders(void)
     assert(stable(&b, 2500) == HMI_ENCODER_NONE);
     assert(stable(&b, 3500) == HMI_ENCODER_NONE);
     assert(stable(&b, 4095) == HMI_ENCODER_DECREASE);
+    // A held push button cannot produce rotary or repeated button events.
     HmiEncoder button = {0};
-    for (unsigned i = 0; i < 10; ++i) assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_NONE);
-    for (unsigned i = 0; i < 4; ++i) assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_NONE);
-    assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_BUTTON);
+    for (unsigned i = 0; i < 1000; ++i)
+        assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_NONE);
+    // Discard partial rotation when pressing the button.
+    assert(stable(&button,4095) == HMI_ENCODER_NONE);
+    assert(stable(&button,3500) == HMI_ENCODER_NONE);
+    assert(stable(&button,1000) == HMI_ENCODER_NONE);
+    assert(stable(&button,2500) == HMI_ENCODER_NONE);
+    assert(stable(&button,2900) == HMI_ENCODER_NONE);
+    assert(stable(&button,4095) == HMI_ENCODER_NONE);
+    assert(stable(&button,3500) == HMI_ENCODER_NONE);
+    assert(stable(&button,2500) == HMI_ENCODER_NONE);
+    assert(stable(&button,2900) == HMI_ENCODER_NONE);
+    assert(stable(&button,4095) == HMI_ENCODER_INCREASE);
     HmiEncoder noisy = {0};
     for (unsigned i = 0; i < 100; ++i)
         assert(hmi_encoder_sample(&noisy, (i & 1) ? 4095 : 2900) == HMI_ENCODER_NONE);
@@ -89,10 +100,9 @@ static void test_parameter_selection(void)
     assert(p.requested[PERIOD] == 20);
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_INCREASE, start + 5);
     assert(p.requested[PERIOD] == 21);
-    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 504);
-    assert(p.digit[PERIOD] == 0);
-    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 505);
-    assert(p.digit[PERIOD] == 1);
+    // A qualified button immediately after a rotation is not ignored.
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 6);
+    assert(p.digit[PERIOD] == 1 && p.requested[PERIOD] == 21);
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_DECREASE, start + 510);
     assert(p.requested[PERIOD] == 11);
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_DECREASE, start + 515);
@@ -183,6 +193,42 @@ static void test_touch_cal(void)
     const uint16_t bad[3][2] = {{1,1},{2,2},{3,3}};
     assert(!hmi_touch_cal_build(&c, bad, screen));
     assert(!hmi_touch_cal_apply(&c, 4096,0,&x,&y));
+}
+
+static void test_digit_buttons(void)
+{
+    HmiNavButton b = {0};
+    HmiParameters p = HMI_PARAMETERS_INITIAL;
+    uint32_t t = UINT32_MAX - 20u;
+    assert(hmi_digit_button(&b,true,t) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,false,t+5u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,true,t+10u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,true,t+39u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,true,t+40u) == HMI_PRESS_SHORT);
+    hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON,t+40u);
+    assert(p.selected[PERIOD] && p.digit[PERIOD] == 0 && p.requested[PERIOD] == 20);
+    assert(hmi_digit_button(&b,true,t+70u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,false,t+80u) == HMI_PRESS_NONE);
+    assert(hmi_button_busy(&b));
+    assert(hmi_digit_button(&b,true,t+85u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,false,t+90u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,false,t+120u) == HMI_PRESS_NONE);
+    assert(!hmi_button_busy(&b));
+    assert(hmi_digit_button(&b,true,t+140u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,true,t+170u) == HMI_PRESS_SHORT);
+    hmi_parameter_event(&p, PERIOD,HMI_ENCODER_BUTTON,t+170u);
+    assert(p.digit[PERIOD] == 1 && p.requested[PERIOD] == 20);
+    assert(hmi_digit_button(&b,true,t+3000u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,false,t+3010u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&b,false,t+3040u) == HMI_PRESS_NONE);
+    // Separate buttons cannot block each other.
+    HmiNavButton f = {0}, supply = {0};
+    assert(hmi_digit_button(&f,true,10u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&supply,true,20u) == HMI_PRESS_NONE);
+    assert(hmi_digit_button(&f,true,40u) == HMI_PRESS_SHORT);
+    assert(hmi_nav_button(&supply,true,50u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&supply,false,80u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&supply,false,110u) == HMI_PRESS_SHORT);
 }
 
 static void test_ui_navigation(void)
@@ -333,6 +379,7 @@ int main(void)
     test_parameter_selection();
     test_status_interface();
     test_touch_cal();
+    test_digit_buttons();
     test_ui_navigation();
     puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");
 }

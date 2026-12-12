@@ -14,7 +14,7 @@ uint8_t hmi_encoder_bin(uint16_t adc)
 
 static bool insert(HmiEncoder *state, uint8_t bin)
 {
-    if (state->history[0] == bin && bin != 3) return false;
+    if (state->history[0] == bin) return false;
     for (uint8_t i = HMI_ENCODER_HISTORY - 1; i > 0; --i)
         state->history[i] = state->history[i - 1];
     state->history[0] = bin;
@@ -23,11 +23,16 @@ static bool insert(HmiEncoder *state, uint8_t bin)
 
 HmiEncoderEvent hmi_encoder_sample(HmiEncoder *state, uint16_t adc)
 {
-    static const uint8_t patterns[3][5] = {
-        {7,5,4,6,7}, {7,6,4,5,7}, {3,3,3,3,3}
+    static const uint8_t patterns[2][5] = {
+        {7,5,4,6,7}, {7,6,4,5,7}
     };
     uint8_t bin = hmi_encoder_bin(adc);
-    if (bin <= 3) bin = 3;
+    /* Button qualification is handled separately using elapsed time.
+     * Do not carry a partial rotary gesture across a button press. */
+    if (bin <= 3) {
+        *state = (HmiEncoder){0};
+        return HMI_ENCODER_NONE;
+    }
     if (bin != state->previous_bin) {
         state->previous_bin = bin;
         state->count = 1;
@@ -36,7 +41,7 @@ HmiEncoderEvent hmi_encoder_sample(HmiEncoder *state, uint16_t adc)
     if (state->count++ < HMI_ENCODER_SETTLE) return HMI_ENCODER_NONE;
     state->count = HMI_ENCODER_SETTLE;
     if (!insert(state, bin)) return HMI_ENCODER_NONE;
-    for (uint8_t action = 0; action < 3; ++action) {
+    for (uint8_t action = 0; action < 2; ++action) {
         bool match = true;
         for (uint8_t i = 0; i < 5; ++i) {
             if (state->history[i] != patterns[action][i]) {

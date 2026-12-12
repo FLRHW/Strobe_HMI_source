@@ -1,6 +1,21 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 3 UI refinements (2026-12-12)
+## Current status — Stage 3 page layout and immediate hold navigation (2026-12-12)
+
+Working branch dev2. Owner confirms revised 60x44 touch navigation is much more reliable with finger (functional improvement, not a quantified reliability test). Other revision-2 retest results (RX flicker/counters, residual graphics, numerical alignment, width estimate, full stability) not separately reported.
+
+Owner requested immediate page advance after 1 s supply-button hold, without waiting for release; requested frequency and pulse width on MEAS; no RX on SET; reorder calibration status/physical instructions; compact DIAG with one blank row after title.
+
+Implemented exact candidate c0182d994e883ef88d004a8c09affa33100546d1 on dev2-check/ui-layout, based on 068aa3d54ee58f4e14b2cd1b9b19d5274513f04d. hmi_ui.h: 30 ms debounced button, start time from qualified raw press edge; emit long event once when held for 1000 ms, latch until debounced release, no short event on long release. Short events still on release. If foreground polling missed threshold before release, classify by observed release edge. No repeat, rollover safe. Page change/encoder gating unchanged. hmi_screen.c: MEAS row 1 blank, row 2 requested FREQUENCY, row 3 requested WIDTH (cyan, fixed alignment and units), rows 4–9 six measurements (green/muted), RX row 10. No actual applied/acknowledged frequency/width claim; read-only page. SET row 1 Touch: calibrated/not calibrated, row 2 blank, row 3 Tap SUP to calibrate (also touch hitbox y78..101), row 4 Hold SUP: next page (shortened to fit 21-character row), no RX. DIAG row 1 blank, rows 2–7 frame, USB, touch, uptime, RX errors, RX timeout; RX bottom unchanged. HOME/CAL and footer unchanged. No UART, USB, LED, clock, main-board or requested-value/range changes.
+
+CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49007091910 SUCCESS for exact candidate: native ASan/UBSan tests include 1 s threshold, no repeat, bounce, no release action, subthreshold and missed-poll release classification, rollover, moved calibration hitbox. Full ARM GCC14.3.1 -Og/no LTO compile/link: FLASH 43,572/65,536 B (66.49%, 21,964 free; +124 B), SRAM 19,240/32,768 B (58.72%, 13,528 free; unchanged), zero compiler/linker warnings/artifacts, tracked-file check. Actual revised navigation/layout pending bench test.
+
+Next: pull/build/flash, verify immediate single long hold navigation, short press/digit and SET calibration behaviour, MEAS requested rows and off-page edit prevention, compact SET/DIAG and earlier revision-2 RX/graphics/number checks. H09/H10 targeted warning check pending. H06/H08/H11 next, Stage 3 open. HV isolated; S26 unresolved, do not disconnect inter-board wiring energized. No main changes.
+
+---
+
+
+## Previous status — Stage 3 UI refinements (2026-12-12)
 
 Working branch dev2; use git rev-parse HEAD for actual HEAD. Stage 3 ongoing; first increment partly hardware-validated, revised candidate compiled/offline-tested. Owner feedback and exact results below.
 

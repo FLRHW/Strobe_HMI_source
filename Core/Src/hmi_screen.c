@@ -89,3 +89,31 @@ void hmi_screen_init(void) {
 }
 
 
+
+/* Diagnostic band, separate from the normal requested/measured values. */
+void hmi_screen_touch_message(const char *message)
+{
+    char line[20];
+    uint8_t i = 0;
+    while (i < 19 && message[i]) { line[i] = message[i]; ++i; }
+    while (i < 19) line[i++] = ' ';
+    line[i] = '\0';
+    ILI9341_DrawStringD(0, 269, line, WHITE, BLACK);
+}
+
+void hmi_screen_touch_marker(uint8_t index, bool visible)
+{
+    if (index >= 3) return;
+    static const uint16_t xs[] = {10,219,219};
+    static const uint16_t ys[] = {20,20,269};
+    ILI9341_DrawStringD(xs[index], ys[index], visible ? "+" : " ", YELLOW, BLACK);
+}
+
+void hmi_screen_touch_point(uint16_t x, uint16_t y)
+{
+    char line[] = "TOUCH 000,000";
+    u32_to_ascii(x, &line[6], 3);
+    line[9] = ',';
+    u32_to_ascii(y, &line[10], 3);
+    hmi_screen_touch_message(line);
+}

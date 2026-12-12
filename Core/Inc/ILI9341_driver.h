@@ -11,6 +11,8 @@
 
 //#include "ILI9341_driver.h"
 #include <stdint.h>
+#include <stdbool.h>
+bool ILI9341_TryWaitForIdle(void);
 //#include "fonts.h"
 //#include "stm32g4xx_ll_gpio.h"
 //#include "stm32g4xx_ll_adc.h"

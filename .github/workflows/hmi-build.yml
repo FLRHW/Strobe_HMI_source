@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           gcc -std=c11 -Wall -Wextra -Werror -pedantic \
             -fsanitize=address,undefined -fno-omit-frame-pointer \
-            -I Core/Inc tests/test_hmi_logic.c Core/Src/hmi_encoder.c -o "$RUNNER_TEMP/test-hmi"
+            -I Core/Inc tests/test_hmi_logic.c Core/Src/hmi_encoder.c Core/Src/hmi_touch_cal.c -o "$RUNNER_TEMP/test-hmi"
           "$RUNNER_TEMP/test-hmi"
 
       - name: Install pinned Arm GNU Toolchain

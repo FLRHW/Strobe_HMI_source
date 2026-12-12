@@ -18,6 +18,7 @@
 #include "hmi_uart.h"
 #include "hmi_screen.h"
 #include "hmi_status.h"
+#include "hmi_touch.h"
 #include "usbd_cdc_if.h"
 //#include "stm32g4xx_ll_rcc.h"
 //#include "stm32g4xx_ll_system.h"
@@ -126,6 +127,7 @@ void hmi_main(void) {
     hmi_config();
 
     hmi_screen_init();
+    hmi_touch_init();
     for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_screen_parameter(&parameters, ch, miliseconds);
     uint32_t now = miliseconds;
     uint32_t meas_upd_t = now - MEAS_RFSH_PER;
@@ -136,6 +138,7 @@ void hmi_main(void) {
         now = miliseconds;
         hmi_uart_poll(accept_telemetry, invalidate_telemetry);
         service_status(miliseconds);
+        hmi_touch_poll(miliseconds);
         if (hmi_elapsed(now, meas_upd_t, MEAS_RFSH_PER)) {
             hmi_screen_measurement(&measurements, meas_sc);
             meas_sc = (uint8_t)((meas_sc + 1u) % MEASUREMENTS);

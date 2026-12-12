@@ -6,6 +6,7 @@
 #include "hmi_measurements.h"
 #include "hmi_parameters.h"
 #include "hmi_status.h"
+#include "hmi_touch_cal.h"
 
 static void make_frame(uint8_t *b, uint8_t size)
 {
@@ -162,6 +163,23 @@ static void test_status_interface(void)
     assert(len < HMI_STATUS_CAPACITY && len == strlen(line));
 }
 
+static void test_touch_cal(void)
+{
+    HmiTouchCalibration c;
+    const uint16_t raw[3][2] = {{200,300},{3800,300},{3800,3800}};
+    const uint16_t screen[3][2] = {{15,31},{224,31},{224,280}};
+    uint16_t x, y;
+    assert(hmi_touch_cal_build(&c, raw, screen));
+    assert(hmi_touch_cal_apply(&c, 200,300,&x,&y) && x >= 14 && x <= 15 && y >= 30 && y <= 31);
+    assert(hmi_touch_cal_apply(&c, 3800,3800,&x,&y) && x >= 223 && x <= 224 && y >= 279 && y <= 280);
+    const uint16_t swapped[3][2] = {{3800,3800},{3800,200},{300,200}};
+    assert(hmi_touch_cal_build(&c, swapped, screen));
+    assert(hmi_touch_cal_apply(&c, 300,200,&x,&y) && x >= 223 && x <= 225 && y >= 279 && y <= 281);
+    const uint16_t bad[3][2] = {{1,1},{2,2},{3,3}};
+    assert(!hmi_touch_cal_build(&c, bad, screen));
+    assert(!hmi_touch_cal_apply(&c, 4096,0,&x,&y));
+}
+
 int main(void)
 {
     const int32_t request[3] = {20, 100, 600};
@@ -209,5 +227,6 @@ int main(void)
     test_measurements();
     test_parameter_selection();
     test_status_interface();
+    test_touch_cal();
     puts("HMI logic, encoder, parameter, measurement and USB/status tests passed");
 }

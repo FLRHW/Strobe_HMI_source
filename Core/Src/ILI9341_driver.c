@@ -19,11 +19,13 @@
 
 // ------------------------- 		MACROS			-------------------------
 
+static void control(GPIO_TypeDef *port, uint32_t pin, bool high);
+
 // Helper macros for control lines
-#define CS_LOW()    LL_GPIO_ResetOutputPin(ILI9341_GPIO_PORT, ILI9341_CS_PIN)
-#define CS_HIGH()   LL_GPIO_SetOutputPin(ILI9341_GPIO_PORT, ILI9341_CS_PIN)
-#define DC_LOW()    LL_GPIO_ResetOutputPin(ILI9341_DC_PORT, ILI9341_DC_PIN)
-#define DC_HIGH()   LL_GPIO_SetOutputPin(ILI9341_DC_PORT, ILI9341_DC_PIN)
+#define CS_LOW()    control(ILI9341_GPIO_PORT, ILI9341_CS_PIN, false)
+#define CS_HIGH()   control(ILI9341_GPIO_PORT, ILI9341_CS_PIN, true)
+#define DC_LOW()    control(ILI9341_DC_PORT, ILI9341_DC_PIN, false)
+#define DC_HIGH()   control(ILI9341_DC_PORT, ILI9341_DC_PIN, true)
 #define RST_LOW()   LL_GPIO_ResetOutputPin(ILI9341_GPIO_PORT, ILI9341_RST_PIN)
 #define RST_HIGH()  LL_GPIO_SetOutputPin(ILI9341_GPIO_PORT, ILI9341_RST_PIN)
 
@@ -35,6 +37,33 @@ uint8_t areabuff[CHARHEIGHT*DISPWIDTH*2];
 uint8_t DMA_rdy = 0;
 uint32_t tmp = 0;
 extern uint32_t shared;
+
+/* DMA TC is not SPI wire completion. Flush before CS/DC edges and bus handover.
+ * Bounded for the shared-bus caller and DMA IRQ; no new indefinite wait. */
+bool ILI9341_TryWaitForIdle(void)
+{
+    uint32_t limit = 100000u;
+    if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_2)) return false;
+    while (LL_SPI_GetTxFIFOLevel(SPI1) != LL_SPI_TX_FIFO_EMPTY ||
+           LL_SPI_IsActiveFlag_BSY(SPI1)) if (--limit == 0) return false;
+    limit = 16u;
+    while (LL_SPI_GetRxFIFOLevel(SPI1) != LL_SPI_RX_FIFO_EMPTY) {
+        (void)LL_SPI_ReceiveData8(SPI1);
+        if (--limit == 0) return false;
+    }
+    LL_SPI_ClearFlag_OVR(SPI1);
+    for (unsigned i = 0; i < 16; ++i) __NOP();
+    return true;
+}
+
+static void control(GPIO_TypeDef *port, uint32_t pin, bool high)
+{
+    (void)ILI9341_TryWaitForIdle();
+    if (high) LL_GPIO_SetOutputPin(port, pin);
+    else LL_GPIO_ResetOutputPin(port, pin);
+    __DSB();
+    for (unsigned i = 0; i < 16; ++i) __NOP();
+}
 
 // SPI transmit helper
 void ILI9341_SPI_Send(uint8_t data) {

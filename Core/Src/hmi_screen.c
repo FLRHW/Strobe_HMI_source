@@ -12,10 +12,14 @@
 #define UI_PITCH 24u
 #define UI_BG BLACK
 #define UI_TITLE WHITE
-#define UI_REQ TURQUOISE
-#define UI_MEAS GREEN
+#define UI_SETPOINT TURQUOISE
+#define UI_MEASUREMENT GREEN
 #define UI_WARN YELLOW
 #define UI_MUTED 0x9cf3u
+#define UI_INSTRUCTION 0x9cf3u
+#define UI_DIAGNOSTIC 0x9cf3u
+#define UI_RX_RECENT GREEN
+#define UI_RX_STALE YELLOW
 #define UI_TAB 0x2945u
 #define UI_ACTIVE_TAB 0x0473u
 
@@ -58,7 +62,7 @@ static void requested(UiRow *r, const HmiParameters *p, uint8_t ch, uint32_t now
     right_value(r, labels[ch], (uint32_t)p->requested[ch],
                 hmi_parameter_digits(ch), frac, units[ch], true,
                 hmi_parameter_active(p, ch, now) ? (int8_t)p->digit[ch] : -1);
-    r->color = UI_REQ;
+    r->color = UI_SETPOINT;
     if (hmi_parameter_active(p, ch, now)) {
         uint8_t digit = p->digit[ch];
         r->underline = (int8_t)(17u - digit - (frac && digit >= frac ? 1u : 0u));
@@ -72,7 +76,7 @@ static void measured(UiRow *r, const HmiMeasurements *m, const HmiLinkStatus *li
     static const uint8_t count[] = {4,4,3,3,4,3};
     bool valid = link->recent && (m->valid & (1u << id));
     right_value(r, labels[id], m->value[id], count[id], 0, units[id], valid, -1);
-    r->color = valid ? UI_MEAS : UI_MUTED;
+    r->color = valid ? UI_MEASUREMENT : UI_MUTED;
 }
 
 static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
@@ -83,9 +87,9 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     r.text[UI_COLS] = '\0';
     if (row == 11) return r; /* navigation has its own colored segments */
     if (row == 10) {
-        if (page != HMI_SETTINGS) {
+        if (page != HMI_SETTINGS && page != HMI_CAL) {
             put(&r, 0, "RX");
-            r.color = link->recent ? UI_MEAS : UI_WARN;
+            r.color = link->recent ? UI_RX_RECENT : UI_RX_STALE;
         }
         return r;
     }
@@ -101,7 +105,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         } else {
             if (row == 3) {
                 put(&r, 1, t.result > 0 ? "TOUCH CAL OK" : t.result < 0 ? "TOUCH CAL FAILED" : "CALIBRATION");
-                r.color = t.result > 0 ? UI_MEAS : UI_WARN;
+                r.color = t.result > 0 ? UI_MEASUREMENT : UI_WARN;
             }
             if (row == 5 && t.point_valid) {
                 char xy[9];
@@ -138,18 +142,19 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         // Requested settings for context; this page remains read-only.
         if (row == 2) {
             right_value(&r, "FREQUENCY", (uint32_t)p->requested[FREQUENCY], 5, 2, "Hz", true, -1);
-            r.color = UI_REQ;
+            r.color = UI_SETPOINT;
         }
         if (row == 3) {
             right_value(&r, "WIDTH", (uint32_t)p->requested[PERIOD], 6, 3, "ms", true, -1);
-            r.color = UI_REQ;
+            r.color = UI_SETPOINT;
         }
         if (row >= 4 && row <= 9) measured(&r, m, link, (uint8_t)(row-4u));
     } else if (page == HMI_SETTINGS) {
-        if (row == 1) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
-        if (row == 3) { put(&r, 0, "Tap SUP to calibrate"); r.color = UI_REQ; }
-        if (row == 4) put(&r, 0, "Hold SUP: next page");
+        if (row == 2) { put(&r, 0, "Tap SUP: calibrate"); r.color = UI_INSTRUCTION; }
+        if (row == 3) { put(&r, 0, "Hold SUP: next page"); r.color = UI_INSTRUCTION; }
+        if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
     } else if (page == HMI_DIAG) {
+        r.color = UI_DIAGNOSTIC;
         if (row == 2) {
             put(&r, 0, "Frame:");
             put(&r, 8, !link->recent ? "--" : m->format.confirmed == 19 ? "19 bytes" : "10 bytes");

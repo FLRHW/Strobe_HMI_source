@@ -9,8 +9,8 @@ typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_BUTTON_DEBOUNCE_MS 30u
 #define HMI_NAV_Y 276u
 #define HMI_NAV_HEIGHT 44u
-#define HMI_CAL_BUTTON_Y 78u
-#define HMI_CAL_BUTTON_END 102u
+#define HMI_CAL_BUTTON_Y 54u
+#define HMI_CAL_BUTTON_END 78u
 
 typedef struct {
     bool raw, down, long_sent;

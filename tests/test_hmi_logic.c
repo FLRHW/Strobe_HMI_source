@@ -244,10 +244,11 @@ static void test_ui_navigation(void)
     assert(hmi_page_tap(HMI_HOME,120,276) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,120,275) == HMI_HOME);
     assert(hmi_page_tap(HMI_HOME,239,319) == HMI_DIAG);
-    assert(hmi_page_tap(HMI_SETTINGS,10,77) == HMI_SETTINGS);
-    assert(hmi_page_tap(HMI_SETTINGS,10,78) == HMI_CAL);
-    assert(hmi_page_tap(HMI_SETTINGS,239,101) == HMI_CAL);
-    assert(hmi_page_tap(HMI_SETTINGS,10,102) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_SETTINGS,10,53) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_SETTINGS,10,54) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,239,77) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,10,78) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_SETTINGS,10,126) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_CAL,10,300) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,240,300) == HMI_HOME);
     assert(hmi_page_tap(HMI_HOME,50,100) == HMI_HOME);

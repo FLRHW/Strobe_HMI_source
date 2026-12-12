@@ -117,3 +117,6 @@ Owner reports dev2 firmware compiles and runs; exact local SHA, memory report an
 
 ### Follow-up (2026-12-12)
 Owner reports firmware running with supply on; basic functional testing underway, nothing extraordinary observed. Specific functional checks and conditions not yet recorded, so Stage 1 remains open. Owner approved reusing desk ARM GNU isolated build method; adapted script mock-tested, actual cross-compiler unavailable. Independent real ARM build/size gate remains outstanding. H56 added at owner request; no stage reassignment or firmware change.
+
+### Build verification infrastructure
+Owner approved GitHub Actions fallback for H55/Stage 1, with existing standalone script retained. Workflow configured with pinned compiler, source/test/build push filters, candidate branches and logs-only memory reporting; no schedule/artifacts/binary commits. First real CI run pending verification. No new runtime feature or change to stages 1–4.

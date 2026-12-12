@@ -1,0 +1,119 @@
+name: HMI firmware build
+
+on:
+  push:
+    branches:
+      - dev2
+      - 'dev2-check/**'
+    paths:
+      - 'Core/**'
+      - 'Drivers/**'
+      - 'Middlewares/**'
+      - 'USB_Device/**'
+      - 'Modules/**'
+      - '*.ioc'
+      - '*.ld'
+      - '.cproject'
+      - '.project'
+      - 'Debug/**/subdir.mk'
+      - 'Debug/objects.list'
+      - 'Debug/makefile'
+      - 'Debug/sources.mk'
+      - 'Debug/objects.mk'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/hmi-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hmi-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ARM_RELEASE: '14.3.rel1'
+      ARM_GCC_VERSION: '14.3.1'
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Native regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -I Core/Inc tests/test_hmi_logic.c -o "$RUNNER_TEMP/test-hmi"
+          "$RUNNER_TEMP/test-hmi"
+
+      - name: Install pinned Arm GNU Toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="arm-gnu-toolchain-${ARM_RELEASE}-x86_64-arm-none-eabi.tar.xz"
+          base="https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/${ARM_RELEASE}/binrel"
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --connect-timeout 20 --output "$archive" "$base/$archive"
+          curl --fail --location --retry 3 --connect-timeout 20 --output "$archive.sha256asc" "$base/$archive.sha256asc"
+          sha256sum --check "$archive.sha256asc"
+          tar -xJf "$archive"
+          toolchain="$RUNNER_TEMP/${archive%.tar.xz}/bin"
+          "$toolchain/arm-none-eabi-gcc" --version
+          test "$("$toolchain/arm-none-eabi-gcc" -dumpfullversion)" = "$ARM_GCC_VERSION"
+          echo "$toolchain" >> "$GITHUB_PATH"
+
+      - name: Compile and link STM32 firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check_firmware_build.py --out "$RUNNER_TEMP/hmi-build"
+
+      - name: Report target memory usage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "hmi-build" / "BUILD_REPORT.json").read_text())
+          lines = [
+              "### HMI target build",
+              "",
+              f"Commit: {os.environ['GITHUB_SHA']}",
+              f"Compiler: {report['compiler']}",
+              f"Configuration: {report['configuration']}",
+              f"Compiler/linker warnings: {report['warning_count']}",
+              "",
+              "| Region | Used (bytes) | Capacity (bytes) | Remaining (bytes) | Utilisation |",
+              "|---|---:|---:|---:|---:|",
+          ]
+          for label, used_key, region_key, free_key in [
+              ("FLASH", "flash_image_bytes", "flash_region_bytes", "flash_free_bytes"),
+              ("SRAM (data+BSS)", "ram_data_bss_bytes", "ram_region_bytes", "ram_free_bytes"),
+          ]:
+              used, capacity, free = (report[key] for key in (used_key, region_key, free_key))
+              lines.append(f"| {label} | {used} | {capacity} | {free} | {100 * used / capacity:.2f}% |")
+          lines.extend(["", "Linker memory-region output is authoritative; static RAM is not measured peak stack usage."])
+          if report["warnings"]:
+              lines.extend(["", "Warnings:", *report["warnings"]])
+          summary = "\n".join(lines) + "\n"
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(summary)
+          if report["flash_free_bytes"] < 0 or report["ram_free_bytes"] < 0:
+              raise SystemExit("Firmware exceeds linker memory capacity")
+          PY
+
+      - name: Verify tracked files unchanged
+        if: always()
+        shell: bash
+        run: git diff --exit-code

@@ -7,7 +7,8 @@ int main(void){
     sw_put32(p,1);sw_put32(p+4,0x87654321);sw_put32(p+8,20);sw_put16(p+12,100);sw_put16(p+14,600);
     assert(sw_settings_valid(p));
     uint8_t n=sw_encode(SW_SETTINGS,1,100,0x12345678,p,w);
-    assert(n==32&&w[n-1]==0);
+    static const uint8_t golden[32]={0x04,0x31,0x10,0x01,0x02,0x64,0x01,0x01,0x06,0x78,0x56,0x34,0x12,0x01,0x01,0x01,0x06,0x21,0x43,0x65,0x87,0x14,0x01,0x01,0x02,0x64,0x05,0x58,0x02,0xAE,0x8C,0x00};
+    assert(n==32&&memcmp(w,golden,sizeof golden)==0);
     for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],i,&f)==SW_NONE);
     assert(sw_byte(&parser,0,n-1,&f)==SW_OK&&f.boot==0x12345678&&memcmp(p,f.p,16)==0);
     for(uint8_t k=0;k<3;++k){
@@ -31,5 +32,18 @@ int main(void){
     sw_loss(&parser);assert(sw_byte(&parser,1,0,&f)==SW_NONE);assert(sw_byte(&parser,0,1,&f)==SW_NONE);
     for(unsigned i=0;i<200;++i)(void)sw_byte(&parser,1,2,&f);
     assert(parser.discard);assert(sw_byte(&parser,0,3,&f)==SW_NONE);
+    // Partial packet timeout, delimiter recovery, unknown type and malformed bounds.
+    n=sw_encode(SW_SETTINGS,1,100,1,p,w);
+    assert(sw_byte(&parser,w[0],10,&f)==SW_NONE);
+    assert(sw_byte(&parser,w[1],40,&f)==SW_FRAME_ERROR);
+    assert(sw_byte(&parser,0,41,&f)==SW_NONE);
+    for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],42,&f)==SW_NONE);
+    assert(sw_byte(&parser,0,43,&f)==SW_OK);
+    uint8_t fuzz[127];
+    uint32_t rnd=0x12345678u;
+    for(unsigned pass=0;pass<10000;++pass){
+        for(unsigned i=0;i<sizeof fuzz;++i){rnd=rnd*1664525u+1013904223u;fuzz[i]=(uint8_t)(rnd>>24);}
+        (void)sw_decode(fuzz,(uint8_t)(pass%128),&f);
+    }
     puts("Shared fixed-layout protocol tests passed");return 0;
 }

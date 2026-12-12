@@ -14,8 +14,6 @@ static uint16_t sw_tx_seq;
 static uint8_t sw_tx[SW_MAX_WIRE];
 static SWParser sw_parser;
 static SWPeer sw_peer;
-static uint32_t sw_peer_last;
-static bool sw_peer_recent;
 static uint32_t sw_make_boot(void){
     LL_RCC_HSI48_Enable();
     for(uint32_t n=0;n<1000000u;++n)if(LL_RCC_HSI48_IsReady()){
@@ -71,21 +69,21 @@ static bool sw_send(uint8_t type,const uint8_t *p,uint32_t now){
     LL_DMA_ClearFlag_GI3(DMA1);LL_DMA_SetMemoryAddress(DMA1,LL_DMA_CHANNEL_3,(uint32_t)sw_tx);
     LL_DMA_SetDataLength(DMA1,LL_DMA_CHANNEL_3,n);__DMB();LL_DMA_EnableChannel(DMA1,LL_DMA_CHANNEL_3);++sw_tx_seq;return true;
 }
-static void sw_poll(uint32_t now,uint8_t wanted,void (*frame)(const SWFrame *,bool),void (*loss)(void)){
-    if(sw_peer_recent&&(uint32_t)(now-sw_peer_last)>=1000u){
-        sw_peer_recent=false;sw_peer.seen=false;++sw_stats[7];loss();
-    }
-    for(uint16_t i=0;i<SW_RING;++i){
+static void sw_poll(uint32_t now,uint8_t wanted,uint16_t budget,void (*frame)(const SWFrame *,bool),void (*loss)(void)){
+    for(uint16_t i=0;i<budget;++i){
         uint32_t primask=__get_PRIMASK();__disable_irq();
         if(USART1->ISR&(USART_ISR_ORE|USART_ISR_FE|USART_ISR_NE|USART_ISR_PE)){
             USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF|USART_ICR_PECF;++sw_loss_count;
         }
         if(sw_seen_loss!=sw_loss_count){
             sw_stats[4]+=sw_loss_count-sw_seen_loss;sw_seen_loss=sw_loss_count;sw_tail=sw_head;
-            sw_loss(&sw_parser);sw_peer.seen=false;sw_peer_recent=false;
+            sw_loss(&sw_parser);sw_peer.seen=false;
             __set_PRIMASK(primask);loss();break;
         }
-        if(sw_tail==sw_head){__set_PRIMASK(primask);break;}
+        if(sw_tail==sw_head){
+            if(sw_parser.n&&(uint16_t)((uint16_t)now-sw_parser.last)>25u){sw_loss(&sw_parser);++sw_stats[2];}
+            __set_PRIMASK(primask);break;
+        }
         uint8_t b=sw_ring[sw_tail];uint16_t stamp=sw_times[sw_tail];sw_tail=(uint16_t)((sw_tail+1u)&(SW_RING-1u));
         __set_PRIMASK(primask);
         SWFrame f;uint8_t res=sw_byte(&sw_parser,b,stamp,&f);
@@ -94,7 +92,7 @@ static void sw_poll(uint32_t now,uint8_t wanted,void (*frame)(const SWFrame *,bo
         if(f.type!=wanted&&f.type!=SW_DIAG){++sw_stats[3];continue;}
         if(f.type==SW_TELEMETRY&&!sw_telemetry_valid(f.p)){++sw_stats[3];continue;}
         bool changed;if(!sw_peer_accept(&sw_peer,&f,&sw_stats[5],&changed)){++sw_stats[6];continue;}
-        ++sw_stats[0];sw_peer_last=now;sw_peer_recent=true;frame(&f,changed);
+        ++sw_stats[0];frame(&f,changed);
     }
 }
 static void sw_diag(uint32_t now,uint8_t flags,uint16_t caps){

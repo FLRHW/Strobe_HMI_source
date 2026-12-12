@@ -18,6 +18,8 @@ static inline void hmi_measurements_invalidate(HmiMeasurements *m)
 {
     m->valid = 0;
     m->format = (HmiFormat){0};
+    memset(m->wire_payload,0,sizeof m->wire_payload);
+    m->sender_boot=m->sender_uptime=m->local_boot=0;
 }
 
 static inline void hmi_measurements_store(HmiMeasurements *m, uint8_t id, uint32_t value)

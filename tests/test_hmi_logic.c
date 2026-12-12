@@ -68,8 +68,8 @@ static void test_encoders(void)
 static void test_measurements(void)
 {
     HmiMeasurements m = {0};
-    HmiTelemetry legacy = {10, {600, 550, 45, 0, 0, 0}};
-    HmiTelemetry extended = {19, {650, 12000, 80, 5, 620, 10}};
+    HmiTelemetry legacy = {.size=10, .value={600, 550, 45, 0, 0, 0}};
+    HmiTelemetry extended = {.size=19, .value={650, 12000, 80, 5, 620, 10}};
     assert(m.valid == 0);
     hmi_measurements_accept(&m, &legacy);
     assert(m.valid == 0);
@@ -146,7 +146,7 @@ static void test_status_interface(void)
     assert(strcmp(line, "HMI1,0,0,0,20,100,600,NA,NA,NA,NA,NA,NA\r\n") == 0);
     assert(len == strlen(line));
     assert(hmi_led_on(&link, 0) && !hmi_led_on(&link, 250));
-    HmiTelemetry legacy = {10, {600, 550, 45, 0, 0, 0}};
+    HmiTelemetry legacy = {.size=10, .value={600, 550, 45, 0, 0, 0}};
     hmi_measurements_accept(&m, &legacy);
     hmi_measurements_accept(&m, &legacy);
     uint32_t start = UINT32_MAX - 50u;
@@ -619,6 +619,16 @@ int main(void)
     assert(hmi_format_accept(&f, 19));
     test_encoders();
     test_measurements();
+    HmiMeasurements wire_m={0};
+    HmiTelemetry wire_t={.size=126,.new_wire=true,.sender_boot=123,.local_boot=456};
+    sw_put16(wire_t.payload+26,3u);
+    sw_put16(wire_t.payload+28,2u);
+    sw_put32(wire_t.payload+52,600123u);
+    sw_put32(wire_t.payload+56,1234567u);
+    hmi_measurements_accept(&wire_m,&wire_t);
+    assert(wire_m.valid==1u&&wire_m.value[BUS]==600u&&wire_m.format.confirmed==126u);
+    assert(sw_get32(wire_m.wire_payload+52)==600123u&&sw_get32(wire_m.wire_payload+56)==1234567u);
+    assert(wire_m.sender_boot==123&&wire_m.local_boot==456);
     test_parameter_selection();
     test_status_interface();
     test_touch_cal();

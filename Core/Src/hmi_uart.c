@@ -22,8 +22,8 @@ static void lost(void){if(recent)notify_loss();recent=false;}
 void hmi_uart_poll(void (*on_frame)(const HmiTelemetry *),void (*on_loss)(void)){
     notify_frame=on_frame;notify_loss=on_loss;
     uint32_t now=miliseconds;
-    sw_poll(now,SW_TELEMETRY,receive,lost);
-    if(recent&&(uint32_t)(miliseconds-telemetry_last)>=1000u)lost();
+    sw_poll(now,SW_TELEMETRY,128,receive,lost);
+    if(recent&&(uint32_t)(miliseconds-telemetry_last)>=1000u){recent=false;sw_peer.seen=false;++sw_stats[7];}
     if((uint32_t)(now-diag_last)>=1000u&&!LL_DMA_IsEnabledChannel(DMA1,LL_DMA_CHANNEL_3)&&LL_USART_IsActiveFlag_TC(USART1)){
         diag_last=now;sw_diag(now,0,0);
     }

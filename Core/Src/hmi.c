@@ -105,6 +105,7 @@ static void accept_telemetry(const HmiTelemetry *t) {
 }
 
 static void invalidate_telemetry(void) {
+    ++link_status.losses;
     hmi_measurements_invalidate(&measurements);
     hmi_link_note(&link_status, false, miliseconds);
 }
@@ -146,6 +147,8 @@ void hmi_main(void) {
     while (1) {
         now = miliseconds;
         hmi_uart_poll(accept_telemetry, invalidate_telemetry);
+        // RX callbacks may have recorded a newer timestamp during the poll.
+        now = miliseconds;
         service_status(now);
         HmiTouchEvent event = hmi_touch_poll(now, screen_ready);
         HmiTouchView touch = hmi_touch_view();

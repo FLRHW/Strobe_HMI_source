@@ -9,6 +9,7 @@
 typedef struct {
     uint32_t last_ms;
     bool recent;
+    uint32_t losses, timeouts;
 } HmiLinkStatus;
 
 static inline void hmi_link_note(HmiLinkStatus *link, bool confirmed, uint32_t now)
@@ -19,8 +20,12 @@ static inline void hmi_link_note(HmiLinkStatus *link, bool confirmed, uint32_t n
 
 static inline void hmi_link_poll(HmiLinkStatus *link, uint32_t now)
 {
-    if (link->recent && hmi_elapsed(now, link->last_ms, HMI_LINK_TIMEOUT_MS))
+    // A caller snapshot just before an RX callback is not elapsed time.
+    uint32_t age = now - link->last_ms;
+    if (link->recent && age >= HMI_LINK_TIMEOUT_MS && age < 0x80000000u) {
         link->recent = false;
+        ++link->timeouts;
+    }
 }
 
 /* Slow short heartbeat when fresh; fast blink otherwise. */

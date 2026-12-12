@@ -37,23 +37,12 @@ static void put(UiRow *r, uint8_t col, const char *s)
     while (col < UI_COLS && *s) r->text[col++] = *s++;
 }
 
-static void digits(char *out, uint32_t value, uint8_t count)
-{
-    out[count] = '\0';
-    while (count) { out[--count] = (char)('0' + value % 10u); value /= 10u; }
-}
-
 static void right_value(UiRow *r, const char *label, uint32_t value,
-                        uint8_t count, uint8_t fraction, const char *unit, bool valid)
+                        uint8_t count, uint8_t fraction, const char *unit, bool valid, int8_t selected)
 {
-    char number[12], formatted[13];
-    digits(number, value, count);
-    uint8_t j = 0;
-    for (uint8_t i = 0; i < count; ++i) {
-        if (fraction && i == count - fraction) formatted[j++] = '.';
-        formatted[j++] = valid ? number[i] : '-';
-    }
-    formatted[j] = '\0';
+    char formatted[13];
+    hmi_ui_number(formatted, value, count, fraction, valid, selected);
+    uint8_t j = (uint8_t)strlen(formatted);
     put(r, 0, label);
     put(r, (uint8_t)(18u-j), formatted);
     put(r, 19, unit);
@@ -66,7 +55,8 @@ static void requested(UiRow *r, const HmiParameters *p, uint8_t ch, uint32_t now
     static const uint8_t fractions[] = {3,2,0};
     uint8_t frac = fractions[ch];
     right_value(r, labels[ch], (uint32_t)p->requested[ch],
-                hmi_parameter_digits(ch), frac, units[ch], true);
+                hmi_parameter_digits(ch), frac, units[ch], true,
+                hmi_parameter_active(p, ch, now) ? (int8_t)p->digit[ch] : -1);
     r->color = UI_REQ;
     if (hmi_parameter_active(p, ch, now)) {
         uint8_t digit = p->digit[ch];
@@ -80,7 +70,7 @@ static void measured(UiRow *r, const HmiMeasurements *m, const HmiLinkStatus *li
     static const char *const units[] = {"V","W","A","J","V","V"};
     static const uint8_t count[] = {4,4,3,3,4,3};
     bool valid = link->recent && (m->valid & (1u << id));
-    right_value(r, labels[id], m->value[id], count[id], 0, units[id], valid);
+    right_value(r, labels[id], m->value[id], count[id], 0, units[id], valid, -1);
     r->color = valid ? UI_MEAS : UI_MUTED;
 }
 
@@ -91,6 +81,11 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     memset(r.text, ' ', UI_COLS);
     r.text[UI_COLS] = '\0';
     if (row == 12) return r; /* navigation has its own four colored segments */
+    if (row == 11) {
+        put(&r, 0, "RX");
+        r.color = link->recent ? UI_MEAS : UI_WARN;
+        return r;
+    }
     if (page == HMI_CAL) {
         if (row == 0) put(&r, 1, "TOUCH CALIBRATION");
         else if (t.calibrating) {
@@ -100,7 +95,6 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             }
             if (row == 3) put(&r, 1, "TAP + THEN RELEASE");
             if (row == 5) put(&r, 1, "Short SUP: cancel");
-            if (row == 7) put(&r, 1, link->recent ? "RX RECENT" : "RX WAIT/STALE");
         } else {
             if (row == 3) {
                 put(&r, 1, t.result > 0 ? "TOUCH CAL OK" : t.result < 0 ? "TOUCH CAL FAILED" : "CALIBRATION");
@@ -108,27 +102,27 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             }
             if (row == 5 && t.point_valid) {
                 char xy[9];
-                digits(xy, t.x, 3); xy[3] = ',';
-                digits(xy+4, t.y, 3);
+                char field[13];
+                hmi_ui_number(field, t.x, 3, 0, true, -1);
+                memcpy(xy, field, 3); xy[3] = ',';
+                hmi_ui_number(field, t.y, 3, 0, true, -1);
+                memcpy(xy+4, field, 4);
                 put(&r, 1, "TOUCH "); put(&r, 7, xy);
             }
             if (row == 7) put(&r, 1, "Short SUP: back");
-            if (row == 9) put(&r, 1, "RAM only");
+            if (row == 9) put(&r, 1, "Lost on power off");
         }
         return r;
     }
     if (row == 0) {
         static const char *const titles[] = {"1 kV STROBE","MEASUREMENTS","SETTINGS","DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
-    } else if (row == 1) {
-        put(&r, 0, link->recent ? "RX RECENT" : "RX WAIT/STALE");
-        r.color = link->recent ? UI_MEAS : UI_WARN;
     } else if (page == HMI_HOME) {
         if (row >= 2 && row <= 4) requested(&r, p, (uint8_t)(4u-row), now);
         if (row == 5) {
             uint32_t width = (uint32_t)p->requested[PERIOD];
             uint32_t est = hmi_est_width(width, (uint32_t)p->requested[FREQUENCY]);
-            right_value(&r, "EST WIDTH", est, 6, 3, "ms", true);
+            right_value(&r, "EST WIDTH", est, 6, 3, "ms", true, -1);
             r.color = est < width ? UI_WARN : UI_MUTED;
         }
         if (row == 6 && hmi_est_width((uint32_t)p->requested[PERIOD], (uint32_t)p->requested[FREQUENCY]) < (uint32_t)p->requested[PERIOD]) {
@@ -139,13 +133,11 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 9) measured(&r, m, link, IPEAK);
     } else if (page == HMI_MEAS) {
         if (row >= 3 && row <= 8) measured(&r, m, link, (uint8_t)(row-3u));
-        if (row == 10) { put(&r, 0, "Not a safety signal"); r.color = UI_MUTED; }
     } else if (page == HMI_SETTINGS) {
         if (row == 2) { put(&r, 0, "CALIBRATE TOUCH"); r.color = UI_REQ; }
         if (row == 3) put(&r, 0, "Tap or short SUP");
         if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
         if (row == 7) put(&r, 0, "Hold SUP: next page");
-        if (row == 9) { put(&r, 0, "RAM calibration"); r.color = UI_MUTED; }
     } else if (page == HMI_DIAG) {
         if (row == 3) {
             put(&r, 0, "Frame:");
@@ -154,25 +146,25 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 4) put(&r, 0, "USB CDC: READ ONLY");
         if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
         if (row == 7) {
-            char up[11];
-            digits(up, now / 1000u, 7);
-            put(&r, 0, "Uptime:"); put(&r, 9, up); put(&r, 17, "s");
+            right_value(&r, "Uptime:", now / 1000u, 7, 0, "s", true, -1);
         }
-        if (row == 9) put(&r, 0, "No output status");
+        if (row == 9) right_value(&r, "RX errors", link->losses > 999999999u ? 999999999u : link->losses, 9, 0, "", true, -1);
+        if (row == 10) right_value(&r, "RX timeout", link->timeouts > 99999999u ? 99999999u : link->timeouts, 8, 0, "", true, -1);
     }
     return r;
 }
 
 static void draw_nav(HmiPage page, HmiTouchView t)
 {
-    static const char *const names[] = {"HOME ","MEAS "," SET ","DIAG "};
+    static const char *const names[] = {"HOME","MEAS","SET","DIAG"};
     if (page == HMI_CAL) {
-        ILI9341_DrawStringD(UI_X, HMI_NAV_Y, t.calibrating ? "                     " : "        BACK         ", UI_TITLE, UI_BG);
+        // Erase the entire previous footer, including tab margins and gaps.
+        ILI9341_DrawCenteredD(0, HMI_NAV_Y, DISPWIDTH, t.calibrating ? "" : "BACK", UI_TITLE, UI_BG);
         return;
     }
-    /* Five glyphs per tab; physical hitboxes are 60 pixels wide. */
+    // Cover all 60 pixels of each hitbox with a centered label.
     for (uint8_t i = 0; i < 4; ++i)
-        ILI9341_DrawStringD((uint16_t)(i*60u+2u), HMI_NAV_Y, names[i],
+        ILI9341_DrawCenteredD((uint16_t)(i*60u), HMI_NAV_Y, 60u, names[i],
             UI_TITLE, page == (HmiPage)i ? UI_ACTIVE_TAB : UI_TAB);
 }
 

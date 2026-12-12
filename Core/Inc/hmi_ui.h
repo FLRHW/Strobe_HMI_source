@@ -67,4 +67,31 @@ static inline uint32_t hmi_est_width(uint32_t width, uint32_t freq)
     return width < limit ? width : limit;
 }
 
+/* Preserve fixed positions, fractional digits and the units digit.
+ * Reveal a selected leading zero so coarse encoder edits remain visible. */
+static inline void hmi_ui_number(char out[13], uint32_t value, uint8_t count,
+    uint8_t fraction, bool valid, int8_t selected)
+{
+    if (count == 0 || count > 10 || fraction >= count) {
+        out[0] = '\0';
+        return;
+    }
+    uint8_t len = (uint8_t)(count + (fraction != 0));
+    out[len] = '\0';
+    bool leading = true;
+    char raw[10];
+    for (uint8_t i = count; i > 0;) {
+        raw[--i] = (char)('0' + value % 10u);
+        value /= 10u;
+    }
+    uint8_t j = 0;
+    for (uint8_t i = 0; i < count; ++i) {
+        uint8_t digit = (uint8_t)(count - i - 1u);
+        if (fraction && digit == fraction - 1u) out[j++] = '.';
+        if (raw[i] != '0' || digit <= fraction) leading = false;
+        out[j++] = !valid ? '-' :
+            (leading && selected != (int8_t)digit ? ' ' : raw[i]);
+    }
+}
+
 #endif

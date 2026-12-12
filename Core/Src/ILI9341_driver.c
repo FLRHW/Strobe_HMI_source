@@ -226,6 +226,33 @@ void ILI9341_DrawStringDot(uint16_t x, uint16_t y, const char* str, uint8_t dec_
 }
 
 
+/* Render the complete rectangular strip, including blank margins. The existing
+ * single-row DMA buffer can hold up to DISPWIDTH * CHARHEIGHT pixels. */
+void ILI9341_DrawCenteredD(uint16_t x, uint16_t y, uint16_t width,
+    const char *str, uint16_t colour, uint16_t bg)
+{
+    if (!width || width > DISPWIDTH || x + width > DISPWIDTH || y + CHARHEIGHT > DISPHEIGHT) return;
+    uint16_t len = 0;
+    if (str) while (len < width / CHARWIDTH && str[len]) ++len;
+    uint16_t text_width = len * CHARWIDTH;
+    uint16_t left = (width - text_width) / 2u;
+    while (DMA1_Channel2->CCR & DMA_CCR_EN) { }
+    for (uint16_t row = 0; row < CHARHEIGHT; ++row) {
+        for (uint16_t col = 0; col < width; ++col) {
+            uint16_t pixel = bg;
+            if (col >= left && col < left + text_width) {
+                uint16_t offset = col - left;
+                if (font11x23[(uint8_t)str[offset / CHARWIDTH]][row] & (1u << (15u - offset % CHARWIDTH)))
+                    pixel = colour;
+            }
+            uint16_t i = 2u * (row * width + col);
+            areabuff[i] = pixel >> 8;
+            areabuff[i+1u] = pixel & 0xffu;
+        }
+    }
+    drawD(x, y, width, CHARHEIGHT);
+}
+
 // Creates line buffer, x and y only used to pass to the drawing function
 void ILI9341_DrawStringD(uint16_t x, uint16_t y, const char* str, uint16_t colour, uint16_t bg) {
 	uint8_t len = 0, ccol = 0, cntchar;

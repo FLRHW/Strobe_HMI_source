@@ -140,13 +140,17 @@ static void test_status_interface(void)
     hmi_measurements_accept(&m, &legacy);
     uint32_t start = UINT32_MAX - 50u;
     hmi_link_note(&link, m.valid != 0u, start);
+    hmi_link_poll(&link, start - 1u); // older caller snapshot
+    assert(link.recent && link.timeouts == 0);
     hmi_link_poll(&link, start + 999u);
     assert(link.recent);
     assert(hmi_led_on(&link, 0) && !hmi_led_on(&link, 100));
     hmi_status_line(line, 9, &link, &p, &m);
     assert(strcmp(line, "HMI1,9,1,10,20,100,600,600,NA,45,NA,550,NA\r\n") == 0);
     hmi_link_poll(&link, start + 1000u);
-    assert(!link.recent);
+    assert(!link.recent && link.timeouts == 1);
+    hmi_link_poll(&link, start + 1001u);
+    assert(link.timeouts == 1);
     hmi_status_line(line, 1000, &link, &p, &m);
     assert(strcmp(line, "HMI1,1000,0,0,20,100,600,NA,NA,NA,NA,NA,NA\r\n") == 0);
     hmi_link_poll(&link, start);
@@ -183,6 +187,23 @@ static void test_touch_cal(void)
 
 static void test_ui_navigation(void)
 {
+    char field[13];
+    hmi_ui_number(field, 600, 4, 0, true, -1);
+    assert(strcmp(field, " 600") == 0);
+    hmi_ui_number(field, 100, 5, 2, true, -1);
+    assert(strcmp(field, "  1.00") == 0);
+    hmi_ui_number(field, 20, 6, 3, true, -1);
+    assert(strcmp(field, "  0.020") == 0);
+    hmi_ui_number(field, 0, 4, 0, true, -1);
+    assert(strcmp(field, "   0") == 0);
+    hmi_ui_number(field, 600, 4, 0, true, 3);
+    assert(strcmp(field, "0600") == 0);
+    hmi_ui_number(field, 20, 6, 3, false, -1);
+    assert(strcmp(field, "---.---") == 0);
+    hmi_ui_number(field, 800000, 6, 3, true, -1);
+    assert(strcmp(field, "800.000") == 0);
+    hmi_ui_number(field, 0, 0, 0, true, -1);
+    assert(field[0] == '\0');
     HmiNavButton b = {0};
     uint32_t start = UINT32_MAX-100u;
     assert(hmi_nav_button(&b,true,start) == HMI_PRESS_NONE);

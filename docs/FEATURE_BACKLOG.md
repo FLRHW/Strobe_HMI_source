@@ -120,3 +120,5 @@ Owner reports firmware running with supply on; basic functional testing underway
 
 ### Build verification infrastructure
 Owner approved GitHub Actions fallback for H55/Stage 1, with existing standalone script retained. Workflow configured with pinned compiler, source/test/build push filters, candidate branches and logs-only memory reporting; no schedule/artifacts/binary commits. First real CI run pending verification. No new runtime feature or change to stages 1–4.
+
+First CI run 48993273827: native tests and pinned compiler installation passed; standalone checker stopped on inactive historical Modules fragment. Corrected checker to use only active Makefile includes. Real link/size verification still pending repeat run.

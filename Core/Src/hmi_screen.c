@@ -148,7 +148,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     } else if (page == HMI_SETTINGS) {
         if (row == 1) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
         if (row == 3) { put(&r, 0, "Tap SUP to calibrate"); r.color = UI_REQ; }
-        if (row == 4) put(&r, 0, "Hold SUP for next page");
+        if (row == 4) put(&r, 0, "Hold SUP: next page");
     } else if (page == HMI_DIAG) {
         if (row == 2) {
             put(&r, 0, "Frame:");

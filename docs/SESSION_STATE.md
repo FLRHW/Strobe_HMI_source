@@ -1,6 +1,19 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 3 page layout and immediate hold navigation (2026-12-12)
+## Current status — Stage 3 semantic colours and spacing (2026-12-12)
+
+Working branch dev2. Owner requested one blank row between SETTINGS and calibration instruction, both physical instructions grey and consistent colon wording, grey DIAG body text (not title/buttons), no RX on CAL, and semantic colour naming for future UI customisation. Implemented candidate c7ac9f77ee7e4a7a5bb22d732e3e8c03a56e35fb on dev2-check/ui-colours based on 425b1152cec4ed3cd635bee40e653abeead2d8f2. SET title row 0, blank row 1, grey Tap SUP: calibrate row 2, grey Hold SUP: next page row 3, blank row 4, white calibration status row 5. Status moved below instructions to satisfy requested title spacing. Touch calibration hitbox moved to y54..77 to match instruction. DIAG body grey, title/buttons unchanged, RX remains green/yellow according to reception state. RX hidden on CAL both during calibration and result view, as on SET; underlying reception tracking and status LED unchanged. Other layouts, encoder gestures, settings, protocols, main firmware unchanged.
+
+Renderer compile-time semantic roles UI_SETPOINT (cyan), UI_MEASUREMENT (green), UI_INSTRUCTION and UI_DIAGNOSTIC (independent grey RGB565 0x9cf3), UI_MUTED, UI_WARN, UI_TITLE, UI_BG, UI_TAB, UI_ACTIVE_TAB and independent UI_RX_RECENT/UI_RX_STALE. H14 backlog expanded for future runtime semantic palette customisation, validated contrast, meaningful status distinguishability, default reset and persistence when available. No runtime theme editor or persistent settings implemented.
+
+CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49008304366 SUCCESS for exact candidate: native ASan/UBSan tests including updated calibration hitbox boundaries; ARM GCC14.3.1 -Og/no LTO FLASH 43,588/65,536 B (66.51%, 21,948 free, +16 B), SRAM 19,240/32,768 B (58.72%, 13,528 free, unchanged), zero compiler/linker warnings, zero uploaded artifacts, tracked-file check. Hardware appearance and hitbox not yet tested. Earlier revision-3 immediate hold and layout results not explicitly confirmed by owner; larger finger navigation targets confirmed improved on revision 2.
+
+Next: pull/build/flash and check latest layouts, immediate long hold, RX flicker and counters, graphics, number formatting, calibration and width warning as previously documented. H06/H08/H11 next; H14 remains deferred. HV isolated, S26 unresolved. No main changes.
+
+---
+
+
+## Previous status — Stage 3 page layout and immediate hold navigation (2026-12-12)
 
 Working branch dev2. Owner confirms revised 60x44 touch navigation is much more reliable with finger (functional improvement, not a quantified reliability test). Other revision-2 retest results (RX flicker/counters, residual graphics, numerical alignment, width estimate, full stability) not separately reported.
 

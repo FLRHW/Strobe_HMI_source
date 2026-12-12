@@ -17,7 +17,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H11 | Automatic unit scaling | Scale us/ms, W/kW as appropriate. | 3 |
 | H12 | Display orientation | Portrait/landscape. | Deferred |
 | H13 | Screen sleep | Display controller sleep on inactivity. | Deferred |
-| H14 | Display themes | Colour schemes/high contrast. | Deferred |
+| H14 | Display themes and semantic colour customisation | Named roles (setpoint, measurement, instruction, diagnostic, warning, title, background, tabs, RX status, muted); configurable palettes/high contrast, validated legibility and distinct status indications, restore default colours, persistence when supported. Compile-time semantic roles introduced in Stage 3; runtime customisation deferred. | Deferred |
 | H15 | Contextual help | Explain settings/measurement limits. | Deferred |
 | H16 | Measurement history | Bounded RAM ring buffer; timestamp valid packets. | 4 |
 | H17 | Graphical measurement display | Plot available periodic telemetry, not waveforms. | 4 |
@@ -212,4 +212,16 @@ CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49007091910 SUCCESS f
 
 Next: pull/build/flash, verify immediate single long hold navigation, short press/digit and SET calibration behaviour, MEAS requested rows and off-page edit prevention, compact SET/DIAG and earlier revision-2 RX/graphics/number checks. H09/H10 targeted warning check pending. H06/H08/H11 next, Stage 3 open. HV isolated; S26 unresolved, do not disconnect inter-board wiring energized. No main changes.
 
+
+
+### Stage 3 colour/spacing revision — 2026-12-12
+## Current status — Stage 3 semantic colours and spacing (2026-12-12)
+
+Working branch dev2. Owner requested one blank row between SETTINGS and calibration instruction, both physical instructions grey and consistent colon wording, grey DIAG body text (not title/buttons), no RX on CAL, and semantic colour naming for future UI customisation. Implemented candidate c7ac9f77ee7e4a7a5bb22d732e3e8c03a56e35fb on dev2-check/ui-colours based on 425b1152cec4ed3cd635bee40e653abeead2d8f2. SET title row 0, blank row 1, grey Tap SUP: calibrate row 2, grey Hold SUP: next page row 3, blank row 4, white calibration status row 5. Status moved below instructions to satisfy requested title spacing. Touch calibration hitbox moved to y54..77 to match instruction. DIAG body grey, title/buttons unchanged, RX remains green/yellow according to reception state. RX hidden on CAL both during calibration and result view, as on SET; underlying reception tracking and status LED unchanged. Other layouts, encoder gestures, settings, protocols, main firmware unchanged.
+
+Renderer compile-time semantic roles UI_SETPOINT (cyan), UI_MEASUREMENT (green), UI_INSTRUCTION and UI_DIAGNOSTIC (independent grey RGB565 0x9cf3), UI_MUTED, UI_WARN, UI_TITLE, UI_BG, UI_TAB, UI_ACTIVE_TAB and independent UI_RX_RECENT/UI_RX_STALE. H14 backlog expanded for future runtime semantic palette customisation, validated contrast, meaningful status distinguishability, default reset and persistence when available. No runtime theme editor or persistent settings implemented.
+
+CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49008304366 SUCCESS for exact candidate: native ASan/UBSan tests including updated calibration hitbox boundaries; ARM GCC14.3.1 -Og/no LTO FLASH 43,588/65,536 B (66.51%, 21,948 free, +16 B), SRAM 19,240/32,768 B (58.72%, 13,528 free, unchanged), zero compiler/linker warnings, zero uploaded artifacts, tracked-file check. Hardware appearance and hitbox not yet tested. Earlier revision-3 immediate hold and layout results not explicitly confirmed by owner; larger finger navigation targets confirmed improved on revision 2.
+
+Next: pull/build/flash and check latest layouts, immediate long hold, RX flicker and counters, graphics, number formatting, calibration and width warning as previously documented. H06/H08/H11 next; H14 remains deferred. HV isolated, S26 unresolved. No main changes.
 

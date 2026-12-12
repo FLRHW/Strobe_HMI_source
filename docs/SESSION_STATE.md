@@ -1,6 +1,6 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 1 complete; Stage 2 ready (2026-12-12)
+## Current status — Stage 1 HMI accepted; Stage 2 started (2026-12-12)
 
 Working branch dev2. Firmware source candidate e65d2bf9b2831de0bc01e94cae282d4da6bfb56d, based on d8a201e12900f6c9548ef000b6a555655d53ee54, validated on dev2-check/stage1-modules before fast-forward integration at 8c3b4076b566d506bf07232536591b187fe77194. Obtain current HEAD with git rev-parse HEAD. Older records below are historical, not current next actions.
 
@@ -37,8 +37,11 @@ Working branch dev2. Firmware source candidate e65d2bf9b2831de0bc01e94cae282d4da
 
 The agreed functional Stage 1 acceptance checklist is complete. All ten Stage 1 items are implemented, independent native tests and full ARM build passed, and owner functional hardware regression passed. Stage 1 closed at this scope; residual limitations above remain recorded, not additional acceptance blockers.
 
+### New field finding — main-board link-disconnect fault (2026-12-12)
+Owner reports that removing the inter-board connection sometimes causes main-board misbehaviour: flash frequency shifts and multiple flashes in sequence. HMI UART reconnection test still passed; this is a separate observed main-board/system fault, not a demonstrated root cause. Exact firmware variant, cable/pin sequence, supply state and reproduction conditions not supplied. Treat as safety-relevant unexpected output. Do not disconnect/reconnect inter-board cable with HV energized; isolate/discharge and verify safe state before work, use low-voltage simulation or independent output inhibit for investigation. Future main firmware phase: investigate UART error/noise/floating RX, frame validation and atomic application, timer update behavior, link-loss handling and safe output state. No main firmware changes authorised now; HMI cannot guarantee safe output.
+
 ### Next actions
-1. Begin agreed Stage 2 (H01 touchscreen driver/calibration, H02 USB CDC application interface, H04 status LED, H07 encoder acceleration) when owner requests development. Verify touch-controller identity, fitted hardware and jumper configuration before enabling touch; preserve shared SPI ownership, current wire compatibility and safe testing constraints. USB read-only by default; status LED is not a safety indicator. Stage 3/4 scope unchanged; H56 deferred as agreed.
+1. Owner requests Stage 2: H01 touchscreen driver/calibration, H02 USB CDC application interface, H04 status LED. H07 encoder acceleration deferred: button-based digit selection already provides coarse/fine adjustment; retain current behavior unless later requested. Verify touch-controller identity, fitted hardware and jumper configuration before enabling touch; preserve shared SPI ownership, current wire compatibility and safe testing constraints. USB read-only by default; status LED is not a safety indicator. Stage 3/4 scope unchanged; H56 deferred as agreed.
 2. Continue exact-candidate CI or local pinned ARM compiler gate, memory baseline and zero compiler warning goal. Update handover, backlog and session state after significant changes or hardware tests. No new compiled binaries, CI artifacts, scheduled CI, or main-board updates. Record future targeted hardware evidence separately.
 
 

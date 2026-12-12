@@ -10,7 +10,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H04 | Status LED | HMI and link status; not safety indicator. | 2 |
 | H05 | Multiple display pages | Dashboard, measurements, settings, diagnostics. | 3 |
 | H06 | Touchscreen numeric keypad | Direct parameter entry, same validation. | 3 |
-| H07 | Encoder acceleration | Faster adjustment at rapid rotation. | 2 |
+| H07 | Encoder acceleration | Deferred: digit-selection already enables coarse/fine adjustment; avoid unpredictable acceleration unless later requested. | Deferred |
 | H08 | Parameter locking | Prevent accidental edits; not output interlock. | 3 |
 | H09 | Pulse duration indication | Show requested pulse duration using existing WIDTH wording; do not show duty-cycle percentage. | 3 |
 | H10 | Pulse duration limit indication | Show expected limited pulse duration / warning when main firmware clips width; not acknowledged or measured; no change to TX. | 3 |
@@ -64,7 +64,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 ## Delivery stages (agreed)
 
 1. Foundations: H54, H46–H50, H52, H37–H38, H55. Preserve wire protocol, add host tests and verify target build.
-2. Hardware utilisation: H01, H02, H04, H07. Confirm fitted module, jumper population, SPI sharing; offline and bench validation before enabling new UI.
+2. Hardware utilisation: H01, H02, H04; H07 deferred (digit selection already available). Confirm fitted module, jumper population, SPI sharing; offline and bench validation before enabling new UI.
 3. UI: H05, H06, H08, H11. H09/H10 approved: show requested and predicted limited pulse duration, not duty-cycle percentage.
 4. Instrumentation: H16–H19, H21–H24, H25–H28, H31–H33. Bounded memory and storage; no automatic preset application. No main firmware dependency for active features.
 
@@ -130,3 +130,6 @@ All ten Stage 1 backlog items implemented in source. Final CI 48994602858 (sourc
 
 ### Stage 1 acceptance — 2026-12-12
 **Complete at agreed scope.** Owner reported 10/10 functional regression passes for latest Stage 1 checklist: display/startup, requested values, encoders, buttons/digits, underline, limits, 60 s expiry, telemetry, UART reconnection and responsiveness. No abnormal behavior reported. Exact flashed commit/conditions and separate both-format electrical/protocol checks not supplied. See SESSION_STATE for full checklist. Next stage H01/H02/H04/H07 ready on owner request; all other priorities unchanged. Documentation only.
+
+### Stage 2 scope and main-board fault — 2026-12-12
+H07 deferred by agreement in response to owner concern; retain digit selection. H01/H02/H04 proceed. New wider system item S26: intermittent unexpected flash sequence/frequency shifts when inter-board connection removed; owner observation, root cause unconfirmed. Investigate in main firmware phase, with independent safe output inhibit and low-voltage testing; do not reproduce with HV enabled. HMI reconnect PASS does not establish main-board safe link-loss behavior. No main firmware change now.

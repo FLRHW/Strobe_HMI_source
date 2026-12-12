@@ -139,20 +139,23 @@ void spi1_dma_transmit(uint8_t *data, uint16_t size)
 }
 
 void eraseTrace (uint16_t x, uint16_t y, uint16_t xf, uint16_t colour) {
-    while ((DMA1_Channel2->CCR & DMA_CCR_EN));
-	ILI9341_SetAddress(x, y, xf, y);
+    if (xf > DISPWIDTH) xf = DISPWIDTH;
+    if (x >= xf || y >= DISPHEIGHT) return;
+    while (DMA1_Channel2->CCR & DMA_CCR_EN) { }
+    ILI9341_SetAddress(x, y, xf - 1u, y);
     DC_HIGH();
     CS_LOW();
-    for (uint8_t i = x; i < xf; i++) {
-    	areabuff[2 * i] = (colour >> 8);
-    	areabuff[2* i + 1] = (colour & 0xFF);
+    for (uint16_t i = 0; i < xf - x; ++i) {
+        areabuff[2 * i] = (colour >> 8);
+        areabuff[2 * i + 1] = (colour & 0xFF);
     }
     spi1_dma_transmit(areabuff, (xf - x) * 2);
 }
 
 void drawTrace(uint16_t x, uint16_t y, uint16_t colour) {
-    while ((DMA1_Channel2->CCR & DMA_CCR_EN));
-	ILI9341_SetAddress(x, y, x + CHARWIDTH - 1, y);
+    if (x + CHARWIDTH > DISPWIDTH || y >= DISPHEIGHT) return;
+    while (DMA1_Channel2->CCR & DMA_CCR_EN) { }
+    ILI9341_SetAddress(x, y, x + CHARWIDTH - 1, y);
     DC_HIGH();
     CS_LOW();
     for (uint8_t i = 0; i < CHARWIDTH * 2; i+=2) {
@@ -172,12 +175,14 @@ void drawD(uint16_t x, uint16_t y, uint16_t dwidth, uint16_t dheight) {
 
 
 void ILI9341_DrawStringDot(uint16_t x, uint16_t y, const char* str, uint8_t dec_sep, uint16_t color, uint16_t bg) {
-	char str_tmp[DISPWIDTH/CHARWIDTH];
+	char str_tmp[DISPWIDTH/CHARWIDTH + 2];
 	uint16_t len = 0;
 	uint8_t j = 0;
-	while (str[len] != '\0') {
+	if (str == NULL) return;
+	while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 		len++;
 	}
+	if (len == 0 || dec_sep > len || (dec_sep && len >= DISPWIDTH / CHARWIDTH)) return;
 	if (dec_sep == 0) {
 		j++;
 	}
@@ -198,18 +203,20 @@ void ILI9341_DrawStringD(uint16_t x, uint16_t y, const char* str, uint16_t colou
 	const uint16_t* bitmap;
 	uint16_t bits, totcols;
 	if (str != NULL) {
-		while (str[len] != '\0') {
+		while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 			len++;
 		}
 	}
 	if (len == 0) {
 		return; // returns in case len == 0 (str == NULL)
 	}
+	if (x + CHARWIDTH * len > DISPWIDTH || y + CHARHEIGHT > DISPHEIGHT) return;
+    while (DMA1_Channel2->CCR & DMA_CCR_EN) { } // wait before reusing areabuff
 	totcols = CHARWIDTH * len;
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
-    	for(uint8_t col = 0; col < totcols; col++) {
-    		bitmap = font11x23[*(str + cntchar)];
+    	for(uint16_t col = 0; col < totcols; col++) {
+    		bitmap = font11x23[(uint8_t)str[cntchar]];
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
             	areabuff[2 * (row * totcols + col)] = (colour >> 8);
@@ -238,15 +245,17 @@ void ILI9341_DrawStringNoDMA(uint16_t x, uint16_t y, const char* str, uint16_t c
 	const uint16_t* bitmap;
 	uint16_t bits, totcols, i;
 	if (str != NULL) {
-		while (str[len] != '\0') {
+		while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 			len++;
 		}
 	}
+	if (len == 0 || x + CHARWIDTH * len > DISPWIDTH || y + CHARHEIGHT > DISPHEIGHT) return;
+    while (DMA1_Channel2->CCR & DMA_CCR_EN) { }
 	totcols = CHARWIDTH * len;
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
-    	for(uint8_t col = 0; col < totcols; col++) {
-    		bitmap = font11x23[*(str + cntchar)];
+    	for(uint16_t col = 0; col < totcols; col++) {
+    		bitmap = font11x23[(uint8_t)str[cntchar]];
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
             	areabuff[2 * (row * totcols + col)] = (color >> 8);
@@ -315,7 +324,7 @@ void draw(uint16_t x, uint16_t y, uint8_t len) {
     DC_HIGH();
     CS_LOW();
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
-    	for(uint8_t col = 0; col < totcols; col++) {
+    	for(uint16_t col = 0; col < totcols; col++) {
     //       ILI9341_SPI_Send(strbuffer[row][col] >> 8);   // High byte
     //       ILI9341_SPI_Send(strbuffer[row][col] & 0xFF); // Low byte
             ILI9341_SPI_Send(strbuffer2[2 * (row * totcols + col)]);
@@ -368,7 +377,7 @@ void ILI9341_DrawStringD_BKP(uint16_t x, uint16_t y, uint8_t* str, uint16_t colo
 	uint16_t bits;
 	uint16_t strbuffer[CHARHEIGHT][DISPWIDTH];
 	if (str != NULL) {
-		while (str[len] != '\0') {
+		while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 			len++;
 		}
 	}
@@ -468,7 +477,7 @@ void ILI9341_DrawStringDbkp2(uint16_t x, uint16_t y, uint8_t* str, uint16_t colo
 	const uint16_t* bitmap;
 	uint16_t bits;
 	if (str != NULL) {
-		while (str[len] != '\0') {
+		while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 			len++;
 		}
 	}
@@ -504,7 +513,7 @@ void ILI9341_DrawStringDBKP(uint16_t x, uint16_t y, uint8_t* str, uint16_t color
 	const uint16_t* bitmap;
 	uint16_t bits;
 	if (str != NULL) {
-		while (str[len] != '\0') {
+		while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 			len++;
 		}
 	}
@@ -607,7 +616,7 @@ void ILI9341_DrawStringD_BKP(uint16_t x, uint16_t y, const uint8_t* str, uint16_
 	uint16_t bits;
 	const uint8_t* currchar;
 	if (str != NULL) {
-		while (str[len] != '\0') {
+		while (len < DISPWIDTH / CHARWIDTH && str[len] != '\0') {
 			len++;
 		}
 	}

@@ -2,11 +2,74 @@
 #include <stdio.h>
 #include <string.h>
 #include "hmi_protocol.h"
+#include "hmi_encoder.h"
+#include "hmi_measurements.h"
 
 static void make_frame(uint8_t *b, uint8_t size)
 {
     for (uint8_t i = 0; i < size - 1; ++i) b[i] = i + 1;
     b[size - 1] = hmi_crc8(b, size - 1);
+}
+
+static HmiEncoderEvent stable(HmiEncoder *e, uint16_t adc)
+{
+    HmiEncoderEvent found = HMI_ENCODER_NONE;
+    for (unsigned i = 0; i < 11; ++i) {
+        HmiEncoderEvent event = hmi_encoder_sample(e, adc);
+        if (event != HMI_ENCODER_NONE) found = event;
+    }
+    return found;
+}
+
+static void test_encoders(void)
+{
+    const uint16_t thresholds[] = {393,944,1501,2046,2603,3195,3979};
+    for (uint8_t i = 0; i < 7; ++i) {
+        assert(hmi_encoder_bin(thresholds[i]-1) == i);
+        assert(hmi_encoder_bin(thresholds[i]) == i+1);
+    }
+    HmiEncoder a = {0}, b = {0};
+    assert(stable(&a, 4095) == HMI_ENCODER_NONE);
+    assert(stable(&a, 3500) == HMI_ENCODER_NONE);
+    assert(stable(&a, 2500) == HMI_ENCODER_NONE);
+    assert(stable(&a, 2900) == HMI_ENCODER_NONE);
+    assert(stable(&a, 4095) == HMI_ENCODER_INCREASE);
+    assert(stable(&a, 4095) == HMI_ENCODER_NONE);
+    assert(stable(&b, 4095) == HMI_ENCODER_NONE);
+    assert(stable(&b, 2900) == HMI_ENCODER_NONE);
+    assert(stable(&b, 2500) == HMI_ENCODER_NONE);
+    assert(stable(&b, 3500) == HMI_ENCODER_NONE);
+    assert(stable(&b, 4095) == HMI_ENCODER_DECREASE);
+    HmiEncoder button = {0};
+    for (unsigned i = 0; i < 10; ++i) assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_NONE);
+    for (unsigned i = 0; i < 4; ++i) assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_NONE);
+    assert(hmi_encoder_sample(&button, 1000) == HMI_ENCODER_BUTTON);
+    HmiEncoder noisy = {0};
+    for (unsigned i = 0; i < 100; ++i)
+        assert(hmi_encoder_sample(&noisy, (i & 1) ? 4095 : 2900) == HMI_ENCODER_NONE);
+}
+
+static void test_measurements(void)
+{
+    HmiMeasurements m = {0};
+    HmiTelemetry legacy = {10, {600, 550, 45, 0, 0, 0}};
+    HmiTelemetry extended = {19, {650, 12000, 80, 5, 620, 10}};
+    assert(m.valid == 0);
+    hmi_measurements_accept(&m, &legacy);
+    assert(m.valid == 0);
+    hmi_measurements_accept(&m, &legacy);
+    assert(m.valid == ((1u << BUS) | (1u << BRES) | (1u << IPEAK)));
+    assert(m.value[BUS] == 600 && m.value[BRES] == 550 && m.value[IPEAK] == 45);
+    hmi_measurements_accept(&m, &extended);
+    assert(m.valid == 0);
+    hmi_measurements_accept(&m, &extended);
+    assert(m.valid == 0x3f && m.value[POWER] == 9999 && m.value[ENERGY] == 5);
+    hmi_measurements_invalidate(&m);
+    assert(m.valid == 0 && m.format.confirmed == 0);
+    hmi_measurements_accept(&m, &extended);
+    assert(m.valid == 0);
+    hmi_measurements_accept(&m, &extended);
+    assert(m.valid == 0x3f);
 }
 
 int main(void)
@@ -52,5 +115,7 @@ int main(void)
     assert(!hmi_format_accept(&f, 10)); assert(hmi_format_accept(&f, 10));
     assert(!hmi_format_accept(&f, 19) && f.confirmed == 0);
     assert(hmi_format_accept(&f, 19));
-    puts("HMI logic tests passed");
+    test_encoders();
+    test_measurements();
+    puts("HMI logic, encoder and measurement tests passed");
 }

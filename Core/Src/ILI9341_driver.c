@@ -228,21 +228,23 @@ void ILI9341_DrawStringDot(uint16_t x, uint16_t y, const char* str, uint8_t dec_
 
 /* Render the complete rectangular strip, including blank margins. The existing
  * single-row DMA buffer can hold up to DISPWIDTH * CHARHEIGHT pixels. */
-void ILI9341_DrawCenteredD(uint16_t x, uint16_t y, uint16_t width,
+void ILI9341_DrawCenteredD(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
     const char *str, uint16_t colour, uint16_t bg)
 {
-    if (!width || width > DISPWIDTH || x + width > DISPWIDTH || y + CHARHEIGHT > DISPHEIGHT) return;
+    if (!width || height < CHARHEIGHT || x + width > DISPWIDTH || y + height > DISPHEIGHT ||
+        (uint32_t)width * height > sizeof areabuff / 2u) return;
     uint16_t len = 0;
     if (str) while (len < width / CHARWIDTH && str[len]) ++len;
     uint16_t text_width = len * CHARWIDTH;
     uint16_t left = (width - text_width) / 2u;
+    uint16_t top = (height - CHARHEIGHT) / 2u;
     while (DMA1_Channel2->CCR & DMA_CCR_EN) { }
-    for (uint16_t row = 0; row < CHARHEIGHT; ++row) {
+    for (uint16_t row = 0; row < height; ++row) {
         for (uint16_t col = 0; col < width; ++col) {
             uint16_t pixel = bg;
-            if (col >= left && col < left + text_width) {
+            if (row >= top && row < top + CHARHEIGHT && col >= left && col < left + text_width) {
                 uint16_t offset = col - left;
-                if (font11x23[(uint8_t)str[offset / CHARWIDTH]][row] & (1u << (15u - offset % CHARWIDTH)))
+                if (font11x23[(uint8_t)str[offset / CHARWIDTH]][row-top] & (1u << (15u - offset % CHARWIDTH)))
                     pixel = colour;
             }
             uint16_t i = 2u * (row * width + col);
@@ -250,7 +252,7 @@ void ILI9341_DrawCenteredD(uint16_t x, uint16_t y, uint16_t width,
             areabuff[i+1u] = pixel & 0xffu;
         }
     }
-    drawD(x, y, width, CHARHEIGHT);
+    drawD(x, y, width, height);
 }
 
 // Creates line buffer, x and y only used to pass to the drawing function

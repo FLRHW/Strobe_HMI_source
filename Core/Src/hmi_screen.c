@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define UI_COLS 21u
-#define UI_ROWS 13u
+#define UI_ROWS 12u
 #define UI_X 4u
 #define UI_Y 6u
 #define UI_PITCH 24u
@@ -26,10 +26,11 @@ typedef struct {
 } UiRow;
 
 static UiRow cache[UI_ROWS];
-static uint16_t pending = 0x1fffu;
+static uint16_t pending = 0x0fffu;
 static uint8_t cursor;
 static uint8_t previous_view = 0xffu;
 static bool nav_changed;
+static uint8_t nav_segment;
 static HmiPage last_page;
 
 static void put(UiRow *r, uint8_t col, const char *s)
@@ -80,8 +81,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     UiRow r = {.color = UI_TITLE, .underline = -1};
     memset(r.text, ' ', UI_COLS);
     r.text[UI_COLS] = '\0';
-    if (row == 12) return r; /* navigation has its own four colored segments */
-    if (row == 11) {
+    if (row == 11) return r; /* navigation has its own colored segments */
+    if (row == 10) {
         put(&r, 0, "RX");
         r.color = link->recent ? UI_MEAS : UI_WARN;
         return r;
@@ -89,7 +90,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     if (page == HMI_CAL) {
         if (row == 0) put(&r, 1, "TOUCH CALIBRATION");
         else if (t.calibrating) {
-            if ((t.target < 2 && row == 1) || (t.target == 2 && row == 10)) {
+            if ((t.target < 2 && row == 1) || (t.target == 2 && row == 9)) {
                 put(&r, t.target == 0 ? 1 : 19, "+");
                 r.color = UI_WARN;
             }
@@ -110,7 +111,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 put(&r, 1, "TOUCH "); put(&r, 7, xy);
             }
             if (row == 7) put(&r, 1, "Short SUP: back");
-            if (row == 9) put(&r, 1, "Lost on power off");
+            if (row == 8) put(&r, 1, "Lost on power off");
         }
         return r;
     }
@@ -148,24 +149,27 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 7) {
             right_value(&r, "Uptime:", now / 1000u, 7, 0, "s", true, -1);
         }
-        if (row == 9) right_value(&r, "RX errors", link->losses > 999999999u ? 999999999u : link->losses, 9, 0, "", true, -1);
-        if (row == 10) right_value(&r, "RX timeout", link->timeouts > 99999999u ? 99999999u : link->timeouts, 8, 0, "", true, -1);
+        if (row == 8) right_value(&r, "RX errors", link->losses > 999999999u ? 999999999u : link->losses, 9, 0, "", true, -1);
+        if (row == 9) right_value(&r, "RX timeout", link->timeouts > 99999999u ? 99999999u : link->timeouts, 8, 0, "", true, -1);
     }
     return r;
 }
 
-static void draw_nav(HmiPage page, HmiTouchView t)
+/* One footer segment per foreground pass: no multi-tab blocking redraw. */
+static bool draw_nav(HmiPage page, HmiTouchView t)
 {
     static const char *const names[] = {"HOME","MEAS","SET","DIAG"};
     if (page == HMI_CAL) {
-        // Erase the entire previous footer, including tab margins and gaps.
-        ILI9341_DrawCenteredD(0, HMI_NAV_Y, DISPWIDTH, t.calibrating ? "" : "BACK", UI_TITLE, UI_BG);
-        return;
+        static const uint16_t xs[] = {0,60,180};
+        static const uint16_t widths[] = {60,120,60};
+        ILI9341_DrawCenteredD(xs[nav_segment], HMI_NAV_Y, widths[nav_segment],
+            HMI_NAV_HEIGHT, nav_segment == 1 && !t.calibrating ? "BACK" : "", UI_TITLE, UI_BG);
+        return ++nav_segment == 3;
     }
-    // Cover all 60 pixels of each hitbox with a centered label.
-    for (uint8_t i = 0; i < 4; ++i)
-        ILI9341_DrawCenteredD((uint16_t)(i*60u), HMI_NAV_Y, 60u, names[i],
-            UI_TITLE, page == (HmiPage)i ? UI_ACTIVE_TAB : UI_TAB);
+    ILI9341_DrawCenteredD((uint16_t)(nav_segment*60u), HMI_NAV_Y, 60u,
+        HMI_NAV_HEIGHT, names[nav_segment], UI_TITLE,
+        page == (HmiPage)nav_segment ? UI_ACTIVE_TAB : UI_TAB);
+    return ++nav_segment == 4;
 }
 
 void hmi_screen_init(void)
@@ -182,9 +186,10 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
     if (page == HMI_CAL) key = (uint8_t)(10u + (t.calibrating ? t.target : 3u));
     if (key != previous_view) {
         previous_view = key;
-        pending = 0x1fffu;
+        pending = 0x0fffu;
         cursor = 0;
         nav_changed = true;
+        nav_segment = 0;
         last_page = page;
     }
     if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_2)) return pending == 0;
@@ -192,11 +197,14 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
         uint8_t row = cursor;
         cursor = (uint8_t)((cursor+1u)%UI_ROWS);
         uint16_t bit = (uint16_t)(1u << row);
-        if (row == 12) {
+        if (row == 11) {
             if (nav_changed) {
-                draw_nav(last_page, t);
-                nav_changed = false;
-                pending &= (uint16_t)~bit;
+                if (draw_nav(last_page, t)) {
+                    nav_changed = false;
+                    pending &= (uint16_t)~bit;
+                } else {
+                    cursor = row; // finish remaining segments on subsequent passes
+                }
                 break;
             }
             continue;

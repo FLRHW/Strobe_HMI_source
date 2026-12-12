@@ -7,7 +7,8 @@ typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL } HmiPage;
 typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HOLD_MS 1000u
 #define HMI_BUTTON_DEBOUNCE_MS 30u
-#define HMI_NAV_Y 294u
+#define HMI_NAV_Y 276u
+#define HMI_NAV_HEIGHT 44u
 #define HMI_CAL_BUTTON_Y 54u
 #define HMI_CAL_BUTTON_END 102u
 

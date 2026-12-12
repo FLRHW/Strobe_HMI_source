@@ -22,7 +22,7 @@ static bool holding, calibrating, wait_release, sampled;
 static uint8_t target, stable;
 static uint16_t previous_x, previous_y;
 static uint16_t raw[3][2];
-static const uint16_t points[3][2] = {{20,41},{218,41},{218,257}};
+static const uint16_t points[3][2] = {{20,41},{218,41},{218,233}};
 
 static bool pressed(void)
 {

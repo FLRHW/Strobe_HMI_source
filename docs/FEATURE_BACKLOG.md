@@ -155,3 +155,5 @@ CI 48997521367 passed exact source 463c2acc06b14203e7bbac7be9c8b948915e5f35. FLA
 
 ### Stage 2 latest — touchscreen acceptance increment and build hygiene (2026-12-12)
 H01 owner reports long press, three calibration crosses and TOUCH CAL OK: functional calibration PASS, coordinate accuracy and further regression pending. Overlay is temporary diagnostic UI; dedicated calibration UI later. H02 enumeration/STATUS already passed, remaining USB and LED tests pending. Owner-approved repository cleanup removes generated Debug files, ignores Debug/Release, CI source manifest replaces generated object lists. Run 48998800020 SUCCESS from clean checkout, memory unchanged (65,172 B flash/18,888 B SRAM), zero warnings/artifacts. No firmware change. Stage 2 remains open; optimization needed before Stage 3.
+
+Owner subsequently reports successful pull, CubeIDE build, flash and initial operation after cleanup (2026-12-12). Build migration smoke test passed; exact local SHA/size, post-build git status and detailed functional checks not supplied. Remaining Stage 2 checks unchanged.

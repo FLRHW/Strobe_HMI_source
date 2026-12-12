@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gcc -std=c11 -Wall -Wextra -Werror -pedantic \
+          gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic \
             -fsanitize=address,undefined -fno-omit-frame-pointer \
             -I Core/Inc tests/test_hmi_logic.c Core/Src/hmi_encoder.c Core/Src/hmi_touch_cal.c -o "$RUNNER_TEMP/test-hmi"
           "$RUNNER_TEMP/test-hmi"
@@ -107,29 +107,6 @@ jobs:
               f.write(summary)
           if report["flash_free_bytes"] < 0 or report["ram_free_bytes"] < 0:
               raise SystemExit("Firmware exceeds linker memory capacity")
-          PY
-
-      - name: Compare optimization levels
-        if: github.ref == 'refs/heads/dev2-check/opt'
-        shell: bash
-        run: |
-          set -euo pipefail
-          for opt in Og O1 O2 Os; do
-            python3 scripts/check_firmware_build.py --opt "$opt" --out "$RUNNER_TEMP/hmi-$opt"
-          done
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          rows = ["| Optimization | Flash bytes | Free flash | RAM bytes | Warnings |", "|---|---:|---:|---:|---:|"]
-          for opt in ("O0", "Og", "O1", "O2", "Os"):
-              path = root / ("hmi-build" if opt == "O0" else "hmi-" + opt)
-              r = json.loads((path / "BUILD_REPORT.json").read_text())
-              rows.append(f"| {opt} | {r['flash_image_bytes']} | {r['flash_free_bytes']} | {r['ram_data_bss_bytes']} | {r['warning_count']} |")
-          output = "\n".join(rows) + "\n"
-          print(output)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write(output)
           PY
 
       - name: Verify tracked files unchanged

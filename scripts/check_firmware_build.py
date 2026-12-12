@@ -65,7 +65,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--toolchain-dir', type=Path, help='Directory containing arm-none-eabi-gcc and size')
     parser.add_argument('--out', type=Path, help='Empty output directory outside repository (default: temporary directory)')
-    parser.add_argument('--opt', choices=['O0', 'Og', 'O1', 'O2', 'Os'], default='O0', help='C compiler optimization level')
+    parser.add_argument('--opt', choices=['O0', 'Og', 'O1', 'O2', 'Os'], default='Og', help='C compiler optimization level (default matches CubeIDE Debug)')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     compiler = args.toolchain_dir / 'arm-none-eabi-gcc' if args.toolchain_dir else shutil.which('arm-none-eabi-gcc')

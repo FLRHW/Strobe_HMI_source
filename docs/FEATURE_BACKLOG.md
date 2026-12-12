@@ -178,3 +178,23 @@ Owner reports on optimized (-Og) firmware: encoders work normally, touchscreen c
 | H09/H10 | Implemented initial estimate and warning; native/ARM CI passed | Exact main main/dev formula, duration only, no applied acknowledgement or wire change. Bench pending. |
 | H06/H08/H11 | Planned next increments | Keypad, parameter lock and automatic units not implemented. |
 CI 49003655136 SUCCESS for 20905175b0af03287a6219b72f6686d565c37078, 42,856 B flash, 19,264 B SRAM, zero warnings/artifacts. Owner approved mock-up and changes, hardware validation pending; see UI_STAGE3.md. Stage 3 remains open.
+
+### Stage 3 refinement — 2026-12-12
+### Owner bench results — first Stage 3 increment (2026-12-12)
+Owner submitted the following exact functional checklist for the first navigation increment (10 PASS, 2 NOT VERIFIED):
+- NOT VERIFIED: HOME layout, colours and readability
+- PASS: Normal operation of all three encoders
+- PASS: Short supply-button press selects a digit
+- PASS: Long supply-button press and release advances one page
+- PASS: Physical navigation works without touchscreen calibration
+- PASS: Encoders cannot change parameters on other pages
+- PASS: Short supply-button press on SET opens calibration
+- PASS: Dedicated calibration page works correctly
+- PASS: Touchscreen footer buttons navigate between pages
+- PASS: Returning HOME restores normal encoder operation
+- PASS: USB, status LED and measurements still work
+- NOT VERIFIED: No display corruption, freezes or excessive redraw delays
+
+Subsequent feedback: intermittent RX RECENT / RX WAIT/STALE changes, apparently worse when touching; visible garbage between MEAS and SET and residual text at lower left during calibration; navigation works with pen but finger repeatability poor. HOME/MEAS/DIAG tab left padding insufficient; SET padding fine. Requested remove “Not a safety signal”, clarify RAM calibration and no output status, suppress leading zeros while preserving trailing zeros/alignment, single green/yellow RX below IPEAK, taller tabs. Exact flashed SHA, test duration and supply conditions not independently verified. Not a full acceptance; revised UI requires bench retest.
+
+H05 first increment physical/touch page navigation and calibration PASS within checklist; display quality and stability not verified, owner-reported artifacts, RX flicker and finger repeatability addressed by candidate 9f73fc3ad7811f7cf591b8cdd82213abb27f2378. H09/H10 bench warning verification pending; H06/H08/H11 remain planned. CI 49005875879 SUCCESS, FLASH 43,448 B, SRAM 19,240 B, zero warnings/artifacts. See UI_STAGE3.md for revisions and retest. Stage 3 open.

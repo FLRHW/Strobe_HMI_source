@@ -1,6 +1,38 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 3 page navigation increment (2026-12-12)
+## Current status — Stage 3 UI refinements (2026-12-12)
+
+Working branch dev2; use git rev-parse HEAD for actual HEAD. Stage 3 ongoing; first increment partly hardware-validated, revised candidate compiled/offline-tested. Owner feedback and exact results below.
+
+### Owner bench results — first Stage 3 increment (2026-12-12)
+Owner submitted the following exact functional checklist for the first navigation increment (10 PASS, 2 NOT VERIFIED):
+- NOT VERIFIED: HOME layout, colours and readability
+- PASS: Normal operation of all three encoders
+- PASS: Short supply-button press selects a digit
+- PASS: Long supply-button press and release advances one page
+- PASS: Physical navigation works without touchscreen calibration
+- PASS: Encoders cannot change parameters on other pages
+- PASS: Short supply-button press on SET opens calibration
+- PASS: Dedicated calibration page works correctly
+- PASS: Touchscreen footer buttons navigate between pages
+- PASS: Returning HOME restores normal encoder operation
+- PASS: USB, status LED and measurements still work
+- NOT VERIFIED: No display corruption, freezes or excessive redraw delays
+
+Subsequent feedback: intermittent RX RECENT / RX WAIT/STALE changes, apparently worse when touching; visible garbage between MEAS and SET and residual text at lower left during calibration; navigation works with pen but finger repeatability poor. HOME/MEAS/DIAG tab left padding insufficient; SET padding fine. Requested remove “Not a safety signal”, clarify RAM calibration and no output status, suppress leading zeros while preserving trailing zeros/alignment, single green/yellow RX below IPEAK, taller tabs. Exact flashed SHA, test duration and supply conditions not independently verified. Not a full acceptance; revised UI requires bench retest.
+
+### Revised UI and RX freshness fix
+Final candidate 9f73fc3ad7811f7cf591b8cdd82213abb27f2378, parent refinement 18d528ec17f24b2c42f5376128defb796f20b5a1, based on 4ff42b57f74e36da058daa8803e3478b706e999c. Remove MEAS warning text and SET RAM calibration wording; CAL result says Lost on power off (also lost on reset; H28 persistence later). Replace DIAG No output status with RX errors (explicit transport loss callbacks, not all CRC errors) and RX timeout (fresh-to-stale timeout events). Both counters are volatile, saturate only at display field capacity. No USB format changes.
+All pages show only RX in green (recent) or yellow (waiting/stale), row 10 at y246, just below HOME IPEAK and above footer. Fix proven software timestamp ordering defect: foreground captured now before hmi_uart_poll, but accept_telemetry used current miliseconds, so hmi_link_poll could subtract a newer last_ms from an older now and treat unsigned wrap as an expired link. Refresh now after poll and reject half-range backwards snapshots in hmi_link_poll. Keep real timeout 1000 ms and explicit loss policy. Root cause of observed bench flicker is plausible, not established until retest. No changes to main board, wire protocol, RX DMA config or actual timeout.
+Leading integer zeros replaced by spaces; retain units digit, fraction/trailing zeros and fixed alignment; selected leading digit remains visible. Applies to requested/measurement/estimate and diagnostic numeric values, coordinates. Footer now y276..319, four 60x44 hitboxes (previous 60x26), full background rectangles with text centered; 4-character labels have 8 px left/right margin, SET 13/14 px (previous left padding ~13). Erase entire footer including gaps on CAL. Draw one footer segment per foreground pass, reuse existing DMA buffer with dimension guard. Third calibration target moved to (218,233) to avoid RX row. First two unchanged (20,41),(218,41). No new framebuffer. Colors still provisional. Full-width footer may remove gaps between adjacent inactive tabs; actual appearance pending.
+CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49005875879 SUCCESS exact candidate: native ASan/UBSan tests include formatting, selected hidden digit, backwards timestamp/wrap and timeout count, expanded hitbox boundaries; ARM GCC14.3.1 -Og/no LTO full compile/link FLASH 43,448/65,536 B (66.30%, 22,088 free, +592 B vs first Stage 3), SRAM 19,240/32,768 B (58.72%, 13,528 free, -24 B), zero warnings, zero uploaded artifacts, tracked-file check. Actual rendering and communications under touch pending owner bench validation.
+
+Next: pull, clean, build and flash revised UI; check finger navigation, footer/calibration remnants, digit alignment/selected leading digit, RX color stability at idle/during repeated touch and DIAG counters. Compare counters before/after touch, with HV isolated. Confirm genuine communication-loss indication safely without disconnecting energized inter-board wiring; S26 still open. Verify encoder, USB/LED and no corruption/freeze/excessive delay. H09/H10 width warning still needs targeted bench test. H06 keypad, H08 lock, H11 auto units not yet implemented; no main-board changes.
+
+---
+
+
+## Previous status — Stage 3 page navigation increment (2026-12-12)
 
 Working branch dev2. Stage 2 accepted at functional scope. Owner approved UI mock-up, requested provisional colors for real-screen review, physical encoder/button navigation fallback and removal of HOME "Tap a setting to edit". Exact source candidate 20905175b0af03287a6219b72f6686d565c37078, based on c5103b2a6519ecc49ce6bf78017688a4029633a9, tested on dev2-check/ui-nav before integration. Use git rev-parse HEAD for actual HEAD.
 

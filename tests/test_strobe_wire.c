@@ -1,0 +1,35 @@
+#include "strobe_wire.h"
+#include <assert.h>
+#include <stdio.h>
+int main(void){
+    assert(sw_crc((const uint8_t*)"123456789",9)==0x29b1);
+    uint8_t p[110]={0},w[128];SWFrame f;SWParser parser={0};
+    sw_put32(p,1);sw_put32(p+4,0x87654321);sw_put32(p+8,20);sw_put16(p+12,100);sw_put16(p+14,600);
+    assert(sw_settings_valid(p));
+    uint8_t n=sw_encode(SW_SETTINGS,1,100,0x12345678,p,w);
+    assert(n==32&&w[n-1]==0);
+    for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],i,&f)==SW_NONE);
+    assert(sw_byte(&parser,0,n-1,&f)==SW_OK&&f.boot==0x12345678&&memcmp(p,f.p,16)==0);
+    for(uint8_t k=0;k<3;++k){
+        uint8_t type=(uint8_t)(SW_SETTINGS+k),len=sw_len(type);
+        for(uint8_t pattern=0;pattern<4;++pattern){
+            for(uint8_t i=0;i<len;++i)p[i]=pattern==0?0:pattern==1?255:pattern==2?i:(uint8_t)(i%3?i:0);
+            n=sw_encode(type,65535,0xffffffffu,1,p,w);
+            assert(n==len+16&&sw_decode(w,n-1,&f)==SW_OK&&f.type==type&&memcmp(p,f.p,len)==0);
+            w[n-2]^=1;assert(sw_decode(w,n-1,&f)!=SW_OK);
+        }
+    }
+    assert(sw_encode(SW_CONTROL,0,0,0,p,w)==0);
+    memset(p,0,sizeof p);assert(!sw_settings_valid(p));assert(sw_telemetry_valid(p));
+    sw_put16(p+28,1);assert(!sw_telemetry_valid(p));sw_put16(p+26,1);assert(sw_telemetry_valid(p));
+    SWPeer peer={0};uint32_t gaps=0;bool changed;
+    f.boot=1;f.seq=65535;f.uptime=0xffffffffu;assert(sw_peer_accept(&peer,&f,&gaps,&changed)&&changed);
+    f.seq=0;f.uptime=0;assert(sw_peer_accept(&peer,&f,&gaps,&changed)&&!changed&&!gaps);
+    assert(!sw_peer_accept(&peer,&f,&gaps,&changed));
+    f.seq=3;assert(sw_peer_accept(&peer,&f,&gaps,&changed)&&gaps==2);
+    f.boot=2;f.seq=0;assert(sw_peer_accept(&peer,&f,&gaps,&changed)&&changed);
+    sw_loss(&parser);assert(sw_byte(&parser,1,0,&f)==SW_NONE);assert(sw_byte(&parser,0,1,&f)==SW_NONE);
+    for(unsigned i=0;i<200;++i)(void)sw_byte(&parser,1,2,&f);
+    assert(parser.discard);assert(sw_byte(&parser,0,3,&f)==SW_NONE);
+    puts("Shared fixed-layout protocol tests passed");return 0;
+}

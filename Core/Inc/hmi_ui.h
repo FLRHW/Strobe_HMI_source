@@ -9,29 +9,41 @@ typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_BUTTON_DEBOUNCE_MS 30u
 #define HMI_NAV_Y 276u
 #define HMI_NAV_HEIGHT 44u
-#define HMI_CAL_BUTTON_Y 54u
+#define HMI_CAL_BUTTON_Y 78u
 #define HMI_CAL_BUTTON_END 102u
 
 typedef struct {
-    bool raw, down;
+    bool raw, down, long_sent;
     uint32_t changed, started;
 } HmiNavButton;
 
-/* Only emit on debounced release, so a hold never also selects a digit. */
+/* Long press fires once while held; release is silent after a long press.
+ * Short presses are emitted on debounced release. Count from the raw edge
+ * once it has been qualified by the debounce interval. */
 static inline HmiPress hmi_nav_button(HmiNavButton *b, bool raw, uint32_t now)
 {
     if (b->raw != raw) {
         b->raw = raw;
         b->changed = now;
     }
-    if (b->down == raw || !hmi_elapsed(now, b->changed, HMI_BUTTON_DEBOUNCE_MS))
-        return HMI_PRESS_NONE;
-    b->down = raw;
-    if (raw) {
-        b->started = now;
-        return HMI_PRESS_NONE;
+    if (b->down != raw && hmi_elapsed(now, b->changed, HMI_BUTTON_DEBOUNCE_MS)) {
+        b->down = raw;
+        if (raw) {
+            b->started = b->changed;
+            b->long_sent = false;
+        } else {
+            if (b->long_sent) return HMI_PRESS_NONE;
+            // If a poll missed the threshold, use the observed release edge.
+            return hmi_elapsed(b->changed, b->started, HMI_NAV_HOLD_MS)
+                ? HMI_PRESS_LONG : HMI_PRESS_SHORT;
+        }
     }
-    return hmi_elapsed(now, b->started, HMI_NAV_HOLD_MS) ? HMI_PRESS_LONG : HMI_PRESS_SHORT;
+    if (b->down && raw && !b->long_sent &&
+        hmi_elapsed(now, b->started, HMI_NAV_HOLD_MS)) {
+        b->long_sent = true;
+        return HMI_PRESS_LONG;
+    }
+    return HMI_PRESS_NONE;
 }
 
 static inline HmiPage hmi_page_next(HmiPage page)

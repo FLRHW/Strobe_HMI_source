@@ -83,8 +83,10 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     r.text[UI_COLS] = '\0';
     if (row == 11) return r; /* navigation has its own colored segments */
     if (row == 10) {
-        put(&r, 0, "RX");
-        r.color = link->recent ? UI_MEAS : UI_WARN;
+        if (page != HMI_SETTINGS) {
+            put(&r, 0, "RX");
+            r.color = link->recent ? UI_MEAS : UI_WARN;
+        }
         return r;
     }
     if (page == HMI_CAL) {
@@ -133,24 +135,32 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 8) measured(&r, m, link, BUS);
         if (row == 9) measured(&r, m, link, IPEAK);
     } else if (page == HMI_MEAS) {
-        if (row >= 3 && row <= 8) measured(&r, m, link, (uint8_t)(row-3u));
-    } else if (page == HMI_SETTINGS) {
-        if (row == 2) { put(&r, 0, "CALIBRATE TOUCH"); r.color = UI_REQ; }
-        if (row == 3) put(&r, 0, "Tap or short SUP");
-        if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
-        if (row == 7) put(&r, 0, "Hold SUP: next page");
-    } else if (page == HMI_DIAG) {
+        // Requested settings for context; this page remains read-only.
+        if (row == 2) {
+            right_value(&r, "FREQUENCY", (uint32_t)p->requested[FREQUENCY], 5, 2, "Hz", true, -1);
+            r.color = UI_REQ;
+        }
         if (row == 3) {
+            right_value(&r, "WIDTH", (uint32_t)p->requested[PERIOD], 6, 3, "ms", true, -1);
+            r.color = UI_REQ;
+        }
+        if (row >= 4 && row <= 9) measured(&r, m, link, (uint8_t)(row-4u));
+    } else if (page == HMI_SETTINGS) {
+        if (row == 1) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
+        if (row == 3) { put(&r, 0, "Tap SUP to calibrate"); r.color = UI_REQ; }
+        if (row == 4) put(&r, 0, "Hold SUP for next page");
+    } else if (page == HMI_DIAG) {
+        if (row == 2) {
             put(&r, 0, "Frame:");
             put(&r, 8, !link->recent ? "--" : m->format.confirmed == 19 ? "19 bytes" : "10 bytes");
         }
-        if (row == 4) put(&r, 0, "USB CDC: READ ONLY");
-        if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
-        if (row == 7) {
+        if (row == 3) put(&r, 0, "USB CDC: READ ONLY");
+        if (row == 4) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
+        if (row == 5) {
             right_value(&r, "Uptime:", now / 1000u, 7, 0, "s", true, -1);
         }
-        if (row == 8) right_value(&r, "RX errors", link->losses > 999999999u ? 999999999u : link->losses, 9, 0, "", true, -1);
-        if (row == 9) right_value(&r, "RX timeout", link->timeouts > 99999999u ? 99999999u : link->timeouts, 8, 0, "", true, -1);
+        if (row == 6) right_value(&r, "RX errors", link->losses > 999999999u ? 999999999u : link->losses, 9, 0, "", true, -1);
+        if (row == 7) right_value(&r, "RX timeout", link->timeouts > 99999999u ? 99999999u : link->timeouts, 8, 0, "", true, -1);
     }
     return r;
 }

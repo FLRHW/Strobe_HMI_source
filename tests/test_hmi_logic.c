@@ -210,14 +210,31 @@ static void test_ui_navigation(void)
     assert(hmi_nav_button(&b,false,start+10u) == HMI_PRESS_NONE); /* bounce */
     assert(hmi_nav_button(&b,true,start+20u) == HMI_PRESS_NONE);
     assert(hmi_nav_button(&b,true,start+50u) == HMI_PRESS_NONE && b.down);
-    assert(hmi_nav_button(&b,true,start+1050u) == HMI_PRESS_NONE);
-    assert(hmi_nav_button(&b,false,start+1050u) == HMI_PRESS_NONE);
-    assert(hmi_nav_button(&b,false,start+1080u) == HMI_PRESS_LONG);
-    assert(hmi_nav_button(&b,false,start+2000u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,start+1019u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,start+1020u) == HMI_PRESS_LONG);
+    assert(hmi_nav_button(&b,true,start+5000u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,start+5010u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,start+5020u) == HMI_PRESS_NONE); /* release bounce */
+    assert(hmi_nav_button(&b,false,start+5030u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,start+5060u) == HMI_PRESS_NONE && !b.down);
+    b = (HmiNavButton){0};
     assert(hmi_nav_button(&b,true,2000u) == HMI_PRESS_NONE);
     assert(hmi_nav_button(&b,true,2030u) == HMI_PRESS_NONE);
     assert(hmi_nav_button(&b,false,2100u) == HMI_PRESS_NONE);
     assert(hmi_nav_button(&b,false,2130u) == HMI_PRESS_SHORT);
+    assert(hmi_nav_button(&b,false,2300u) == HMI_PRESS_NONE);
+    // A release just below threshold stays short despite release debounce.
+    assert(hmi_nav_button(&b,true,3000u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,3030u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,3999u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,3999u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,4029u) == HMI_PRESS_SHORT);
+    // If foreground sampling missed the threshold, classify on release.
+    assert(hmi_nav_button(&b,true,5000u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,true,5030u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,6100u) == HMI_PRESS_NONE);
+    assert(hmi_nav_button(&b,false,6130u) == HMI_PRESS_LONG);
+    assert(hmi_nav_button(&b,false,7000u) == HMI_PRESS_NONE);
     assert(hmi_page_next(HMI_HOME) == HMI_MEAS);
     assert(hmi_page_next(HMI_MEAS) == HMI_SETTINGS);
     assert(hmi_page_next(HMI_SETTINGS) == HMI_DIAG);
@@ -227,7 +244,10 @@ static void test_ui_navigation(void)
     assert(hmi_page_tap(HMI_HOME,120,276) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,120,275) == HMI_HOME);
     assert(hmi_page_tap(HMI_HOME,239,319) == HMI_DIAG);
-    assert(hmi_page_tap(HMI_SETTINGS,10,70) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,10,77) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_SETTINGS,10,78) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,239,101) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,10,102) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_CAL,10,300) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,240,300) == HMI_HOME);
     assert(hmi_page_tap(HMI_HOME,50,100) == HMI_HOME);

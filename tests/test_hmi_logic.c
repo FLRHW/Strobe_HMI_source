@@ -187,6 +187,24 @@ static void test_touch_cal(void)
 
 static void test_ui_navigation(void)
 {
+    char diag[HMI_DIAG_COLS + 1u];
+    assert(hmi_ui_diag_field(diag,"Frame:","19 bytes"));
+    assert(strcmp(diag,"Frame:    19 bytes   ") == 0);
+    assert(hmi_ui_diag_field(diag,"USB CDC:","READ ONLY"));
+    assert(strcmp(diag,"USB CDC: READ ONLY   ") == 0);
+    assert(hmi_ui_diag_field(diag,"Touch:","calibrated"));
+    assert(strcmp(diag,"Touch:  calibrated   ") == 0);
+    assert(hmi_ui_diag_field(diag,"Touch:","not cal."));
+    assert(strcmp(diag,"Touch:    not cal.   ") == 0);
+    assert(!hmi_ui_diag_field(diag,"Touch:","not calibrated"));
+    assert(hmi_ui_diag_count(diag,"RX errors:",0));
+    assert(strcmp(diag,"RX errors:       0   ") == 0);
+    assert(hmi_ui_diag_count(diag,"RX timeout:",123456));
+    assert(strcmp(diag,"RX timeout: 123456   ") == 0);
+    assert(hmi_ui_diag_count(diag,"RX timeout:",UINT32_MAX));
+    assert(strcmp(diag,"RX timeout: >99999   ") == 0);
+    assert(hmi_ui_diag_count(diag,"RX errors:",UINT32_MAX));
+    assert(strcmp(diag,"RX errors: >999999   ") == 0);
     char field[13];
     hmi_ui_number(field, 600, 4, 0, true, -1);
     assert(strcmp(field, " 600") == 0);

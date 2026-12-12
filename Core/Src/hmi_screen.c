@@ -132,12 +132,12 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             right_value(&r, "EST WIDTH", est, 6, 3, "ms", true, -1);
             r.color = est < width ? UI_WARN : UI_MUTED;
         }
-        if (row == 6 && hmi_est_width((uint32_t)p->requested[PERIOD], (uint32_t)p->requested[FREQUENCY]) < (uint32_t)p->requested[PERIOD]) {
+        if (row == 8 && hmi_est_width((uint32_t)p->requested[PERIOD], (uint32_t)p->requested[FREQUENCY]) < (uint32_t)p->requested[PERIOD]) {
             put(&r, 0, "WIDTH LIMITED (EST)");
             r.color = UI_WARN;
         }
-        if (row == 8) measured(&r, m, link, BUS);
-        if (row == 9) measured(&r, m, link, IPEAK);
+        if (row == 6) measured(&r, m, link, BUS);
+        if (row == 7) measured(&r, m, link, IPEAK);
     } else if (page == HMI_MEAS) {
         // Requested settings for context; this page remains read-only.
         if (row == 2) {
@@ -155,17 +155,17 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
-        if (row == 2) {
-            put(&r, 0, "Frame:");
-            put(&r, 8, !link->recent ? "--" : m->format.confirmed == 19 ? "19 bytes" : "10 bytes");
-        }
-        if (row == 3) put(&r, 0, "USB CDC: READ ONLY");
-        if (row == 4) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
+        if (row == 2)
+            (void)hmi_ui_diag_field(r.text, "Frame:", !link->recent ? "--" : m->format.confirmed == 19 ? "19 bytes" : "10 bytes");
+        if (row == 3)
+            (void)hmi_ui_diag_field(r.text, "USB CDC:", "READ ONLY");
+        if (row == 4)
+            (void)hmi_ui_diag_field(r.text, "Touch:", t.calibrated ? "calibrated" : "not cal.");
         if (row == 5) {
             right_value(&r, "Uptime:", now / 1000u, 7, 0, "s", true, -1);
         }
-        if (row == 6) right_value(&r, "RX errors", link->losses > 999999999u ? 999999999u : link->losses, 9, 0, "", true, -1);
-        if (row == 7) right_value(&r, "RX timeout", link->timeouts > 99999999u ? 99999999u : link->timeouts, 8, 0, "", true, -1);
+        if (row == 6) (void)hmi_ui_diag_count(r.text, "RX errors:", link->losses);
+        if (row == 7) (void)hmi_ui_diag_count(r.text, "RX timeout:", link->timeouts);
     }
     return r;
 }

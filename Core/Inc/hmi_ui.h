@@ -107,4 +107,41 @@ static inline void hmi_ui_number(char out[13], uint32_t value, uint8_t count,
     }
 }
 
+/* Diagnostic text shares the numeric right edge (column 17).
+ * Always preserve at least one blank between label and value. */
+#define HMI_DIAG_COLS 21u
+#define HMI_DIAG_VALUE_END 18u
+static inline bool hmi_ui_diag_field(char out[HMI_DIAG_COLS + 1u],
+                                    const char *label, const char *value)
+{
+    uint8_t l = 0, v = 0;
+    while (label[l] && l < HMI_DIAG_VALUE_END) ++l;
+    while (value[v] && v < HMI_DIAG_VALUE_END) ++v;
+    if (l + v >= HMI_DIAG_VALUE_END) return false;
+    for (uint8_t i = 0; i < HMI_DIAG_COLS; ++i) out[i] = ' ';
+    out[HMI_DIAG_COLS] = '\0';
+    for (uint8_t i = 0; i < l; ++i) out[i] = label[i];
+    for (uint8_t i = 0; i < v; ++i) out[HMI_DIAG_VALUE_END - v + i] = value[i];
+    return true;
+}
+
+/* Counters normally fit; explicitly show overflow rather than losing digits
+ * or overwriting the colon. ">" followed by nines is a display lower bound. */
+static inline bool hmi_ui_diag_count(char out[HMI_DIAG_COLS + 1u],
+                                    const char *label, uint32_t count)
+{
+    char value[13];
+    hmi_ui_number(value, count, 10, 0, true, -1);
+    uint8_t first = 0, l = 0;
+    while (value[first] == ' ') ++first;
+    while (label[l] && l < HMI_DIAG_VALUE_END) ++l;
+    if (l >= HMI_DIAG_VALUE_END - 2u) return false;
+    uint8_t room = (uint8_t)(HMI_DIAG_VALUE_END - l - 1u);
+    if (10u - first <= room) return hmi_ui_diag_field(out, label, value + first);
+    value[0] = '>';
+    for (uint8_t i = 1; i < room; ++i) value[i] = '9';
+    value[room] = '\0';
+    return hmi_ui_diag_field(out, label, value);
+}
+
 #endif

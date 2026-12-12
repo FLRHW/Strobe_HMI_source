@@ -1,6 +1,37 @@
 # Session state — Strobe HMI
 
-## Current status — Stage 2 USB/LED increment validated offline (2026-12-12)
+## Current status — Stage 2 touch/USB/LED implementation; bench validation in progress (2026-12-12)
+
+Working branch dev2; touch source candidate 463c2acc06b14203e7bbac7be9c8b948915e5f35, based on c246987cf11d91df364d4ac4ecfad68c7936fd0e, validated on dev2-check/stage2-touch before integration with this documentation-only commit. Obtain current HEAD with git rev-parse HEAD. Stage 1 accepted; H07 encoder acceleration deferred.
+
+### USB hardware results
+Owner initially reported no /dev/ttyACM* and picocom not installed. Replacing the USB cable resolved enumeration; /dev/ttyACM0 appeared. Owner prefers no package installs; Bash/stty testing succeeded:
+```bash
+stty -F /dev/ttyACM0 115200 raw -echo -hupcl
+exec 3<>/dev/ttyACM0
+printf 'STATUS\n' >&3
+read -r -t 3 response <&3
+echo "$response"
+exec 3>&-
+```
+Actual response: HMI1,419011,1,19,20,100,600,0,0,0,0,0,0
+PASS: CDC enumeration, STATUS request/reply and installed-board extended 19-byte telemetry detection. Requested width 20 us, frequency 1 Hz, supply 600 V; six reported measurements zero; recent telemetry flag 1. Exact flashed SHA and HV conditions not supplied. Do not infer safe output from telemetry. Invalid-input rejection, USB reconnect, stale telemetry query and LED timing not yet reported; no hardware test of new touch revision yet. No firmware enumeration fix needed based on observation.
+
+### H01 touch implementation
+Owner directed reuse of Desk Controller's similar module. Reference FLRHW/Desk_controller_source main Core/Src/touch.c and touch_calibration.c: XPT2046-compatible resistive controller, 12-bit samples, five-sample average after discarding first conversion, IRQ/pressure qualification and Q16 three-point affine transform. Assumed compatible fitted module; actual controller marking and jumper population unconfirmed. PA15 CS/PB4 IRQ, PB4 input pull-up configured in application, absent/open IRQ inactive. Shared SPI1 LCD prescaler changed DIV2 to DIV16 (75 to 9.375 MHz) matching Desk Controller; touch DIV128 (1.172 MHz), 8-bit RX FIFO threshold, previous LCD prescaler restored after touch. FIFO/BSY/OVR completion handling for CS/DC edges and shared-bus entry; bounded idle/byte-transfer waits. Init deferred until DMA idle; poll every 25 ms, skip busy LCD, diagnostic redraw limited to 100 ms. LCD and touch physical timing/regression pending.
+Hold touch for one second to enter calibration, release, then tap each of three + targets in sequence (top left, top right, bottom right), releasing after each. Require three nearby valid readings per target; 20-second timeout. Success displays TOUCH CAL OK, short taps display calibrated coordinates. Failure leaves previous valid transform unchanged. RAM only, lost on reset; persistence deferred to H28. Touch does not change requested settings. No new wire commands or encoder changes. Do not treat LED/touch as safety indicators.
+
+### Independent CI
+Run https://github.com/FLRHW/Strobe_HMI_source/actions/runs/48997521367 exact candidate 463c2acc06b14203e7bbac7be9c8b948915e5f35 SUCCESS. Native tests including affine transform normal/swapped axes and invalid inputs passed; full Arm GNU 14.3.Rel1 GCC 14.3.1 compile/link -O0/no LTO, zero compiler/linker warnings, zero artifacts, tracked-file check passed. FLASH 65,172/65,536 B (99.44%, 364 B free, +7,012 B vs USB/LED increment). SRAM 18,888/32,768 B (57.64%, 13,880 B free, +80 B). SRAM includes linker-reserved heap/stack. ST CubeIDE build may differ; verify clean build before flashing. Very limited flash margin: evaluate controlled optimization before further feature growth. No new compiled binaries.
+
+### Next actions
+1. Complete USB invalid-input/reconnect and LED tests. Confirm touch connections and validate calibration, coordinates and existing dashboard/encoder/communication regression. HV isolated, independent safeguards; S26 main-board fault unresolved, do not reproduce with HV enabled.
+2. Evaluate optimization before Stage 3; document settings, size and functional regression. Stage 2 remains open until agreed bench tests. H07 deferred; H09/H10 width-only and H56 unchanged. No main-board firmware changes.
+
+---
+
+
+## Previous status — Stage 2 USB/LED increment validated offline (2026-12-12)
 
 Working branch dev2; source candidate 160fcba1c2f5e74fc7db13342afdb7e29ca7d660 based on 24ce63857794ed90c2fbe56faec572e304b97fbd, validated on dev2-check/stage2-usb-led before integration with this documentation-only commit. Obtain exact HEAD with git rev-parse HEAD. Stage 1 accepted 10/10 owner functional checks. H07 encoder acceleration deferred because existing digit selection meets coarse/fine editing needs. H01 remains blocked by actual touch IC/module identification and fitted jumper confirmation.
 

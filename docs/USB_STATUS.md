@@ -17,3 +17,14 @@ Only STATUS is recognised; all other input ignored, no write/arm/start/stop/cont
 For Linux bench testing with HV isolated and independent safe conditions, use a data USB cable on the HMI port (not ST-LINK); confirm CDC enumerates /dev/ttyACM* and the HMI has its normal low-voltage power supply. Open a serial terminal at 115200 8N1, send STATUS followed by newline. Reopen and retry on disconnect. Check that arbitrary commands do not change requested values. USB and status LED require hardware validation.
 
 Status LED (active-low PA0): short 100 ms heartbeat each second when confirmed telemetry received within last 1000 ms; 250 ms on/250 ms off when waiting, stale or explicit receive loss. Off during early startup is not a safety signal. It indicates HMI telemetry reception only; never use to infer HV/output state.
+
+### No-install Linux test (owner verified)
+```bash
+stty -F /dev/ttyACM0 115200 raw -echo -hupcl
+exec 3<>/dev/ttyACM0
+printf 'STATUS\n' >&3
+read -r -t 3 response <&3
+echo "$response"
+exec 3>&-
+```
+Owner result on 2026-12-12: HMI1,419011,1,19,20,100,600,0,0,0,0,0,0. A replacement data cable resolved missing enumeration. Exact flashed SHA and HV conditions not reported. Do not use measurements to infer electrical safety.

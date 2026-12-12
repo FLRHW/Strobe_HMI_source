@@ -110,3 +110,6 @@ Additional known issues: see PROJECT_HANDOVER.md. No changes to main repositorie
 | H54 | In progress | Isolated pure helpers; hardware transport, input and display still in hmi.c; further modularisation and target build required. |
 | H55 | In progress / first offline tests passed | tests/test_hmi_logic.c exercises CRC, default TX, frame decoding and recovery, rollover, bounded parameter stepping. Expand tests for actual integration/input and both main-board variants. |
 | Stages 2–4 | Planned | H09/H10 now approved, duration wording only. |
+
+### Owner smoke-test update (2026-12-12)
+Owner reports dev2 firmware compiles and runs; exact local SHA, memory report and specific functional test results not provided. ST-LINK USB connection issue resolved. Stage 1 remains in progress; independent target build/size verification requested before future firmware integration, plus further modularisation and detailed hardware checks.

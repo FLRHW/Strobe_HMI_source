@@ -1,5 +1,11 @@
 # Session state — Strobe HMI
 
+## 2026-12-13 — intermittent measurement blank recurrence
+
+Owner reports one recurrence while changing requested frequency/duration; HMI DIAG RX errors displayed 1. This is evidence consistent with a transport-loss notification or peer boot-token change, rather than solely a main measurement-validity change. Counter baseline and RX timeout counter not explicitly reported; causality and exact loss type not established. Existing HMI loss callback increments RX errors and immediately invalidates snapshot; a subsequent accepted telemetry frame restores display. A CRC failure alone is counted separately at transport level and does not directly invoke the loss callback. Frequency/duration adjustment correlation is observed once, not proven causal. No firmware changes; retain issue open/monitor and incorporate into targeted pre-freeze transport/session conformance and HMI diagnostics work. No protocol field changes indicated by this evidence alone. If recurrent, capture RX error and timeout deltas and whether main uptime/boot token resets, using safe low-voltage testing only. No energized disconnection or deliberate reproduction on energized equipment.
+
+---
+
 ## 2026-12-13 — owner follow-up and proposed interface freeze gate
 
 Owner reports intermittent BUS/IPEAK blanks no longer reproducible, including after power off/on; normal behaviour observed. Park investigation until recurrence, not root-caused or closed. No firmware changes for this symptom. Existing diagnostics guidance retained. Preliminary paired communication/main functionality/capacitance acceptance and normal joint power cycle recorded; exact reset sequence, settings, duration and counter values not supplied.

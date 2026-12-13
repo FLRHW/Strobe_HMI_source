@@ -50,6 +50,7 @@ jobs:
           "$RUNNER_TEMP/test-hmi"
           gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_strobe_wire.c -o "$RUNNER_TEMP/test-wire"
           "$RUNNER_TEMP/test-wire"
+          python3 scripts/check_link_integration.py
 
       - name: Install pinned Arm GNU Toolchain
         shell: bash

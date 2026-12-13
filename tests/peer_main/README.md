@@ -1,0 +1,3 @@
+# Pinned main peer fixture
+
+Exact unmodified header copies from FLRHW/Strobe_main_source commit 4d0e7f79ff52d06ceb260c3d72bb75c60951b55e (draft B, CI run 49094929916). These are host-test inputs only, never added to target build. The actual main and HMI strobe_wire.h blob is identical at this baseline. CI checks all three Git blob hashes; optional --main points to an actual main checkout and compares all three bytes before running. Pinning allows offline and private-repo CI without cross-repo credentials. Update deliberately if main's pure request/estimate or shared codec changes; never hand-edit the fixture to make a test pass.

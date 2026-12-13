@@ -1,5 +1,11 @@
 # Stage 4A refinements — offline accepted
 
+## 2026-12-13 — Stage 4A final acceptance complete; owner hold before next firmware revision
+
+Owner confirms both previously outstanding encoder boundary hardware tests PASS: out-of-range full decimal steps leave supply voltage and pulse width unchanged. Together with the previous 11/13 results this closes the final v2.1.1 checklist at 13/13 PASS (source ab1fa7aa44990df63faa896a504babf530c8359d; exact CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49134758408). Stage 4A functional hardware acceptance complete; naturally occurring brief UART noise retention not re-observed in Stage 4A, previously passed on earlier recovery firmware, no intentional noise reproduction needed. This is not production safety qualification. Owner explicitly requests holding all firmware updates until further comments arrive. Queued SET/calibration wording and hitbox changes remain unimplemented; measured flash/font optimization and subsequent stages not started. No source changes or new build in this record. Main source and frozen wire unchanged.
+
+---
+
 ## 2026-12-13 — Stage 4A final hardware results and queued SET/calibration polish
 
 Owner reports 11/13 PASS on HMI v2.1.1 (source ab1fa7aa44990df63faa896a504babf530c8359d, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49134758408): 099.00 Hz hundreds decrement unchanged; 105.51 Hz tens decrement gives 95.51 Hz; 195.51 Hz tens increment gives 205.51 Hz; increasing frequency still reduces width as needed; 299.99 Hz local maximum; 999.999 ms local maximum at sufficiently low frequency; MAIN RANGE EXCEEDED absent and CFG REJECTED functional; calibration return wording correct; H suffix; touch navigation responsive; reported version 2.1.1. Not yet verified on hardware: out-of-range full encoder steps leave supply voltage unchanged; out-of-range full encoder steps leave pulse width unchanged. Both have offline regression coverage; not failures. Prior natural UART noise retention retest remains unobserved on Stage 4A, previously passed on pre-4A recovery firmware; do not deliberately induce noise. No new physical range or safety validation.

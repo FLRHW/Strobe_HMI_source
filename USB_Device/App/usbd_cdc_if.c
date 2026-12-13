@@ -22,7 +22,7 @@
 #include "usbd_cdc_if.h"
 
 /* USER CODE BEGIN INCLUDE */
-#include "hmi_status.h"
+#include "hmi_usb.h"
 #include "stm32g4xx.h"
 #include <string.h>
 
@@ -97,8 +97,9 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
-static HmiUsbParser status_parser;
-static volatile uint8_t status_requested;
+static HmiUsbCommand usb_parser;
+static volatile uint8_t usb_requests;
+static volatile uint32_t usb_epoch;
 static uint8_t line_coding[7] = {0x00, 0xC2, 0x01, 0x00, 0, 0, 8}; // 115200 8N1
 
 /* USER CODE END PRIVATE_VARIABLES */
@@ -158,8 +159,9 @@ USBD_CDC_ItfTypeDef USBD_Interface_fops_FS =
 static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
-  status_parser = (HmiUsbParser){0};
-  status_requested = 0;
+  usb_parser = (HmiUsbCommand){0};
+  usb_requests = 0;
+  ++usb_epoch;
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
@@ -174,8 +176,9 @@ static int8_t CDC_Init_FS(void)
 static int8_t CDC_DeInit_FS(void)
 {
   /* USER CODE BEGIN 4 */
-  status_parser = (HmiUsbParser){0};
-  status_requested = 0;
+  usb_parser = (HmiUsbCommand){0};
+  usb_requests = 0;
+  ++usb_epoch;
   return (USBD_OK);
   /* USER CODE END 4 */
 }
@@ -272,7 +275,10 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
   for (uint32_t i = 0; i < *Len; ++i) {
-    if (hmi_usb_feed(&status_parser, Buf[i])) status_requested = 1;
+    uint8_t cmd=hmi_usb_command(&usb_parser,Buf[i]);
+    /* Last START/STOP wins, even within a single USB receive packet. */
+    if(cmd&(HU_START|HU_STOP))usb_requests&=(uint8_t)~(HU_START|HU_STOP);
+    usb_requests|=cmd;
   }
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
@@ -339,12 +345,13 @@ static int8_t CDC_TransmitCplt_FS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
 }
 
 /* USER CODE BEGIN PRIVATE_FUNCTIONS_IMPLEMENTATION */
-uint8_t CDC_TakeStatusRequest(void)
+uint8_t CDC_TakeUsbRequests(uint32_t *epoch)
 {
   uint32_t primask = __get_PRIMASK();
   __disable_irq();
-  uint8_t requested = status_requested;
-  status_requested = 0;
+  uint8_t requested = usb_requests;
+  usb_requests = 0;
+  *epoch=usb_epoch;
   __set_PRIMASK(primask);
   return requested;
 }

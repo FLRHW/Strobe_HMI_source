@@ -164,9 +164,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     if (page == HMI_UNLOCK) {
         if (row == 0) put(&r, 1, "UNLOCK PARAMETERS");
         if (row == 3) put(&r, 0, "Allow setpoint edits?");
-        if (row == 5) { put(&r, 0, "Tap WIDTH: confirm"); r.color = UI_INSTRUCTION; }
+        if (row == 5) { put(&r, 0, "Tap WIDTH to confirm"); r.color = UI_INSTRUCTION; }
         if (row == 6) { put(&r, 0, "Tap SUP to cancel"); r.color = UI_INSTRUCTION; }
-        if (row == 8) { put(&r, 0, "Edit lock only"); r.color = UI_INSTRUCTION; }
         return r;
     }
     if (page == HMI_CAL) {

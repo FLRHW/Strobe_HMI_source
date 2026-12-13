@@ -19,6 +19,7 @@
 #include "hmi_uart.h"
 #include "hmi_screen.h"
 #include "hmi_status.h"
+#include "hmi_usb.h"
 #include "hmi_telemetry_view.h"
 #include "hmi_touch.h"
 #include "usbd_cdc_if.h"
@@ -139,12 +140,40 @@ static void service_status(uint32_t now) {
     if (hmi_led_on(&link_status, now)) LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_0);
     else LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
 
-    // Read-only request. Coalesced requests or USB busy are handled by host retry.
-    if (CDC_TakeStatusRequest()) {
-        char line[HMI_STATUS_CAPACITY];
-        uint16_t len = hmi_status_line(line, now, &link_status, &parameters, &measurements);
-        (void)CDC_Transmit_FS((uint8_t *)line, len);
+    /* Coalesced read queries have priority; no waits, no unbounded backlog.
+     * Streaming has a five-second renewable lease and resets on USB reinit. */
+    static uint32_t last_epoch,lease,last_stream,last_try,seq,dropped;
+    static bool streaming;
+    static uint8_t pending;
+    uint32_t epoch;
+    uint8_t cmd=CDC_TakeUsbRequests(&epoch);
+    if(epoch!=last_epoch){last_epoch=epoch;streaming=false;pending=0;}
+    if(cmd&HU_STOP)streaming=false;
+    if(cmd&HU_START){if(!streaming)last_stream=now-50u;streaming=true;lease=now;}
+    pending|=cmd&63u;
+    if(streaming&&hmi_elapsed(now,lease,5000u))streaming=false;
+    if(!hmi_elapsed(now,last_try,10u))return;
+    bool due=streaming&&hmi_elapsed(now,last_stream,50u);
+    if(!pending&&!due)return;
+    last_try=now;
+    char line[HMI_USB_CAPACITY];
+    uint16_t len=0;
+    uint8_t selected=(uint8_t)(pending&((uint8_t)(0u-pending)));
+    if(selected==HU_STATUS)len=hmi_status_line(line,now,&link_status,&parameters,&measurements);
+    else if(selected==HU_INFO||selected==HU_DIAG){
+        HmiLinkDiagnostics d;
+        hmi_uart_diagnostics(&d,now);
+        len=selected==HU_INFO?hu_info(line,&d):hu_diag(line,now,dropped,&link_status,&d,&encoder_diag);
+    }else if(selected==HU_HELP){
+        static const char help[]="HELP2,STATUS,INFO,MEAS,CONFIG,DIAG,STREAM START,STREAM STOP,HELP\r\n";
+        memcpy(line,help,sizeof help);len=sizeof help-1u;
+    }else{
+        len=hu_snapshot(line,now,++seq,dropped,&link_status,&parameters,&measurements,
+            hmi_uart_current_request(parameters.requested,parameters.capacitance_uF));
     }
+    if(due){last_stream=now;if(selected)++dropped;}
+    if(CDC_Transmit_FS((uint8_t *)line,len)==USBD_OK)pending&=(uint8_t)~selected;
+    else if(!selected)++dropped;
 }
 
 static void reset_ui_input(void)

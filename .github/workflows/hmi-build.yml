@@ -50,6 +50,8 @@ jobs:
           "$RUNNER_TEMP/test-hmi"
           gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_fonts.c Core/Src/fonts.c -o "$RUNNER_TEMP/test-fonts"
           "$RUNNER_TEMP/test-fonts"
+          gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_usb.c -o "$RUNNER_TEMP/test-usb"
+          "$RUNNER_TEMP/test-usb"
           gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_strobe_wire.c -o "$RUNNER_TEMP/test-wire"
           "$RUNNER_TEMP/test-wire"
           python3 scripts/check_link_integration.py

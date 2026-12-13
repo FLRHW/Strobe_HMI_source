@@ -80,7 +80,7 @@ static void requested(UiRow *r, const HmiParameters *p, uint8_t ch, uint32_t now
 
 static void measured(UiRow *r,const HmiMeasurements *m,const HmiLinkStatus *link,uint8_t id)
 {
-    static const char *const labels[]={"BUS","POWER","IPEAK","ENERGY","BRES","VCOL ON","VCOL OFF","VIN","IIN","VOUT","IOUT","WIDTH","FREQ"};
+    static const char *const labels[]={"BUS","POWER","IPEAK","ENERGY","BRES","VCOL ON","VCOFF","VIN","IIN","VOUT","IOUT","WIDTH","FREQ"};
     HmiReading v=hmi_view_reading(m,link,id);
     const char *label=labels[id];
     char tagged[13];uint8_t n=(uint8_t)strlen(label);
@@ -101,7 +101,7 @@ static void sample_age(UiRow *r,const HmiMeasurements *m,const HmiLinkStatus *l,
 {
     uint32_t age=0;bool valid=hmi_view_age(m,l,now,supply,&age);
     /* 0.1 s display granularity; no pulse-age timeout because 0.05 Hz is legal. */
-    right_value(r,supply?"SUP AGE":"PULSE AGE",age/100u,8,1,"s",valid,-1);
+    right_value(r,supply?"SUP AGE":"PULS AGE",age/100u,8,1,"s",valid,-1);
     r->color=UI_MUTED;
 }
 static void configured(UiRow *r,const HmiMeasurements *m,const HmiLinkStatus *l,uint8_t i)
@@ -135,7 +135,7 @@ static void version_field(UiRow *r,const char *label,const uint8_t v[3],bool val
         for(uint8_t j=0;j<3u;++j)if(part[j]!=' ')field[n++]=part[j];
         if(i!=2u)field[n++]='.';
     }
-    field[n]=0;(void)hmi_ui_diag_field(r->text,label,valid?field:"--");
+    field[n]=0;put(r,0,label);put(r,(uint8_t)(UI_COLS-(valid?n:2u)),valid?field:"--");
 }
 
 static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,

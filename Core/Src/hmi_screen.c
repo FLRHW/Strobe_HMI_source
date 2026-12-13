@@ -153,7 +153,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             right_value(&r,accepted?"CAP MATCH":"CAP MAIN",c,5,0,"\xb5" "F",valid,-1);
             r.color=accepted?UI_MEASUREMENT:UI_WARN;
         }
-        if (page == HMI_HOME || page == HMI_MEAS || page == HMI_DIAG) {
+        if (page == HMI_DIAG) {
             put(&r, 0, link->recovering ? "RX RECOVERING" : "RX");
             r.color = link->recent && !link->recovering ? UI_RX_RECENT : UI_RX_STALE;
         }

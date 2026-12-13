@@ -1,5 +1,11 @@
 # Feature backlog — Strobe HMI
 
+## 2026-12-13 — Stage 4B and GUI v0.1.0 initial hardware acceptance complete
+
+Owner reports 14/14 PASS: GUI dependency check, demo launch, all four tabs, demo live graphs/time-window selection, demo CSV logging, HMI v2.1.3 flash/startup, UNLOCK PARAMETERS wording, physical USB connection, measurements/requested/reported configuration matching HMI, SIM/EST/unavailable distinction, diagnostic counters and firmware versions, actual USB CSV logging, satisfactory HMI touch/encoder responsiveness while streaming, USB disconnect/reconnect. Initial scoped functional acceptance complete for HMI Stage 4B and GUI v0.1.0. Existing owner Linux dependencies sufficient; no new package installation reported. Exact flashed SHA inferred from agreed revision, not read back. Accepted HMI source 59e1bd7fe6e95a9f44049cf2be7693c9012e23b4, CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49153314908; GUI source import 83d9fd07f761029c5862fe5c8ec19804b2adfad7, docs head 4d48bc2917c7adbee29d909ae8a9cf04cafa535e. HMI FLASH 54252/63488 B (9236 free), static SRAM 20608/32768 B (12160 free). Main source and frozen wire unchanged. No exhaustive USB throughput, disk-stall, lease-expiry, every-pulse capture, deliberate noise, protection or production safety qualification inferred. Prior natural UART transient retention remains previously observed on recovery firmware, not newly demonstrated. GUI remains read-only. Next discuss Stage 4D HMI history/graphs/statistics, Stage 4E persistence/presets, and H40 control preparation before main phase. Owner has provided test results, not authorised a new source increment; record documentation only, await explicit direction.
+
+---
+
 ## 2026-12-13 — GUI repository access resolved
 
 Owner requests GUI development on `dev2`. GitHub integration write access now granted. FLRHW/Strobe_GUI `dev2` initial v0.1.0 source import `83d9fd07f761029c5862fe5c8ec19804b2adfad7`; all 12 blobs verified against the supplied ZIP. Documentation head `4d48bc2917c7adbee29d909ae8a9cf04cafa535e`; `main` initial README only. Core tests rerun 5/5 PASS, Python compileall PASS; Qt rendering and actual USB still await owner testing. This supersedes earlier 403/uncommitted GUI notes. No firmware source changes or reflash requirement from this documentation update.

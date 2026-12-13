@@ -1,5 +1,11 @@
 # Session state — Strobe HMI
 
+## 2026-12-13 — owner hardware check of HMI recovery/startup update
+
+Owner reports new firmware: Invalid B/I still 4; remaining diagnostics zero, OK or counting normally. This is preliminary evidence the startup ring-full/loss issue has been eliminated (owner did not enumerate each counter). Invalid B/I counts accepted telemetry frames lacking either genuine BUS or IPEAK validity bit, not ADC fault events; four startup frames before first coherent pulse acquisition are plausible, not confirmed by trace. At nominal 20 Hz four frames correspond to about 200 ms of telemetry, not necessarily time since power-on. If count remains at four while measurements are valid, no change warranted; monitor for increments after startup. Transient NE recovery not yet hardware-confirmed; no new firmware changes or tests. Formal interface freeze gate remains pending.
+
+---
+
 ## 2026-12-13 — approved HMI recovery/startup firmware integrated (offline acceptance)
 
 Owner agreed transient-loss handling because noise event infrequent/difficult to reproduce. HMI source 55622babb7562e9f6c13123f2639d7b267054f4b on dev2-check/rxrecover; exact CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49102703300 completed success, native ASan/UBSan + full pinned ARM build/link, zero compiler/linker warnings, tracked-file check passed. FLASH 54,912/63,488 B (86.49%, 8,576 free, +176 vs diagnostic build); SRAM 20,504/32,768 B (62.57%, 12,264 free, unchanged). Calibration page no ELF load overlap. Static RAM not peak stack. Fast-forwarded verified candidate to dev2; shared strobe_wire.h ec9f8e6e09822db8bf38ccfa4ef6d2dbcbfe982e still identical. No main source change, no protocol field/rate/baud changes, no generated binaries.

@@ -1,5 +1,11 @@
 # Session state — Strobe HMI
 
+## 2026-12-13 — second RX loss during frequency change
+
+Owner reports second brief measurement blank while changing frequency, HMI RX errors now 2 (previous report 1). Recurrence and counter increment strengthen transport-loss/peer boot change hypothesis; exact cause not confirmed. Frequency changes common to both reports. Promote from parked to active targeted investigation before interface freeze. Prioritise HMI-only diagnostic instrumentation to distinguish UART ORE/FE/NE/PE, RX DMA TE, TX DMA TE, ring overflow, peer boot changes, CRC/frame errors and timeouts, without changing packet layout or masking invalid measurements. Review HMI ISR priorities and DMA rearm latency and foreground receive service; main timer update/TX timing correlation remains to investigate. No source changes or new tests performed. Safe isolated low-voltage test only; no energized disconnect or deliberate fault injection on operating equipment.
+
+---
+
 ## 2026-12-13 — intermittent measurement blank recurrence
 
 Owner reports one recurrence while changing requested frequency/duration; HMI DIAG RX errors displayed 1. This is evidence consistent with a transport-loss notification or peer boot-token change, rather than solely a main measurement-validity change. Counter baseline and RX timeout counter not explicitly reported; causality and exact loss type not established. Existing HMI loss callback increments RX errors and immediately invalidates snapshot; a subsequent accepted telemetry frame restores display. A CRC failure alone is counted separately at transport level and does not directly invoke the loss callback. Frequency/duration adjustment correlation is observed once, not proven causal. No firmware changes; retain issue open/monitor and incorporate into targeted pre-freeze transport/session conformance and HMI diagnostics work. No protocol field changes indicated by this evidence alone. If recurrent, capture RX error and timeout deltas and whether main uptime/boot token resets, using safe low-voltage testing only. No energized disconnection or deliberate reproduction on energized equipment.

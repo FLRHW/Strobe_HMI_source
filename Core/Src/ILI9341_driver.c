@@ -228,31 +228,38 @@ void ILI9341_DrawStringDot(uint16_t x, uint16_t y, const char* str, uint8_t dec_
 
 /* Render the complete rectangular strip, including blank margins. The existing
  * single-row DMA buffer can hold up to DISPWIDTH * CHARHEIGHT pixels. */
-void ILI9341_DrawCenteredD(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
-    const char *str, uint16_t colour, uint16_t bg)
+void ILI9341_DrawCenteredSliceD(uint16_t x,uint16_t y,uint16_t width,uint16_t height,
+    uint16_t offset_y,uint16_t rows,const char *str,uint16_t colour,uint16_t bg)
 {
     if (!width || height < CHARHEIGHT || x + width > DISPWIDTH || y + height > DISPHEIGHT ||
-        (uint32_t)width * height > sizeof areabuff / 2u) return;
-    uint16_t len = 0;
-    if (str) while (len < width / CHARWIDTH && str[len]) ++len;
-    uint16_t text_width = len * CHARWIDTH;
-    uint16_t left = (width - text_width) / 2u;
-    uint16_t top = (height - CHARHEIGHT) / 2u;
+        !rows || offset_y + rows > height || (uint32_t)width * rows > sizeof areabuff / 2u) return;
+    const uint16_t *glyph[DISPWIDTH/CHARWIDTH];
+    uint16_t len=0;
+    if(str) while(len<width/CHARWIDTH && str[len]){
+        glyph[len]=font_glyph((uint8_t)str[len]);++len;
+    }
+    uint16_t text_width=len*CHARWIDTH;
+    uint16_t left=(width-text_width)/2u,top=(height-CHARHEIGHT)/2u;
     while (DMA1_Channel2->CCR & DMA_CCR_EN) { }
-    for (uint16_t row = 0; row < height; ++row) {
-        for (uint16_t col = 0; col < width; ++col) {
-            uint16_t pixel = bg;
-            if (row >= top && row < top + CHARHEIGHT && col >= left && col < left + text_width) {
-                uint16_t offset = col - left;
-                if (font11x23[(uint8_t)str[offset / CHARWIDTH]][row-top] & (1u << (15u - offset % CHARWIDTH)))
-                    pixel = colour;
+    for(uint16_t row=0;row<rows;++row){
+        uint16_t logical_y=row+offset_y;
+        for(uint16_t col=0;col<width;++col){
+            uint16_t pixel=bg;
+            if(logical_y>=top && logical_y<top+CHARHEIGHT && col>=left && col<left+text_width){
+                uint16_t offset=col-left;
+                if(glyph[offset/CHARWIDTH][logical_y-top] & (1u<<(15u-offset%CHARWIDTH)))pixel=colour;
             }
-            uint16_t i = 2u * (row * width + col);
-            areabuff[i] = pixel >> 8;
-            areabuff[i+1u] = pixel & 0xffu;
+            uint16_t i=2u*(row*width+col);
+            areabuff[i]=pixel>>8;areabuff[i+1u]=pixel&0xffu;
         }
     }
-    drawD(x, y, width, height);
+    drawD(x,y+offset_y,width,rows);
+}
+
+void ILI9341_DrawCenteredD(uint16_t x,uint16_t y,uint16_t width,uint16_t height,
+    const char *str,uint16_t colour,uint16_t bg)
+{
+    ILI9341_DrawCenteredSliceD(x,y,width,height,0,height,str,colour,bg);
 }
 
 // Creates line buffer, x and y only used to pass to the drawing function
@@ -274,7 +281,7 @@ void ILI9341_DrawStringD(uint16_t x, uint16_t y, const char* str, uint16_t colou
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
     	for(uint16_t col = 0; col < totcols; col++) {
-    		bitmap = font11x23[(uint8_t)str[cntchar]];
+    		bitmap = font_glyph((uint8_t)str[cntchar]);
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
             	areabuff[2 * (row * totcols + col)] = (colour >> 8);
@@ -310,7 +317,7 @@ void ILI9341_DrawStringNoDMA(uint16_t x, uint16_t y, const char* str, uint16_t c
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
     	for(uint16_t col = 0; col < totcols; col++) {
-    		bitmap = font11x23[(uint8_t)str[cntchar]];
+    		bitmap = font_glyph((uint8_t)str[cntchar]);
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
             	areabuff[2 * (row * totcols + col)] = (color >> 8);
@@ -395,7 +402,7 @@ void draw(uint16_t x, uint16_t y, uint8_t len) {
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
     	for(uint8_t col = 0; col < CHARWIDTH*len; col++) {
-    		bitmap = font11x23[*(str+cntchar)];
+    		bitmap = font_glyph((uint8_t)str[cntchar]);
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
 //                ILI9341_SPI_Send(color >> 8);   // High byte
@@ -440,7 +447,7 @@ void ILI9341_DrawStringD_BKP(uint16_t x, uint16_t y, uint8_t* str, uint16_t colo
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
     	for(uint8_t col = 0; col < CHARWIDTH*len; col++) {
-    		bitmap = font11x23[*(str+cntchar)];
+    		bitmap = font_glyph((uint8_t)str[cntchar]);
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
 //                ILI9341_SPI_Send(color >> 8);   // High byte
@@ -542,7 +549,7 @@ void ILI9341_DrawStringDbkp2(uint16_t x, uint16_t y, uint8_t* str, uint16_t colo
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
     	for(uint8_t col = 0; col < CHARWIDTH*len; col++) {
-    		bitmap = font11x23[*(str+cntchar)];
+    		bitmap = font_glyph((uint8_t)str[cntchar]);
             bits = bitmap[row];
             if(bits & (1<<(15-ccol))) {
                 ILI9341_SPI_Send(color >> 8);   // High byte
@@ -576,7 +583,7 @@ void ILI9341_DrawStringDBKP(uint16_t x, uint16_t y, uint8_t* str, uint16_t color
     for(uint8_t row = 0; row < CHARHEIGHT; row++) {
         cntchar = 0;
     	for(uint8_t col = 0; col < CHARWIDTH*len; col++) {
-    		bitmap = font11x23[*(str+cntchar)];
+    		bitmap = font_glyph((uint8_t)str[cntchar]);
             bits = bitmap[row];
         	if(bits & (1<<(15-ccol))) {
                 ILI9341_WriteData16(color);
@@ -634,7 +641,7 @@ void ILI9341_Init(void) {
 /*
 // Draw a single character
 void ILI9341_DrawChar(uint16_t x, uint16_t y, uint16_t c, uint16_t color, uint16_t bg) {
-    const uint16_t* bitmap = font11x23[c];
+    const uint16_t* bitmap = font_glyph(c);
     ILI9341_SetAddress(x, y, x + charwidth - 1, y + charheight - 1);
     for(uint8_t row = 0; row < charheight; row++) {
         uint16_t bits = bitmap[row];
@@ -679,7 +686,7 @@ void ILI9341_DrawStringD_BKP(uint16_t x, uint16_t y, const uint8_t* str, uint16_
     for(uint8_t row = 0; row < charheight; row++) {
         currchar = str;
     	for(uint8_t col = 0; col < charwidth*len; col++) {
-    		bitmap = font11x23[*currchar];
+    		bitmap = font_glyph((uint8_t)*currchar);
             bits = bitmap[row];
         	if(bits & (1<<(15-ccol))) {
                 ILI9341_WriteData16(color);
@@ -724,7 +731,7 @@ SPI_ISR (void)
 
 void ILI9341_DrawString(uint16_t x, uint16_t y, const char* str, uint16_t color, uint16_t bg) {
     while(*str) {
-    	const uint16_t* bitmap = font11x23[*str];
+    	const uint16_t* bitmap = font_glyph((uint8_t)*str);
 		x0 = x;
 		y0 = y;
 		x1 = x + charwidth - 1;
@@ -842,7 +849,7 @@ void ILI9341_DrawString(uint16_t x, uint16_t y, const char* str, uint16_t color,
         ILI9341_DrawChar(x, y, *str, color, bg);
         //------------------------
         void ILI9341_DrawChar(uint16_t x, uint16_t y, uint16_t c, uint16_t color, uint16_t bg) {
-            const uint16_t* bitmap = font11x23[c];
+            const uint16_t* bitmap = font_glyph(c);
             ILI9341_SetAddress(x, y, x + charwidth - 1, y + charheight - 1);
             //------------------------
             void ILI9341_SetAddress(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
@@ -1072,7 +1079,7 @@ void ILI9341_DrawString(uint16_t x, uint16_t y, const char* str, uint16_t color,
 
 
 	while(*str) {
-        const uint16_t* bitmap = font11x23[*str];
+        const uint16_t* bitmap = font_glyph((uint8_t)*str);
 
         x1 = x + charwidth - 1;
         y1 = y + charheight - 1;

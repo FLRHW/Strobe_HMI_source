@@ -22,6 +22,7 @@
 #define UI_RX_RECENT GREEN
 #define UI_RX_STALE YELLOW
 #define UI_TAB 0x2945u
+#define UI_SET_BUTTON 0x2a2au /* blue-grey approved mock-up */
 #define UI_ACTIVE_TAB 0x0473u
 #define UI_KEY_ALT 0x18e3u
 #define UI_KEY_CONFIRM 0x0473u
@@ -45,6 +46,7 @@ static uint8_t key_segment;
 static bool key_header_valid[3];
 static HmiAckNotice ack_notice;
 static bool home_ack_visible;
+static bool settings_half; /* finish same cached label/color across two DMA strips */
 
 static void put(UiRow *r, uint8_t col, const char *s)
 {
@@ -153,13 +155,6 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     r.text[UI_COLS] = '\0';
     if (row == 11) return r; /* navigation has its own colored segments */
     if (row == 10) {
-        if(page==HMI_SETTINGS){
-            bool valid=link->recent&&(m->wire_payload[23]&64u);
-            uint16_t c=sw_get16(m->wire_payload+108);
-            bool accepted=valid&&!link->recovering&&(m->wire_payload[23]&128u)&&c==p->capacitance_uF;
-            right_value(&r,accepted?"CAP MATCH":"CAP MAIN",c,5,0,"\xb5" "F",valid,-1);
-            r.color=accepted?UI_MEASUREMENT:UI_WARN;
-        }
         if (page == HMI_DIAG) {
             put(&r, 0, link->recovering ? "RX RECOVERING" : "RX");
             r.color = link->recent && !link->recovering ? UI_RX_RECENT : UI_RX_STALE;
@@ -170,7 +165,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 0) put(&r, 1, "UNLOCK PARAMETERS");
         if (row == 3) put(&r, 0, "Allow setpoint edits?");
         if (row == 5) { put(&r, 0, "Tap WIDTH: confirm"); r.color = UI_INSTRUCTION; }
-        if (row == 6) { put(&r, 0, "Tap SUP: cancel"); r.color = UI_INSTRUCTION; }
+        if (row == 6) { put(&r, 0, "Tap SUP to cancel"); r.color = UI_INSTRUCTION; }
         if (row == 8) { put(&r, 0, "Edit lock only"); r.color = UI_INSTRUCTION; }
         return r;
     }
@@ -182,7 +177,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 r.color = UI_WARN;
             }
             if (row == 3) put(&r, 1, "TAP + THEN RELEASE");
-            if (row == 5) put(&r, 1, "Short SUP: cancel");
+            if (row == 5) put(&r, 1, "Tap SUP to cancel");
             if (row == 7) { put(&r, 1, "Isolate HV for cal"); r.color = UI_INSTRUCTION; }
         } else {
             if (row == 3) {
@@ -253,19 +248,21 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             }
         }
     } else if (page == HMI_SETTINGS) {
-        if (row == 2) { put(&r, 0, "Tap SUP: calibrate"); r.color = UI_INSTRUCTION; }
-        if (row == 4) { right_value(&r,"CAP REQ",p->capacitance_uF,5,0,"\xb5" "F",true,-1); r.color=UI_SETPOINT; }
-        if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
-        if (row == 6 && t.calibrated&&!t.saved) {
-            put(&r, 0, "Not saved (RAM)");r.color=UI_WARN;
-        }
-        if (row == 7) {
-            put(&r, 0, p->locked ? "PARAM LOCK: ON" : "PARAM LOCK: OFF");
-            r.color = p->locked ? UI_WARN : UI_TITLE;
-        }
-        if (row == 8) {
-            put(&r, 0, p->locked ? "Tap WIDTH: unlock" : "Tap WIDTH: lock");
-            r.color = UI_INSTRUCTION;
+        /* Button labels are zero-terminated, not padded row strings. */
+        memset(r.text,0,sizeof r.text);
+        if(row==1){
+            put(&r,0,"CALIBRATE TOUCH");
+            r.color=t.calibrated&&t.saved?UI_MEASUREMENT:UI_WARN;
+        }else if(row==2){
+            put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");
+            r.color=p->locked?UI_WARN:UI_TITLE;
+        }else if(row==3){
+            char field[13];hmi_ui_number(field,p->capacitance_uF,5,0,true,-1);
+            const char *v=field;while(*v==' ')++v;
+            put(&r,0,"CAPACITANCE: ");put(&r,13,v);
+            put(&r,(uint8_t)(13u+strlen(v))," \xb5" "F");
+            uint8_t state=hmi_cap_state(m,link,p,request_id);
+            r.color=state==HCAP_ACCEPTED?UI_MEASUREMENT:state==HCAP_WAIT?UI_SETPOINT:UI_WARN;
         }
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
@@ -420,14 +417,16 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
     if(page==HMI_DIAG)key=(uint8_t)(30u+diag_tab);
     if(page==HMI_MEAS)key=(uint8_t)(40u+meas_tab);
     if (key != previous_view) {
-        if (page == HMI_KEYPAD || last_page == HMI_KEYPAD) {
+        if (page == HMI_KEYPAD || last_page == HMI_KEYPAD ||
+            (page!=last_page&&(page==HMI_SETTINGS||last_page==HMI_SETTINGS))) {
             clear_pending = true;
             clear_y = 0;
         }
         key_segment = 0;
         memset(key_header_valid, 0, sizeof key_header_valid);
         previous_view = key;
-        pending = 0x0fffu;
+        pending = page==HMI_SETTINGS?0x080fu:0x0fffu;
+        settings_half=false;
         cursor = 0;
         nav_changed = true;
         nav_segment = 0;
@@ -453,7 +452,23 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
             }
             continue;
         }
+        if(page==HMI_SETTINGS && row>=4u)continue;
         UiRow r = row_for(page,row,p,m,link,t,enc,diag,diag_tab,meas_tab,request_id,now);
+        if(page==HMI_SETTINGS&&row>=1u&&row<=3u){
+            /* Full-width button does not fit the row DMA buffer. Split into
+             * two 19-row strips; no new pixel buffer or blocking multi-draw. */
+            if(settings_half || (pending&bit) || cache[row].color!=r.color ||
+                memcmp(cache[row].text,r.text,UI_COLS)){
+                if(!settings_half)cache[row]=r;
+                ILI9341_DrawCenteredSliceD(HMI_SET_X,HMI_CAL_BUTTON_Y+(row-1u)*HMI_SET_PITCH,
+                    HMI_SET_WIDTH,HMI_SET_HEIGHT,settings_half?HMI_SET_HEIGHT/2u:0u,
+                    HMI_SET_HEIGHT/2u,cache[row].text,cache[row].color,UI_SET_BUTTON);
+                if(settings_half){settings_half=false;pending&=(uint16_t)~bit;}
+                else {settings_half=true;cursor=row;}
+                break;
+            }
+            continue;
+        }
         if ((pending & bit) || cache[row].color != r.color ||
             cache[row].underline != r.underline || memcmp(cache[row].text,r.text,UI_COLS)) {
             uint16_t y = (uint16_t)(UI_Y+UI_PITCH*row);

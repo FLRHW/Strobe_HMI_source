@@ -204,7 +204,7 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         else if (key == HMI_KEY_APPLY) confirm_unlock(now);
         return;
     }
-    if(page==HMI_SETTINGS&&touch.x<240u&&touch.y>=HMI_CAP_Y&&touch.y<HMI_CAP_END){
+    if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAP_Y)){
         if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);
         return;
     }

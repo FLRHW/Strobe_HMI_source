@@ -79,6 +79,15 @@ static inline uint8_t hmi_view_ack(const HmiMeasurements *m,const HmiLinkStatus 
     if(q[20]==2)return q[21]==0&&width==req?HA_CONFIGURED:HA_MISMATCH;
     return q[21]==1u&&width>=10u&&width<req?HA_LIMITED:HA_MISMATCH;
 }
+/* Color describes the current requested tuple's acknowledgement, not physical
+ * capacitance verification. Pending/wait only when link is fresh. */
+enum { HCAP_WAIT, HCAP_ACCEPTED, HCAP_UNCONFIRMED };
+static inline uint8_t hmi_cap_state(const HmiMeasurements *m,const HmiLinkStatus *l,
+                                    const HmiParameters *p,uint32_t id){
+    uint8_t a=hmi_view_ack(m,l,p,id);
+    return a==HA_CONFIGURED||a==HA_LIMITED?HCAP_ACCEPTED:
+           a==HA_WAIT||a==HA_PENDING?HCAP_WAIT:HCAP_UNCONFIRMED;
+}
 static inline bool hmi_view_config(const HmiMeasurements *m,const HmiLinkStatus *l,
                                   uint8_t index,uint32_t *value){
     if(index>3||!hmi_view_fresh(m,l))return false;

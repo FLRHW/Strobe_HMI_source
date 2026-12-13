@@ -58,6 +58,8 @@ void drawTrace(uint16_t x, uint16_t y, uint16_t colour);
 void eraseTrace (uint16_t x, uint16_t y, uint16_t xf, uint16_t colour);
 void ILI9341_DrawStringDot(uint16_t x, uint16_t y, const char* str, uint8_t dec_sep, uint16_t color, uint16_t bg);
 void ILI9341_DrawStringNoDMA(uint16_t x, uint16_t y, const char* str, uint16_t color, uint16_t bg);
+void ILI9341_DrawCenteredSliceD(uint16_t x,uint16_t y,uint16_t width,uint16_t height,
+    uint16_t offset_y,uint16_t rows,const char *str,uint16_t colour,uint16_t bg);
 void ILI9341_DrawCenteredD(uint16_t x, uint16_t y, uint16_t width, uint16_t height, const char *str, uint16_t colour, uint16_t bg);
 void ILI9341_DrawStringD(uint16_t x, uint16_t y, const char* str, uint16_t color, uint16_t bg);
 //void ILI9341_DrawChar(uint16_t x, uint16_t y, uint16_t c, uint16_t color, uint16_t bg);

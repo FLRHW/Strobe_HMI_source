@@ -9,10 +9,18 @@ typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_BUTTON_DEBOUNCE_MS 30u
 #define HMI_NAV_Y 276u
 #define HMI_NAV_HEIGHT 44u
-#define HMI_CAL_BUTTON_Y 54u
-#define HMI_CAL_BUTTON_END 78u
-#define HMI_LOCK_Y 174u
-#define HMI_LOCK_END 222u
+#define HMI_SET_X 4u
+#define HMI_SET_WIDTH 232u
+#define HMI_SET_HEIGHT 38u
+#define HMI_SET_PITCH 42u
+#define HMI_CAL_BUTTON_Y 38u
+#define HMI_CAL_BUTTON_END (HMI_CAL_BUTTON_Y+HMI_SET_HEIGHT)
+#define HMI_LOCK_Y (HMI_CAL_BUTTON_Y+HMI_SET_PITCH)
+#define HMI_LOCK_END (HMI_LOCK_Y+HMI_SET_HEIGHT)
+static inline bool hmi_set_button_hit(uint16_t x,uint16_t y,uint16_t top){
+    return x>=HMI_SET_X && x<HMI_SET_X+HMI_SET_WIDTH &&
+           y>=top && y<top+HMI_SET_HEIGHT;
+}
 
 typedef struct {
     bool raw, down, long_sent;
@@ -75,7 +83,7 @@ static inline HmiPage hmi_page_tap(HmiPage page, uint16_t x, uint16_t y)
 {
     if (x >= 240u || y >= 320u || page == HMI_KEYPAD || page == HMI_UNLOCK) return page;
     if (y >= HMI_NAV_Y) return page == HMI_CAL ? HMI_SETTINGS : (HmiPage)(x / 60u);
-    if (page == HMI_SETTINGS && y >= HMI_CAL_BUTTON_Y && y < HMI_CAL_BUTTON_END)
+    if (page == HMI_SETTINGS && hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y))
         return HMI_CAL;
     return page;
 }
@@ -219,8 +227,8 @@ static inline uint8_t hmi_digit_column(uint8_t digit, uint8_t fraction)
 #define HMI_KEYPAD_KEY_W 80u
 #define HMI_KEYPAD_MAX 9u
 #define HMI_CAP_CHANNEL (PARAMS+1u) /* separate from three physical encoders */
-#define HMI_CAP_Y 102u
-#define HMI_CAP_END 126u
+#define HMI_CAP_Y (HMI_LOCK_Y+HMI_SET_PITCH)
+#define HMI_CAP_END (HMI_CAP_Y+HMI_SET_HEIGHT)
 typedef enum {
     HMI_KEY_NONE = 0, HMI_KEY_DEL = 127, HMI_KEY_CANCEL = 128, HMI_KEY_APPLY
 } HmiKey;
@@ -243,7 +251,7 @@ static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
 }
 static inline bool hmi_lock_hit(uint16_t x, uint16_t y)
 {
-    return x < 240u && y >= HMI_LOCK_Y && y < HMI_LOCK_END;
+    return hmi_set_button_hit(x,y,HMI_LOCK_Y);
 }
 static inline uint8_t hmi_modal_footer_key(uint16_t x, uint16_t y)
 {

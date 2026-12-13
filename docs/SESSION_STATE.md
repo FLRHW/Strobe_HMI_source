@@ -1,5 +1,11 @@
 # Session state — Strobe HMI
 
+## 2026-12-13 — Stage 4A RX footer refinement
+
+Owner requests RX indicator removed from HOME and all MEAS subpages, retained on all DIAG subpages. Implemented solely in Core/Src/hmi_screen.c (row 10); SET CAP MATCH/MAIN, measurement validity/age, recovery, timeout, CFG ACK, LED and diagnostics unchanged. Exact source 7bcac451f6d14b247d1e06a3dcdf4840c66ca950 passed CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49126387190 (job 151119013744): native, codec and all five host integration groups, pinned ARM compile/link, zero warnings, calibration page preserved. FLASH 59072/63488 B (93.04%, 4416 free, -8 B); SRAM 20536/32768 B (unchanged). Integrated dev2. HMI-only reflash; physical verification pending. During Stage 4A acceptance check RX footer absent on HOME/MEAS and retained on DIAG; communication recovery test uses DIAG for RX state. Frozen wire unchanged; main firmware/repository unchanged.
+
+---
+
 ## 2026-12-13 — HMI Stage 4A implemented, offline acceptance complete
 
 HMI source f580bd3ceb575b7e84990f8f8d04dbe643946701 (dev2-check/stage4a) passed exact CI https://github.com/FLRHW/Strobe_HMI_source/actions/runs/49126106216, job 151118155335. Native HMI regression ASan/UBSan, shared codec and all five host endpoint integration scenarios passed. Full pinned ARM compile/link passed with zero warnings, calibration page no ELF load overlap, tracked file checks passed. Earlier candidate compilation detected mismatched screen-service signature; corrected before merge. FLASH 59080/63488 B (93.06%, 4408 free, +4168 vs accepted recovery firmware); SRAM 20536/32768 B (62.67%, 12232 free, +32), static usage not peak stack. Verified source fast-forwarded to dev2. Main embedded source unchanged; shared wire header still ec9f8e6e09822db8bf38ccfa4ef6d2dbcbfe982e; frozen IDs/layout/rates unchanged. No generated binaries. HMI only reflash; physical screen and board tests pending.

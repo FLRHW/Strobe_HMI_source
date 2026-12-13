@@ -7,6 +7,13 @@
 enum { HV_OFF=6,HV_VIN,HV_IIN,HV_VOUT,HV_IOUT,HV_WIDTH,HV_FREQ,HV_COUNT };
 enum { HV_PULSE,HV_TIMING,HV_SUPPLY,HV_CONFIG,HV_PAGE_COUNT };
 enum { HA_UNKNOWN,HA_WAIT,HA_PENDING,HA_CONFIGURED,HA_LIMITED,HA_REJECTED,HA_MISMATCH };
+typedef struct {uint32_t id,boot,since;uint8_t state;} HmiAckNotice;
+static inline bool hmi_ack_home_visible(HmiAckNotice *n,uint8_t state,uint32_t id,uint32_t boot,uint32_t now){
+    if(n->state!=state||n->id!=id||n->boot!=boot){
+        n->state=state;n->id=id;n->boot=boot;n->since=now;
+    }
+    return state!=HA_CONFIGURED||!hmi_elapsed(now,n->since,5000u);
+}
 #define HV_PULSE_MASK 0x187fu
 #define HV_SUPPLY_MASK 0x0780u
 

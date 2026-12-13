@@ -17,5 +17,7 @@ void hmi_touch_cancel(void);
 void hmi_touch_discard(void);
 HmiTouchView hmi_touch_view(void);
 HmiTouchEvent hmi_touch_poll(uint32_t now, bool ready);
+/* When due, reserve the next idle SPI slot rather than starting LCD DMA. */
+bool hmi_touch_due(uint32_t now);
 
 #endif

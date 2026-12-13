@@ -177,6 +177,9 @@ static void transactions(void){
     assert(hmi_cap_set(&s.hmi.param,60000));
     assert(hmi_parameter_set(&s.hmi.param,PERIOD,8000));
     assert(hmi_parameter_set(&s.hmi.param,FREQUENCY,10000));
+    assert(s.hmi.param.requested[PERIOD]==5000);
+    /* Inject pre-refinement/foreign over-duty request to retain receiver limit coverage. */
+    s.hmi.param.requested[PERIOD]=8000;
     assert(hmi_parameter_set(&s.hmi.param,SUPPLY,1000));s.hmi.req_id=3;
     assert(request(&s)==SR_STAGE);apply(&s,5000);s.now=200;telemetry(&s,4,true);
     assert(ack(&s,3,5000,10000,1000,60000,true));
@@ -184,6 +187,10 @@ static void transactions(void){
     assert(settings(&s,2,s.main.boot,20,100,600,1)==SR_REJECT);
     assert(s.main.request.configured[0]==5000);
     assert(!ack(&s,2,5000,10000,1000,60000,true));
+    assert(hmi_parameter_set(&s.hmi.param,FREQUENCY,29900));s.hmi.req_id=4;
+    assert(request(&s)==SR_REJECT);s.now=250;telemetry(&s,5,true);
+    assert(hmi_view_ack(&s.hmi.m,&s.hmi.link,&s.hmi.param,4)==HA_REJECTED);
+    assert(s.main.request.configured[0]==5000&&s.main.request.configured[1]==10000);
     puts("PASS transactions: startup, all four fields, pending/configured/limited, duplicate, invalid, stale, target");
 }
 static void fault_recovery(void){

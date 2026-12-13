@@ -117,7 +117,7 @@ static inline void hmi_clear_selection(HmiParameters *p)
     p->dirty = 0;
 }
 
-/* Main main/dev use integer division before multiplication. Estimate only. */
+/* Reference main width limiter retained for native regression. */
 static inline uint32_t hmi_est_width(uint32_t width, uint32_t freq)
 {
     if (freq == 0) return 0;
@@ -227,6 +227,7 @@ typedef enum {
 typedef struct {
     char draft[HMI_KEYPAD_MAX + 1u];
     uint8_t channel, length;
+    uint32_t maximum; /* dynamic width limit captured when modal opens */
     bool replace_first, error, width_ms;
 } HmiKeypad;
 
@@ -263,6 +264,7 @@ static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t
 {
     if (p->locked || (ch >= PARAMS && ch != HMI_CAP_CHANNEL)) return false;
     *k = (HmiKeypad){.channel = ch, .replace_first = true,
+        .maximum=ch==HMI_CAP_CHANNEL?SW_CAP_MAX:(uint32_t)hmi_parameter_edit_max(p,ch),
         .width_ms = ch == PERIOD && hmi_parameter_width_ms(p, now)};
     char field[13];
     hmi_ui_number(field, ch==HMI_CAP_CHANNEL?p->capacitance_uF:(uint32_t)p->requested[ch],
@@ -306,7 +308,7 @@ static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
 {
     if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
     uint8_t frac = hmi_keypad_fraction(k), after = 0;
-    uint32_t n = 0, max = k->channel==HMI_CAP_CHANNEL?SW_CAP_MAX:(uint32_t)hmi_parameter_max(k->channel);
+    uint32_t n = 0, max = k->maximum;
     bool dot = false, digits = false;
     for (uint8_t i = 0; i < k->length; ++i) {
         char c = k->draft[i];

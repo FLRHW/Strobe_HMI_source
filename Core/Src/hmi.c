@@ -319,7 +319,9 @@ void hmi_main(void) {
         if(page==HMI_DIAG&&hmi_elapsed(now,link_diag_ms,200u)){
             link_diag_ms=now;hmi_uart_diagnostics(&link_diag,now);
         }
-        screen_ready = hmi_screen_service(page, &parameters, &measurements,
+        /* Touch and LCD share SPI. A due touch poll wins the next idle slot;
+         * do not start another row DMA while it is waiting. UART/ADC continue. */
+        if(!hmi_touch_due(miliseconds))screen_ready = hmi_screen_service(page, &parameters, &measurements,
             &link_status, hmi_touch_view(), &keypad, &encoder_diag,&link_diag,diag_tab,meas_tab,
             hmi_uart_current_request(parameters.requested,parameters.capacitance_uF),miliseconds);
     }

@@ -24,7 +24,7 @@ static inline bool hmi_diag_invalid_sample(const uint8_t *payload){
     return ((sw_get16(payload+26)&~sw_get16(payload+28))&5u)!=5u;
 }
 static inline uint8_t hmi_diag_next(uint8_t page){return (uint8_t)((page+1u)%HD_PAGE_COUNT);}
-static inline bool hmi_diag_tab_hit(uint16_t x,uint16_t y){return x<240u&&y>=30u&&y<54u;}
+static inline bool hmi_diag_tab_hit(uint16_t x,uint16_t y){return x<240u&&y<276u;}
 static inline bool hmi_diag_fresh(bool seen,uint32_t now,uint32_t stamp){
     return seen&&(uint32_t)(now-stamp)<3000u;
 }

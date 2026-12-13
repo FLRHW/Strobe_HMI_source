@@ -8,6 +8,8 @@
 enum ParamTypes { PERIOD, FREQUENCY, SUPPLY, PARAMS };
 #define HMI_SELECT_MS 60000u
 #define HMI_STEP_MS 5u
+#define HMI_WIDTH_MAX_US 999000u
+#define HMI_FREQ_MAX_CHZ 29900u
 
 typedef struct {
     int32_t requested[PARAMS];
@@ -30,8 +32,26 @@ static inline int32_t hmi_parameter_min(uint8_t ch)
 }
 static inline int32_t hmi_parameter_max(uint8_t ch)
 {
-    static const int32_t limits[PARAMS] = {800000, 20000, 1000};
+    static const int32_t limits[PARAMS] = {HMI_WIDTH_MAX_US, HMI_FREQ_MAX_CHZ, 1000};
     return ch < PARAMS ? limits[ch] : 0;
+}
+/* Same integer rounding as the present main controller. Local edit bounds
+ * intentionally exceed current main acceptance bounds; do not alter codec. */
+static inline uint32_t hmi_width_limit(uint32_t freq){
+    if(!freq)return 0;
+    uint32_t limit=50u*(1000000u/freq);
+    return limit<HMI_WIDTH_MAX_US?limit:HMI_WIDTH_MAX_US;
+}
+static inline int32_t hmi_parameter_edit_max(const HmiParameters *p,uint8_t ch){
+    return ch==PERIOD?(int32_t)hmi_width_limit((uint32_t)p->requested[FREQUENCY]):hmi_parameter_max(ch);
+}
+static inline void hmi_parameter_fit_width(HmiParameters *p){
+    int32_t limit=hmi_parameter_edit_max(p,PERIOD);
+    if(p->requested[PERIOD]>limit){
+        p->requested[PERIOD]=limit;
+        p->selected[PERIOD]=false;
+        p->dirty|=1u<<PERIOD;
+    }
 }
 static inline void hmi_parameter_lock(HmiParameters *p, bool locked)
 {
@@ -43,8 +63,9 @@ static inline void hmi_parameter_lock(HmiParameters *p, bool locked)
 static inline bool hmi_parameter_set(HmiParameters *p, uint8_t ch, int32_t value)
 {
     if (p->locked || ch >= PARAMS || value < hmi_parameter_min(ch) ||
-        value > hmi_parameter_max(ch)) return false;
+        value > hmi_parameter_edit_max(p,ch)) return false;
     p->requested[ch] = value;
+    if(ch==FREQUENCY)hmi_parameter_fit_width(p);
     p->selected[ch] = false;
     p->dirty |= (uint8_t)(1u << ch);
     return true;
@@ -88,7 +109,8 @@ static inline void hmi_parameter_event(HmiParameters *p, uint8_t ch, HmiEncoderE
     case HMI_ENCODER_DECREASE:
         if (active && hmi_elapsed(now, p->last_action[ch], HMI_STEP_MS)) {
             p->requested[ch] = hmi_step(p->requested[ch], p->digit[ch],
-                event == HMI_ENCODER_INCREASE, hmi_parameter_min(ch), hmi_parameter_max(ch));
+                event == HMI_ENCODER_INCREASE, hmi_parameter_min(ch), hmi_parameter_edit_max(p,ch));
+            if(ch==FREQUENCY)hmi_parameter_fit_width(p);
             p->last_action[ch] = now;
         }
         break;

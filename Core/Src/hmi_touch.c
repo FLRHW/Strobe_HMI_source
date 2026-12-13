@@ -162,11 +162,15 @@ static void finish_cal(bool success)
     view.point_valid = false;
 }
 
+bool hmi_touch_due(uint32_t now){return hmi_elapsed(now,last_poll,TOUCH_PERIOD_MS);}
+
 HmiTouchEvent hmi_touch_poll(uint32_t now, bool ready)
 {
-    if (!hmi_elapsed(now, last_poll, TOUCH_PERIOD_MS)) return HMI_TOUCH_NONE;
-    last_poll = now;
+    if (!hmi_touch_due(now)) return HMI_TOUCH_NONE;
+    /* Do not consume the poll deadline while LCD owns SPI. Foreground
+     * reserves the next free slot by deferring new display DMA while due. */
     if (LL_DMA_IsEnabledChannel(DMA1, LL_DMA_CHANNEL_2)) return HMI_TOUCH_NONE;
+    last_poll = now;
     if (init_pending) {
         uint32_t saved;
         uint16_t unused;
@@ -216,6 +220,9 @@ HmiTouchEvent hmi_touch_poll(uint32_t now, bool ready)
     if (wait_release || sampled) return HMI_TOUCH_NONE;
     uint16_t x, y;
     if (!sample(&x, &y)) {
+        /* Retry initial unqualified contact on a later poll. Once a tap is
+         * qualified, discard on an invalid sample rather than risk a drag. */
+        if(!calibrating&&!holding&&!tap_valid)return HMI_TOUCH_NONE;
         holding = false;
         tap_valid = false;
         stable = 0;

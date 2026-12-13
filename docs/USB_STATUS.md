@@ -1,3 +1,7 @@
+# HMI USB legacy status interface
+
+Stage 4B v2.1.3 preserves the HMI1 record. For new commands and streaming see [USB_PROTOCOL.md](USB_PROTOCOL.md). Historical Stage 2 documentation follows.
+
 # HMI USB read-only status interface (Stage 2)
 
 USB CDC virtual serial port, independent of the inter-board UART (115200 baud in paired draft A; formerly 9600). Host line coding is accepted as USB metadata only and never changes the main-board UART. No commands are forwarded to the main board.

@@ -1,11 +1,12 @@
 /* Draft B runtime; legacy helpers retained for native regression only. */
 #include "hmi_uart.h"
 #include "strobe_link_hw.h"
+#include "hmi_status.h"
 extern volatile uint32_t miliseconds;
 static void (*notify_frame)(const HmiTelemetry *);
-static void (*notify_loss)(void);
+static void (*notify_loss)(bool peer_changed);
 static uint32_t main_boot,telemetry_last,req_id,diag_last;
-static bool recent,have_request,main_diag_seen;
+static bool recent,tx_ready,have_request,main_diag_seen;
 static uint32_t main_diag_stamp,invalid_samples;
 static HmiDiagPeer diag_peer;
 static int32_t previous[3];
@@ -15,21 +16,24 @@ void uDMA1_Channel3_IRQHandler(void){sw_tx_irq();}
 void uDMA1_Channel4_IRQHandler(void){sw_rx_irq(miliseconds);}
 void hmi_uart_init(void){sw_hw_init();}
 static void receive(const SWFrame *f,bool changed){
-    if(hmi_diag_peer_note(&diag_peer,f->boot))main_diag_seen=false;
-    if(changed&&main_boot!=f->boot){if(recent)notify_loss();recent=false;main_boot=f->boot;memset(hmi_main_diag,0,sizeof hmi_main_diag);}
+    bool peer_changed=hmi_diag_peer_note(&diag_peer,f->boot);
+    if(peer_changed){main_diag_seen=false;notify_loss(true);}
+    if(changed&&main_boot!=f->boot){recent=false;tx_ready=false;main_boot=f->boot;memset(hmi_main_diag,0,sizeof hmi_main_diag);}
     if(f->type==SW_DIAG){memcpy(hmi_main_diag,f->p,40);main_diag_stamp=miliseconds;main_diag_seen=true;return;}
     if(hmi_diag_invalid_sample(f->p))++invalid_samples;
     HmiTelemetry t={0};t.size=126;t.new_wire=true;
     memcpy(t.payload,f->p,110);t.sender_boot=f->boot;t.sender_uptime=f->uptime;t.local_boot=sw_boot;
-    telemetry_last=miliseconds;recent=true;notify_frame(&t);
+    telemetry_last=miliseconds;recent=true;tx_ready=true;notify_frame(&t);
 }
-static void lost(void){if(recent)notify_loss();recent=false;}
-void hmi_uart_poll(void (*on_frame)(const HmiTelemetry *),void (*on_loss)(void)){
+/* Transport loss stops outgoing settings/diagnostics until fresh telemetry.
+ * Retain only the display snapshot, with its original freshness deadline. */
+static void lost(void){if(recent)notify_loss(false);tx_ready=false;}
+void hmi_uart_poll(void (*on_frame)(const HmiTelemetry *),void (*on_loss)(bool peer_changed)){
     notify_frame=on_frame;notify_loss=on_loss;
     uint32_t now=miliseconds;
     sw_poll(now,SW_TELEMETRY,128,receive,lost);
-    if(recent&&(uint32_t)(miliseconds-telemetry_last)>=1000u){recent=false;sw_peer.seen=false;++sw_stats[7];}
-    if(recent&&(uint32_t)(now-diag_last)>=1000u&&!LL_DMA_IsEnabledChannel(DMA1,LL_DMA_CHANNEL_3)&&LL_USART_IsActiveFlag_TC(USART1)){
+    if(recent&&(uint32_t)(miliseconds-telemetry_last)>=HMI_LINK_TIMEOUT_MS){recent=false;tx_ready=false;sw_peer.seen=false;++sw_stats[7];}
+    if(tx_ready&&(uint32_t)(now-diag_last)>=1000u&&!LL_DMA_IsEnabledChannel(DMA1,LL_DMA_CHANNEL_3)&&LL_USART_IsActiveFlag_TC(USART1)){
         diag_last=now;sw_diag(now,0,0);
     }
 }
@@ -43,7 +47,7 @@ void hmi_uart_diagnostics(HmiLinkDiagnostics *out,uint32_t now){
     out->main_valid=recent&&hmi_diag_fresh(main_diag_seen,now,main_diag_stamp);
 }
 void hmi_uart_send(const int32_t values[3],uint16_t capacitance_uF){
-    if(!recent||!main_boot||!sw_boot||!sw_cap_valid(capacitance_uF))return;
+    if(!tx_ready||!recent||!main_boot||!sw_boot||!sw_cap_valid(capacitance_uF))return;
     if(!have_request||previous_cap!=capacitance_uF||memcmp(previous,values,sizeof previous)){
         memcpy(previous,values,sizeof previous);previous_cap=capacitance_uF;have_request=true;if(++req_id==0)++req_id;
     }

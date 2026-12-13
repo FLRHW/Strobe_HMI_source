@@ -69,6 +69,11 @@ static void sw_hw_init(void){
     LL_DMA_EnableIT_TC(DMA1,LL_DMA_CHANNEL_3);LL_DMA_EnableIT_TE(DMA1,LL_DMA_CHANNEL_3);
     LL_DMA_DisableChannel(DMA1,LL_DMA_CHANNEL_4);LL_DMA_ClearFlag_GI4(DMA1);
     LL_USART_Disable(USART1);
+    /* Startup: ignore bytes sent before HMI was ready, then synchronize
+     * at a COBS delimiter before accepting any complete new frame. */
+    LL_USART_RequestRxDataFlush(USART1);
+    USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF|USART_ICR_PECF;
+    sw_loss(&sw_parser);
     LL_DMA_ConfigAddresses(DMA1,LL_DMA_CHANNEL_4,LL_USART_DMA_GetRegAddr(USART1,LL_USART_DMA_REG_DATA_RECEIVE),(uint32_t)&sw_dma_byte,LL_DMA_DIRECTION_PERIPH_TO_MEMORY);
     LL_DMA_SetDataLength(DMA1,LL_DMA_CHANNEL_4,1);
     LL_DMA_EnableIT_TC(DMA1,LL_DMA_CHANNEL_4);LL_DMA_EnableIT_TE(DMA1,LL_DMA_CHANNEL_4);
@@ -90,7 +95,8 @@ static void sw_poll(uint32_t now,uint8_t wanted,uint16_t budget,void (*frame)(co
         }
         if(sw_seen_loss!=sw_loss_count){
             sw_stats[4]+=sw_loss_count-sw_seen_loss;sw_seen_loss=sw_loss_count;sw_tail=sw_head;
-            sw_loss(&sw_parser);sw_peer.seen=false;
+            /* Keep last accepted session/sequence until telemetry timeout. */
+            sw_loss(&sw_parser);
             __set_PRIMASK(primask);loss();break;
         }
         if(sw_tail==sw_head){

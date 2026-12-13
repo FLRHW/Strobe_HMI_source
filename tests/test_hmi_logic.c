@@ -180,6 +180,50 @@ static void test_status_interface(void)
     assert(len < HMI_STATUS_CAPACITY && len == strlen(line));
 }
 
+static void test_link_recovery(void)
+{
+    HmiLinkStatus l={0};HmiMeasurements m={0};
+    HmiTelemetry t={.new_wire=true,.size=126,.sender_boot=1,.sender_uptime=10};
+    sw_put16(t.payload+26,5u);sw_put32(t.payload+52,600000);sw_put32(t.payload+60,45000);
+    hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,100u);
+    assert(m.valid==5u&&m.value[BUS]==600&&m.value[IPEAK]==45);
+    hmi_link_fault(&l,&m,false);
+    assert(l.recent&&l.recovering&&l.losses==1&&l.last_ms==100u&&m.valid==5u);
+    hmi_link_fault(&l,&m,false);
+    hmi_link_poll(&l,1099u);assert(l.recent&&l.losses==2&&l.last_ms==100u);
+    HmiParameters p=HMI_PARAMETERS_INITIAL;char line[HMI_STATUS_CAPACITY];
+    hmi_status_line(line,1099u,&l,&p,&m);
+    assert(strcmp(line,"HMI1,1099,1,126,20,100,600,600,NA,45,NA,NA,NA\r\n")==0);
+    hmi_link_poll(&l,1100u);assert(!l.recent&&!l.recovering&&l.timeouts==1);
+    hmi_status_line(line,1100u,&l,&p,&m);
+    assert(strcmp(line,"HMI1,1100,0,0,20,100,600,NA,NA,NA,NA,NA,NA\r\n")==0);
+    hmi_link_poll(&l,1200u);assert(l.timeouts==1);
+    hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,1200u);
+    hmi_link_fault(&l,&m,false);hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,1250u);
+    assert(l.recent&&!l.recovering&&l.last_ms==1250u&&m.valid==5u);
+    sw_put16(t.payload+26,0);hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,1300u);
+    assert(l.recent&&m.valid==0); /* valid transport, explicitly invalid sample */
+    sw_put16(t.payload+26,5);hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,1350u);
+    hmi_link_fault(&l,&m,true);assert(!l.recent&&!l.recovering&&!m.valid&&!m.format.confirmed);
+    hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,UINT32_MAX-50u);
+    hmi_link_fault(&l,&m,false);hmi_link_poll(&l,948u);assert(l.recent);
+    hmi_link_poll(&l,949u);assert(!l.recent&&l.timeouts==2);
+    /* Startup begins unaligned; ignore suffix/first frame, then accept full frame.
+     * Damaged frame is discarded without providing new measurements. */
+    SWParser parser={0};SWFrame frame;uint8_t w[SW_MAX_WIRE];
+    uint8_t n=sw_encode(SW_TELEMETRY,1,100,1,t.payload,w);
+    sw_loss(&parser);
+    for(uint8_t i=10;i<n;++i)assert(sw_byte(&parser,w[i],0,&frame)==SW_NONE);
+    for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],1,&frame)==SW_NONE);
+    assert(sw_byte(&parser,0,1,&frame)==SW_OK&&frame.seq==1);
+    w[n-2]^=1;
+    for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],2,&frame)==SW_NONE);
+    assert(sw_byte(&parser,0,2,&frame)!=SW_OK);
+    n=sw_encode(SW_TELEMETRY,2,150,1,t.payload,w);
+    for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],3,&frame)==SW_NONE);
+    assert(sw_byte(&parser,0,3,&frame)==SW_OK&&frame.seq==2);
+}
+
 static void test_touch_cal(void)
 {
     HmiTouchCalibration c;
@@ -647,6 +691,7 @@ int main(void)
         assert(hmi_diag_next(HD_MAIN)==HD_OVERVIEW&&hmi_diag_tab_hit(239,53)&&!hmi_diag_tab_hit(0,54));
     }
     test_status_interface();
+    test_link_recovery();
     test_touch_cal();
     test_cal_storage();
     test_digit_buttons();

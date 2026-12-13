@@ -109,8 +109,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             r.color=accepted?UI_MEASUREMENT:UI_WARN;
         }
         if (page == HMI_HOME || page == HMI_MEAS || page == HMI_DIAG) {
-            put(&r, 0, "RX");
-            r.color = link->recent ? UI_RX_RECENT : UI_RX_STALE;
+            put(&r, 0, link->recovering ? "RX RECOVERING" : "RX");
+            r.color = link->recent && !link->recovering ? UI_RX_RECENT : UI_RX_STALE;
         }
         return r;
     }

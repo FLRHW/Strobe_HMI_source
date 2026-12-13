@@ -8,22 +8,32 @@
 #define HMI_LINK_TIMEOUT_MS 1000u
 typedef struct {
     uint32_t last_ms;
-    bool recent;
+    bool recent,recovering;
     uint32_t losses, timeouts;
 } HmiLinkStatus;
 
 static inline void hmi_link_note(HmiLinkStatus *link, bool confirmed, uint32_t now)
 {
     link->recent = confirmed;
+    link->recovering = false;
     if (confirmed) link->last_ms = now;
 }
 
+/* A damaged burst is not new telemetry and must not extend freshness.
+ * A peer session change invalidates the old snapshot immediately. */
+static inline void hmi_link_fault(HmiLinkStatus *link,HmiMeasurements *m,bool peer_changed)
+{
+    ++link->losses;
+    if(peer_changed){hmi_measurements_invalidate(m);hmi_link_note(link,false,0);}
+    else if(link->recent)link->recovering=true;
+}
 static inline void hmi_link_poll(HmiLinkStatus *link, uint32_t now)
 {
     // A caller snapshot just before an RX callback is not elapsed time.
     uint32_t age = now - link->last_ms;
     if (link->recent && age >= HMI_LINK_TIMEOUT_MS && age < 0x80000000u) {
         link->recent = false;
+        link->recovering = false;
         ++link->timeouts;
     }
 }

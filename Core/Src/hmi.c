@@ -14,6 +14,7 @@
 #include "stm32g4xx_ll_utils.h"
 #include "stm32g4xx_ll_tim.h"
 #include "stm32g4xx_ll_dma.h"
+#include "stm32g4xx_ll_usart.h"
 #include "shared.h"
 #include "hmi_uart.h"
 #include "hmi_screen.h"
@@ -113,7 +114,6 @@ void hmi_config(void) {						// Carries out general configuration for the board
 	LL_TIM_GenerateEvent_UPDATE(TIM2); 		// Load prescaler/ARR
 	LL_TIM_EnableCounter(TIM2);      		// Start counting
 
-	hmi_uart_init();
 }
 
 
@@ -127,10 +127,8 @@ static void accept_telemetry(const HmiTelemetry *t) {
     hmi_link_note(&link_status, t->new_wire || measurements.valid != 0u, miliseconds);
 }
 
-static void invalidate_telemetry(void) {
-    ++link_status.losses;
-    hmi_measurements_invalidate(&measurements);
-    hmi_link_note(&link_status, false, miliseconds);
+static void link_fault(bool peer_changed) {
+    hmi_link_fault(&link_status,&measurements,peer_changed);
 }
 
 static void service_status(uint32_t now) {
@@ -226,15 +224,20 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
 
 void hmi_main(void) {
     LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
+    /* Generated USART init enables UE. Keep RX quiet throughout the
+     * blocking LCD/touch initialization; start receiving just before poll. */
+    LL_USART_Disable(USART1);
+    LL_USART_DisableDMAReq_RX(USART1);
     hmi_config();
     hmi_screen_init();
     hmi_touch_init();
+    hmi_uart_init();
     uint32_t now = miliseconds;
     uint32_t uart_tr_t = now - UART_TX_PER;
 
     while (1) {
         now = miliseconds;
-        hmi_uart_poll(accept_telemetry, invalidate_telemetry);
+        hmi_uart_poll(accept_telemetry, link_fault);
         // RX callbacks may have recorded a newer timestamp during the poll.
         now = miliseconds;
         service_status(now);

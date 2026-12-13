@@ -2,6 +2,7 @@
 #ifndef STROBE_LINK_HW_H
 #define STROBE_LINK_HW_H
 #include "strobe_wire.h"
+#include "hmi_link_diag.h" /* HMI-only transport instrumentation; no wire changes */
 #include "stm32g4xx_ll_dma.h"
 #include "stm32g4xx_ll_usart.h"
 #include "stm32g4xx_ll_rcc.h"
@@ -9,6 +10,14 @@
 static volatile uint8_t sw_dma_byte,sw_ring[SW_RING];
 static volatile uint16_t sw_times[SW_RING],sw_head,sw_tail;
 static volatile uint32_t sw_loss_count;
+static volatile uint32_t sw_hw_errors[HD_HW_COUNT];
+/* Each asserted status flag counted once when consumed; categories can overlap. */
+static inline void sw_count_uart_flags(uint32_t flags){
+    if(flags&USART_ISR_ORE)++sw_hw_errors[HD_ORE];
+    if(flags&USART_ISR_FE)++sw_hw_errors[HD_FE];
+    if(flags&USART_ISR_NE)++sw_hw_errors[HD_NE];
+    if(flags&USART_ISR_PE)++sw_hw_errors[HD_PE];
+}
 static uint32_t sw_seen_loss,sw_stats[8],sw_boot;
 static uint16_t sw_tx_seq;
 static uint8_t sw_tx[SW_MAX_WIRE];
@@ -32,7 +41,7 @@ static uint32_t sw_make_boot(void){
 }
 static void sw_tx_irq(void){
     if(LL_DMA_IsActiveFlag_TC3(DMA1)||LL_DMA_IsActiveFlag_TE3(DMA1)){
-        if(LL_DMA_IsActiveFlag_TE3(DMA1))++sw_loss_count;
+        if(LL_DMA_IsActiveFlag_TE3(DMA1)){++sw_hw_errors[HD_TX_DMA];++sw_loss_count;}
         LL_DMA_DisableChannel(DMA1,LL_DMA_CHANNEL_3);LL_DMA_ClearFlag_GI3(DMA1);
     }
 }
@@ -42,10 +51,12 @@ static void sw_rx_irq(uint32_t now){
     uint32_t flags=USART1->ISR&(USART_ISR_ORE|USART_ISR_FE|USART_ISR_NE|USART_ISR_PE);
     LL_DMA_ClearFlag_GI4(DMA1);
     if(flags)USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF|USART_ICR_PECF;
+    if(te)++sw_hw_errors[HD_RX_DMA];
+    if(flags)sw_count_uart_flags(flags);
     if(te||flags)++sw_loss_count;
     else if(tc){
         uint16_t next=(uint16_t)((sw_head+1u)&(SW_RING-1u));
-        if(next==sw_tail)++sw_loss_count;
+        if(next==sw_tail){++sw_hw_errors[HD_RING];++sw_loss_count;}
         else{sw_ring[sw_head]=sw_dma_byte;sw_times[sw_head]=(uint16_t)now;__DMB();sw_head=next;}
     }
     LL_DMA_SetDataLength(DMA1,LL_DMA_CHANNEL_4,1);LL_DMA_EnableChannel(DMA1,LL_DMA_CHANNEL_4);
@@ -72,7 +83,9 @@ static bool sw_send(uint8_t type,const uint8_t *p,uint32_t now){
 static void sw_poll(uint32_t now,uint8_t wanted,uint16_t budget,void (*frame)(const SWFrame *,bool),void (*loss)(void)){
     for(uint16_t i=0;i<budget;++i){
         uint32_t primask=__get_PRIMASK();__disable_irq();
-        if(USART1->ISR&(USART_ISR_ORE|USART_ISR_FE|USART_ISR_NE|USART_ISR_PE)){
+        uint32_t flags=USART1->ISR&(USART_ISR_ORE|USART_ISR_FE|USART_ISR_NE|USART_ISR_PE);
+        if(flags){
+            sw_count_uart_flags(flags);
             USART1->ICR=USART_ICR_ORECF|USART_ICR_FECF|USART_ICR_NECF|USART_ICR_PECF;++sw_loss_count;
         }
         if(sw_seen_loss!=sw_loss_count){

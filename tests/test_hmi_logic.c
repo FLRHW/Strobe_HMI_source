@@ -6,6 +6,7 @@
 #include "hmi_measurements.h"
 #include "hmi_parameters.h"
 #include "hmi_status.h"
+#include "hmi_link_diag.h"
 #include "hmi_touch_cal.h"
 #include "hmi_cal_store.h"
 #include "hmi_ui.h"
@@ -630,6 +631,21 @@ int main(void)
     assert(sw_get32(wire_m.wire_payload+52)==600123u&&sw_get32(wire_m.wire_payload+56)==1234567u);
     assert(wire_m.sender_boot==123&&wire_m.local_boot==456);
     test_parameter_selection();
+    {
+        HmiDiagPeer peer={0};
+        assert(!hmi_diag_peer_note(&peer,11)&&peer.changes==0);
+        assert(!hmi_diag_peer_note(&peer,11)&&peer.changes==0);
+        assert(hmi_diag_peer_note(&peer,22)&&peer.changes==1);
+        assert(hmi_diag_peer_note(&peer,0)&&peer.changes==2);
+        assert(!hmi_diag_peer_note(&peer,0));
+        uint8_t payload[110]={0};
+        assert(hmi_diag_invalid_sample(payload));
+        sw_put16(payload+26,5);assert(!hmi_diag_invalid_sample(payload));
+        sw_put16(payload+28,1);assert(hmi_diag_invalid_sample(payload));
+        assert(!hmi_diag_fresh(false,5,0)&&hmi_diag_fresh(true,5,UINT32_MAX-2u));
+        assert(!hmi_diag_fresh(true,3000,0));
+        assert(hmi_diag_next(HD_MAIN)==HD_OVERVIEW&&hmi_diag_tab_hit(239,53)&&!hmi_diag_tab_hit(0,54));
+    }
     test_status_interface();
     test_touch_cal();
     test_cal_storage();

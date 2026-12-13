@@ -50,6 +50,9 @@ static HmiNavButton buttons[PARAMS];
 static bool screen_ready;
 static uint8_t home_armed; /* independent bit per released encoder */
 static HmiEncoderDiag encoder_diag;
+static HmiLinkDiagnostics link_diag;
+static uint8_t diag_tab;
+static uint32_t link_diag_ms;
 static uint32_t adc_last_ms, adc_diag_ms;
 static bool adc_seen;
 static HmiKeypad keypad;
@@ -206,6 +209,9 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);
         return;
     }
+    if(page==HMI_DIAG&&hmi_diag_tab_hit(touch.x,touch.y)){
+        diag_tab=hmi_diag_next(diag_tab);reset_ui_input();return;
+    }
     if (page == HMI_SETTINGS && hmi_lock_hit(touch.x,touch.y)) {
         request_lock(now);
         return;
@@ -266,7 +272,8 @@ void hmi_main(void) {
             if (presses[SUPPLY] == HMI_PRESS_LONG) {
                 change_page(hmi_page_next(page), now);
             } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
-                if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
+                if(page==HMI_DIAG){diag_tab=hmi_diag_next(diag_tab);reset_ui_input();}
+                else if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
                 else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
                 else if (page == HMI_KEYPAD) change_page(keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME, now);
                 else if (hmi_home_edit_allowed(page, screen_ready, parameters.locked, home_armed, SUPPLY))
@@ -301,7 +308,10 @@ void hmi_main(void) {
         }
         for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_parameter_expire(&parameters, ch, now);
         parameters.dirty = 0;
+        if(page==HMI_DIAG&&hmi_elapsed(now,link_diag_ms,200u)){
+            link_diag_ms=now;hmi_uart_diagnostics(&link_diag,now);
+        }
         screen_ready = hmi_screen_service(page, &parameters, &measurements,
-            &link_status, hmi_touch_view(), &keypad, &encoder_diag, miliseconds);
+            &link_status, hmi_touch_view(), &keypad, &encoder_diag,&link_diag,diag_tab,miliseconds);
     }
 }

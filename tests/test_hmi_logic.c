@@ -109,19 +109,19 @@ static void test_parameter_selection(void)
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_DECREASE, start + 510);
     assert(p.requested[PERIOD] == 11);
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_DECREASE, start + 515);
-    assert(p.requested[PERIOD] == 10);
+    assert(p.requested[PERIOD] == 11);
     hmi_parameter_event(&p, FREQUENCY, HMI_ENCODER_BUTTON, start + 516);
     p.dirty = 0;
     hmi_parameter_expire(&p, PERIOD, start + 515 + HMI_SELECT_MS);
     assert(!p.selected[PERIOD] && p.selected[FREQUENCY] && p.dirty == (1u << PERIOD));
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_INCREASE, start + 516 + HMI_SELECT_MS);
-    assert(p.requested[PERIOD] == 10);
+    assert(p.requested[PERIOD] == 11);
     hmi_parameter_event(&p, PERIOD, HMI_ENCODER_BUTTON, start + 517 + HMI_SELECT_MS);
     assert(p.selected[PERIOD] && p.digit[PERIOD] == 1);
     p.digit[SUPPLY] = 3;
     hmi_parameter_event(&p, SUPPLY, HMI_ENCODER_BUTTON, 0);
     hmi_parameter_event(&p, SUPPLY, HMI_ENCODER_INCREASE, 5);
-    assert(p.requested[SUPPLY] == 1000);
+    assert(p.requested[SUPPLY] == 600);
     hmi_parameter_event(&p, SUPPLY, HMI_ENCODER_BUTTON, 505);
     assert(p.digit[SUPPLY] == 0);
 }
@@ -271,12 +271,12 @@ static void test_stage4a_view(void){
 static void test_stage4a_refinements(void){
     HmiParameters p=HMI_PARAMETERS_INITIAL;HmiKeypad k;
     assert(hmi_parameter_set(&p,FREQUENCY,5));
-    assert(hmi_parameter_set(&p,PERIOD,999000));
+    assert(hmi_parameter_set(&p,PERIOD,999999));
     assert(hmi_parameter_set(&p,FREQUENCY,10000)&&p.requested[PERIOD]==5000);
     assert(!hmi_parameter_set(&p,PERIOD,5001));
-    assert(hmi_parameter_set(&p,FREQUENCY,29900)&&p.requested[PERIOD]==1650);
+    assert(hmi_parameter_set(&p,FREQUENCY,29999)&&p.requested[PERIOD]==1650);
     assert(hmi_parameter_set(&p,FREQUENCY,5)&&p.requested[PERIOD]==1650);
-    assert(hmi_parameter_set(&p,PERIOD,999000));
+    assert(hmi_parameter_set(&p,PERIOD,999999));
     assert(hmi_parameter_set(&p,FREQUENCY,100));
     assert(p.requested[PERIOD]==500000);
     assert(hmi_keypad_open(&k,&p,PERIOD,0)&&k.maximum==500000);
@@ -289,7 +289,34 @@ static void test_stage4a_refinements(void){
     hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_BUTTON,200);
     hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_INCREASE,205);
     assert(p.requested[FREQUENCY]==200&&p.requested[PERIOD]==250000);
-    assert(hmi_width_limit(29900)==1650&&hmi_width_limit(5)==999000);
+    assert(hmi_width_limit(29999)==1650&&hmi_width_limit(5)==999999);
+    /* Exact requested examples, ordinary carry/borrow and full-step refusal. */
+    assert(hmi_step(9900,4,false,5,29999)==9900);
+    assert(hmi_step(10551,3,false,5,29999)==9551);
+    assert(hmi_step(19551,3,true,5,29999)==20551);
+    assert(hmi_step(29551,3,true,5,29999)==29551);
+    assert(hmi_step(29998,0,true,5,29999)==29999);
+    assert(hmi_step(29999,0,true,5,29999)==29999);
+    assert(hmi_step(8,1,false,5,29999)==8);
+    assert(hmi_step(8,0,false,5,29999)==7);
+    assert(hmi_step(450,2,false,400,1000)==450);
+    assert(hmi_step(950,2,true,400,1000)==950);
+    assert(hmi_step(950,1,true,400,1000)==960);
+    assert(hmi_step(999998,0,true,10,999999)==999999);
+    assert(hmi_step(4500,3,true,10,5000)==4500);
+    assert(hmi_step(4500,3,false,10,5000)==3500);
+    /* Actual encoder path: rejected frequency step must not clamp width. */
+    assert(hmi_parameter_set(&p,FREQUENCY,9900));
+    assert(hmi_parameter_set(&p,PERIOD,5000));
+    p.digit[FREQUENCY]=4;
+    hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_BUTTON,300);
+    hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_DECREASE,305);
+    assert(p.requested[FREQUENCY]==9900&&p.requested[PERIOD]==5000);
+    assert(hmi_parameter_set(&p,FREQUENCY,19551));
+    p.digit[FREQUENCY]=3;
+    hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_BUTTON,400);
+    hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_INCREASE,405);
+    assert(p.requested[FREQUENCY]==20551&&p.requested[PERIOD]==2400);
     HmiAckNotice n={0};uint32_t t=UINT32_MAX-100u;
     assert(hmi_ack_home_visible(&n,HA_CONFIGURED,1,8,t));
     assert(hmi_ack_home_visible(&n,HA_CONFIGURED,1,8,t+4999u));
@@ -451,8 +478,8 @@ static void test_keypad_and_lock(void)
     assert(hmi_keypad_apply(&k,&p) && p.requested[SUPPLY] == 1000);
     assert(!hmi_parameter_set(&p,PARAMS,0));
     assert(!hmi_parameter_set(&p,PERIOD,9));
-    assert(!hmi_parameter_set(&p,PERIOD,999001));
-    assert(!hmi_parameter_set(&p,FREQUENCY,29901));
+    assert(!hmi_parameter_set(&p,PERIOD,1000000));
+    assert(!hmi_parameter_set(&p,FREQUENCY,30000));
     assert(!hmi_parameter_set(&p,SUPPLY,399));
     assert(!hmi_parameter_set(&p,SUPPLY,1001));
     assert(hmi_parameter_set(&p,PERIOD,800000));
@@ -543,8 +570,8 @@ static void test_auto_units(void)
     assert(hmi_keypad_open(&k,&p,PERIOD,70007) && !k.width_ms);
     assert(hmi_parameter_set(&p,FREQUENCY,5));
     assert(hmi_keypad_open(&k,&p,PERIOD,70007));
-    for(const char *s="999000";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
-    assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==999000);
+    for(const char *s="999999";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
+    assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==999999);
     assert(!k.width_ms && hmi_parameter_width_ms(&p,70008));
     assert(hmi_keypad_open(&k,&p,PERIOD,70008) && k.width_ms);
     for(const char *s="0.010";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
@@ -706,8 +733,8 @@ int main(void)
     assert(tx[9] == 0xD0); /* independent fixture for default request */
     assert(hmi_elapsed(4, UINT32_MAX-4, 9));
     assert(!hmi_elapsed(3, UINT32_MAX-4, 9));
-    assert(hmi_step(799999, 5, true, 10, 800000) == 800000);
-    assert(hmi_step(11, 1, false, 10, 800000) == 10);
+    assert(hmi_step(799999, 5, true, 10, 800000) == 799999);
+    assert(hmi_step(11, 1, false, 10, 800000) == 11);
     assert(hmi_step(100, 2, true, 5, 20000) == 200);
     uint8_t a[10], b[19];
     make_frame(a, sizeof a); make_frame(b, sizeof b);

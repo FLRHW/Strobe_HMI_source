@@ -8,8 +8,8 @@
 enum ParamTypes { PERIOD, FREQUENCY, SUPPLY, PARAMS };
 #define HMI_SELECT_MS 60000u
 #define HMI_STEP_MS 5u
-#define HMI_WIDTH_MAX_US 999000u
-#define HMI_FREQ_MAX_CHZ 29900u
+#define HMI_WIDTH_MAX_US 999999u
+#define HMI_FREQ_MAX_CHZ 29999u
 
 typedef struct {
     int32_t requested[PARAMS];

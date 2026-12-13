@@ -18,8 +18,8 @@ static inline int32_t hmi_step(int32_t value, uint8_t digit, bool increase,
     if (digit > 5) return value;
     while (digit--) step *= 10;
     int32_t result = increase ? value + step : value - step;
-    if (result < minimum) return minimum;
-    if (result > maximum) return maximum;
+    /* A detent is a full decimal step or no change. Carry/borrow are allowed. */
+    if (result < minimum || result > maximum) return value;
     return result;
 }
 

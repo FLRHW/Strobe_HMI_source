@@ -131,6 +131,7 @@ static void hex_field(UiRow *r,const char *label,uint16_t value,bool valid)
     char field[5];static const char hex[]="0123456789ABCDEF";
     for(uint8_t i=0;i<4u;++i)field[i]=hex[(value>>(12u-4u*i))&15u];
     field[4]=0;(void)hmi_ui_diag_field(r->text,label,valid?field:"--");
+    put(r,19,"H");
 }
 static void version_field(UiRow *r,const char *label,const uint8_t v[3],bool valid)
 {
@@ -197,7 +198,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 memcpy(xy+4, field, 4);
                 put(&r, 1, "TOUCH "); put(&r, 7, xy);
             }
-            if (row == 7) put(&r, 1, "Short SUP: back");
+            if (row == 7) put(&r, 1, "Tap SUP to return");
             if (row == 8 && t.result > 0) {
                 put(&r, 1, t.saved ? "Saved to flash" : "NOT SAVED (RAM)");
                 r.color = t.saved ? UI_INSTRUCTION : UI_WARN;
@@ -213,9 +214,6 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     } else if (page == HMI_HOME) {
         if (row == 1 && p->locked) { put(&r, 0, "PARAMETERS LOCKED"); r.color = UI_WARN; }
         if (row >= 2 && row <= 4) requested(&r, p, (uint8_t)(4u-row), now);
-        if(row==5&&((uint32_t)p->requested[PERIOD]>800000u||(uint32_t)p->requested[FREQUENCY]>20000u)){
-            put(&r,0,"MAIN RANGE EXCEEDED");r.color=UI_WARN;
-        }
         if (row == 6) measured(&r, m, link, BUS);
         if (row == 7) measured(&r, m, link, IPEAK);
         if (row == 9&&home_ack_visible) ack_row(&r,hmi_view_ack(m,link,p,request_id));
@@ -301,7 +299,6 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==6)hex_field(&r,"MAIN CAPS:",diag->main_caps,diag->main_valid);
             if(row==7)right_value(&r,"TEL RATE:",diag->telemetry_rate,4,0,"Hz",true,-1);
             if(row==8)right_value(&r,"RX AGE:",(now-link->last_ms)/100u,4,1,"s",link->recent,-1);
-            if(row==9){put(&r,0,"RESET/CAPS HEX");r.color=UI_MUTED;}
         }else{
             static const char *const names[]={"Valid RX:","CRC errors:","Frame errors:","Type/len:","Loss events:","Seq gaps:","Dup/order:","Timeouts:"};
             if(row>=2&&row<=9){
@@ -352,7 +349,7 @@ static void clear_strip(void)
 static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
 {
     static const char *const titles[] = {"EDIT WIDTH (ms)","EDIT FREQUENCY (Hz)","EDIT SUPPLY (V)"};
-    static const char *const ranges[] = {"","0.05 - 299.00 Hz","400 - 1000 V"};
+    static const char *const ranges[] = {"","0.05 - 299.99 Hz","400 - 1000 V"};
     UiRow r = {.color = UI_TITLE, .underline = -1};
     memset(r.text, ' ', UI_COLS);
     r.text[UI_COLS] = '\0';

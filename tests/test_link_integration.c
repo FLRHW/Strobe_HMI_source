@@ -187,7 +187,7 @@ static void transactions(void){
     assert(settings(&s,2,s.main.boot,20,100,600,1)==SR_REJECT);
     assert(s.main.request.configured[0]==5000);
     assert(!ack(&s,2,5000,10000,1000,60000,true));
-    assert(hmi_parameter_set(&s.hmi.param,FREQUENCY,29900));s.hmi.req_id=4;
+    assert(hmi_parameter_set(&s.hmi.param,FREQUENCY,29999));s.hmi.req_id=4;
     assert(request(&s)==SR_REJECT);s.now=250;telemetry(&s,5,true);
     assert(hmi_view_ack(&s.hmi.m,&s.hmi.link,&s.hmi.param,4)==HA_REJECTED);
     assert(s.main.request.configured[0]==5000&&s.main.request.configured[1]==10000);

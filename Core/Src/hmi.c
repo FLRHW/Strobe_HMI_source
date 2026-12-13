@@ -116,6 +116,11 @@ void hmi_config(void) {						// Carries out general configuration for the board
 
 static void accept_telemetry(const HmiTelemetry *t) {
     hmi_measurements_accept(&measurements, t);
+    /* On HMI-only reset, adopt main's current configuration before first TX. */
+    if(t->new_wire&&!parameters.cap_selected&&(t->payload[23]&64u)){
+        uint16_t c=sw_get16(t->payload+108);
+        if(sw_cap_valid(c)){parameters.capacitance_uF=c;parameters.cap_selected=true;}
+    }
     hmi_link_note(&link_status, t->new_wire || measurements.valid != 0u, miliseconds);
 }
 
@@ -180,9 +185,10 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
     if (!screen_ready || touch.calibrating) return;
     if (page == HMI_KEYPAD) {
         uint8_t key = hmi_keypad_hit(touch.x, touch.y);
-        if (key == HMI_KEY_CANCEL) change_page(HMI_HOME, now);
+        HmiPage back=keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME;
+        if (key == HMI_KEY_CANCEL) change_page(back, now);
         else if (key == HMI_KEY_APPLY) {
-            if (hmi_keypad_apply(&keypad, &parameters)) change_page(HMI_HOME, now);
+            if (hmi_keypad_apply(&keypad, &parameters)) change_page(back, now);
             else screen_ready = false;
         } else if (key != HMI_KEY_NONE) {
             hmi_keypad_input(&keypad, key);
@@ -194,6 +200,10 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         uint8_t key = hmi_modal_footer_key(touch.x,touch.y);
         if (key == HMI_KEY_CANCEL) change_page(HMI_SETTINGS, now);
         else if (key == HMI_KEY_APPLY) confirm_unlock(now);
+        return;
+    }
+    if(page==HMI_SETTINGS&&touch.x<240u&&touch.y>=HMI_CAP_Y&&touch.y<HMI_CAP_END){
+        if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);
         return;
     }
     if (page == HMI_SETTINGS && hmi_lock_hit(touch.x,touch.y)) {
@@ -230,7 +240,7 @@ void hmi_main(void) {
 
         if (hmi_elapsed(now, uart_tr_t, UART_TX_PER)) {
             uart_tr_t = now;
-            hmi_uart_send(parameters.requested);
+            hmi_uart_send(parameters.requested,parameters.capacitance_uF);
         }
         // ADC EOS alone does not guarantee that the final DMA write arrived.
         // Start the next software-triggered scan only after both are complete.
@@ -258,7 +268,7 @@ void hmi_main(void) {
             } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
                 if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
                 else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
-                else if (page == HMI_KEYPAD) change_page(HMI_HOME, now);
+                else if (page == HMI_KEYPAD) change_page(keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME, now);
                 else if (hmi_home_edit_allowed(page, screen_ready, parameters.locked, home_armed, SUPPLY))
                     hmi_parameter_event(&parameters, SUPPLY, HMI_ENCODER_BUTTON, now);
             }

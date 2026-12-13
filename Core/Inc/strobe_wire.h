@@ -3,7 +3,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-enum { SW_SETTINGS=0x31, SW_TELEMETRY=0x32, SW_DIAG=0x33, SW_CONTROL=0x34,
+enum { SW_SETTINGS=0x35, SW_TELEMETRY=0x36, SW_DIAG=0x33, SW_CONTROL=0x34,
+       SW_CAP_MIN=1, SW_CAP_MAX=60000, SW_CAP_DEFAULT=400,
        SW_HEADER=12, SW_MAX_PAYLOAD=110, SW_MAX_RAW=124, SW_MAX_WIRE=128 };
 enum { SW_NONE=0, SW_OK, SW_FRAME_ERROR, SW_CRC_ERROR, SW_TYPE_ERROR };
 typedef struct { uint8_t type; uint16_t seq; uint32_t uptime,boot; uint8_t p[SW_MAX_PAYLOAD]; } SWFrame;
@@ -14,7 +15,7 @@ static inline uint32_t sw_get32(const uint8_t *p){return (uint32_t)sw_get16(p)|(
 static inline void sw_put16(uint8_t *p,uint16_t x){p[0]=(uint8_t)x;p[1]=(uint8_t)(x>>8);}
 static inline void sw_put32(uint8_t *p,uint32_t x){sw_put16(p,(uint16_t)x);sw_put16(p+2,(uint16_t)(x>>16));}
 static inline uint8_t sw_len(uint8_t type){
-    switch(type){case SW_SETTINGS:return 16;case SW_TELEMETRY:return 110;case SW_DIAG:return 40;default:return 0;}
+    switch(type){case SW_SETTINGS:return 18;case SW_TELEMETRY:return 110;case SW_DIAG:return 40;default:return 0;}
 }
 static inline uint16_t sw_crc(const uint8_t *p,uint8_t n){
     uint16_t c=0xffffu;
@@ -71,12 +72,15 @@ static inline bool sw_peer_accept(SWPeer *p,const SWFrame *f,uint32_t *gaps,bool
     }
     p->seen=true;p->boot=f->boot;p->seq=f->seq;p->uptime=f->uptime;return true;
 }
+static inline bool sw_cap_valid(uint32_t c){return c>=SW_CAP_MIN&&c<=SW_CAP_MAX;}
 static inline bool sw_settings_valid(const uint8_t *p){
     uint32_t w=sw_get32(p+8);uint16_t f=sw_get16(p+12),v=sw_get16(p+14);
-    return sw_get32(p)!=0&&w>=10&&w<=800000&&f>=5&&f<=20000&&v>=400&&v<=1000;
+    return sw_get32(p)!=0&&w>=10&&w<=800000&&f>=5&&f<=20000&&v>=400&&v<=1000&&sw_cap_valid(sw_get16(p+16));
 }
 static inline bool sw_telemetry_valid(const uint8_t *p){
     uint16_t v=sw_get16(p+26),s=sw_get16(p+28),e=sw_get16(p+30);
-    return !((v|s|e)&0xe000u)&&!(s&~v)&&!(e&~v);
+    return !((v|s|e)&0xe000u)&&!(s&~v)&&!(e&~v)&&
+        (!(p[23]&64u)||sw_cap_valid(sw_get16(p+108)))&&
+        (!(p[23]&128u)||(p[23]&64u));
 }
 #endif

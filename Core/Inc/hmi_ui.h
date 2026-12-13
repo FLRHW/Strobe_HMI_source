@@ -218,6 +218,9 @@ static inline uint8_t hmi_digit_column(uint8_t digit, uint8_t fraction)
 #define HMI_KEYPAD_KEY_H 48u
 #define HMI_KEYPAD_KEY_W 80u
 #define HMI_KEYPAD_MAX 9u
+#define HMI_CAP_CHANNEL (PARAMS+1u) /* separate from three physical encoders */
+#define HMI_CAP_Y 102u
+#define HMI_CAP_END 126u
 typedef enum {
     HMI_KEY_NONE = 0, HMI_KEY_DEL = 127, HMI_KEY_CANCEL = 128, HMI_KEY_APPLY
 } HmiKey;
@@ -258,11 +261,12 @@ static inline uint8_t hmi_keypad_hit(uint16_t x, uint16_t y)
 }
 static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t ch, uint32_t now)
 {
-    if (p->locked || ch >= PARAMS) return false;
+    if (p->locked || (ch >= PARAMS && ch != HMI_CAP_CHANNEL)) return false;
     *k = (HmiKeypad){.channel = ch, .replace_first = true,
         .width_ms = ch == PERIOD && hmi_parameter_width_ms(p, now)};
     char field[13];
-    hmi_ui_number(field, (uint32_t)p->requested[ch], hmi_parameter_digits(ch),
+    hmi_ui_number(field, ch==HMI_CAP_CHANNEL?p->capacitance_uF:(uint32_t)p->requested[ch],
+                  ch==HMI_CAP_CHANNEL?5u:hmi_parameter_digits(ch),
                   hmi_keypad_fraction(k), true, -1);
     uint8_t i = 0;
     while (field[i] == ' ') ++i;
@@ -300,9 +304,9 @@ static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
 }
 static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
 {
-    if (k->channel >= PARAMS || !k->length || k->length > HMI_KEYPAD_MAX) return false;
+    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
     uint8_t frac = hmi_keypad_fraction(k), after = 0;
-    uint32_t n = 0, max = (uint32_t)hmi_parameter_max(k->channel);
+    uint32_t n = 0, max = k->channel==HMI_CAP_CHANNEL?SW_CAP_MAX:(uint32_t)hmi_parameter_max(k->channel);
     bool dot = false, digits = false;
     for (uint8_t i = 0; i < k->length; ++i) {
         char c = k->draft[i];
@@ -319,14 +323,15 @@ static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
         n *= 10u;
         ++after;
     }
-    if (n < (uint32_t)hmi_parameter_min(k->channel) || n > max) return false;
+    if (n < (k->channel==HMI_CAP_CHANNEL?SW_CAP_MIN:(uint32_t)hmi_parameter_min(k->channel)) || n > max) return false;
     *value = (int32_t)n;
     return true;
 }
 static inline bool hmi_keypad_apply(HmiKeypad *k, HmiParameters *p)
 {
     int32_t n;
-    bool ok = hmi_keypad_value(k, &n) && hmi_parameter_set(p, k->channel, n);
+    bool ok = hmi_keypad_value(k, &n) && (k->channel==HMI_CAP_CHANNEL?
+        hmi_cap_set(p,(uint32_t)n):hmi_parameter_set(p, k->channel, n));
     k->error = !ok;
     return ok;
 }

@@ -83,6 +83,10 @@ static void measured(UiRow *r, const HmiMeasurements *m, const HmiLinkStatus *li
     static const char *const units[] = {"V","W","A","J","V","V"};
     static const uint8_t count[] = {4,4,3,3,4,3};
     bool valid = link->recent && (m->valid & (1u << id));
+    if(valid&&(m->format.confirmed==126u)&&(id==POWER||id==ENERGY)){
+        uint32_t raw=sw_get32(m->wire_payload+52+4u*id);
+        if(raw/1000u>(id==POWER?9999u:999u)){put(r,0,labels[id]);put(r,10,"OVERRANGE");r->color=UI_WARN;return;}
+    }
     HmiDisplayUnit u = id == POWER ? hmi_power_unit(m->value[id], valid) :
         (HmiDisplayUnit){count[id], 0u, units[id]};
     right_value(r, labels[id], m->value[id], u.count, u.fraction, u.unit, valid, -1);
@@ -97,6 +101,13 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     r.text[UI_COLS] = '\0';
     if (row == 11) return r; /* navigation has its own colored segments */
     if (row == 10) {
+        if(page==HMI_SETTINGS){
+            bool valid=link->recent&&(m->wire_payload[23]&64u);
+            uint16_t c=sw_get16(m->wire_payload+108);
+            bool accepted=valid&&(m->wire_payload[23]&128u)&&c==p->capacitance_uF;
+            right_value(&r,accepted?"CAP ACK":valid?"CAP MAIN":"CAP MAIN",c,5,0,"\xb5" "F",valid,-1);
+            r.color=accepted?UI_MEASUREMENT:UI_WARN;
+        }
         if (page == HMI_HOME || page == HMI_MEAS || page == HMI_DIAG) {
             put(&r, 0, "RX");
             r.color = link->recent ? UI_RX_RECENT : UI_RX_STALE;
@@ -177,6 +188,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     } else if (page == HMI_SETTINGS) {
         if (row == 2) { put(&r, 0, "Tap SUP: calibrate"); r.color = UI_INSTRUCTION; }
         if (row == 3) { put(&r, 0, "Hold SUP: next page"); r.color = UI_INSTRUCTION; }
+        if (row == 4) { right_value(&r,"CAP REQ",p->capacitance_uF,5,0,"\xb5" "F",true,-1); r.color=UI_SETPOINT; }
         if (row == 5) put(&r, 0, t.calibrated ? "Touch: calibrated" : "Touch: not calibrated");
         if (row == 6 && t.calibrated) {
             put(&r, 0, t.saved ? "Saved to flash" : "Not saved (RAM)");
@@ -265,7 +277,8 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     memset(r.text, ' ', UI_COLS);
     r.text[UI_COLS] = '\0';
     uint8_t ch = k->channel < PARAMS ? k->channel : PERIOD;
-    if (row == 0) put(&r, 0, ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
+    bool cap=k->channel==HMI_CAP_CHANNEL;
+    if (row == 0) put(&r, 0, cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
     if (row == 1) {
         put(&r, 0, "NEW:");
         put(&r, 5, k->length ? k->draft : "_");
@@ -273,7 +286,7 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     }
     if (row == 2) {
         put(&r, 0, k->error ? "INVALID / RANGE" :
-            ch == PERIOD && !k->width_ms ? "10 - 800000 " HMI_US_UNIT : ranges[ch]);
+            cap?"1 - 60000 " "\xb5" "F":ch == PERIOD && !k->width_ms ? "10 - 800000 " HMI_US_UNIT : ranges[ch]);
         r.color = k->error ? UI_WARN : UI_INSTRUCTION;
     }
     return r;

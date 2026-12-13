@@ -4,15 +4,18 @@
 int main(void){
     assert(sw_crc((const uint8_t*)"123456789",9)==0x29b1);
     uint8_t p[110]={0},w[128];SWFrame f;SWParser parser={0};
-    sw_put32(p,1);sw_put32(p+4,0x87654321);sw_put32(p+8,20);sw_put16(p+12,100);sw_put16(p+14,600);
+    sw_put32(p,1);sw_put32(p+4,0x87654321);sw_put32(p+8,20);sw_put16(p+12,100);sw_put16(p+14,600);sw_put16(p+16,400);
     assert(sw_settings_valid(p));
+    sw_put16(p+16,1);assert(sw_settings_valid(p));sw_put16(p+16,60000);assert(sw_settings_valid(p));
+    sw_put16(p+16,0);assert(!sw_settings_valid(p));sw_put16(p+16,60001);assert(!sw_settings_valid(p));sw_put16(p+16,400);
     uint8_t n=sw_encode(SW_SETTINGS,1,100,0x12345678,p,w);
-    static const uint8_t golden[32]={0x04,0x31,0x10,0x01,0x02,0x64,0x01,0x01,0x06,0x78,0x56,0x34,0x12,0x01,0x01,0x01,0x06,0x21,0x43,0x65,0x87,0x14,0x01,0x01,0x02,0x64,0x05,0x58,0x02,0xAE,0x8C,0x00};
-    assert(n==32&&memcmp(w,golden,sizeof golden)==0);
+    static const uint8_t golden[34]={0x04,0x35,0x12,0x01,0x02,0x64,0x01,0x01,0x06,0x78,0x56,0x34,0x12,0x01,0x01,0x01,0x06,0x21,0x43,0x65,0x87,0x14,0x01,0x01,0x02,0x64,0x07,0x58,0x02,0x90,0x01,0x8a,0xd7,0x00};
+    assert(n==34&&memcmp(w,golden,sizeof golden)==0);
     for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],i,&f)==SW_NONE);
-    assert(sw_byte(&parser,0,n-1,&f)==SW_OK&&f.boot==0x12345678&&memcmp(p,f.p,16)==0);
+    assert(sw_byte(&parser,0,n-1,&f)==SW_OK&&f.boot==0x12345678&&memcmp(p,f.p,18)==0);
     for(uint8_t k=0;k<3;++k){
-        uint8_t type=(uint8_t)(SW_SETTINGS+k),len=sw_len(type);
+        const uint8_t types[]={SW_SETTINGS,SW_TELEMETRY,SW_DIAG};
+        uint8_t type=types[k],len=sw_len(type);
         for(uint8_t pattern=0;pattern<4;++pattern){
             for(uint8_t i=0;i<len;++i)p[i]=pattern==0?0:pattern==1?255:pattern==2?i:(uint8_t)(i%3?i:0);
             n=sw_encode(type,65535,0xffffffffu,1,p,w);

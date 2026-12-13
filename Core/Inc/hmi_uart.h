@@ -6,7 +6,7 @@
 /* UART1 / DMA transport. All callbacks execute in the foreground. */
 void hmi_uart_init(void);
 void hmi_uart_poll(void (*on_frame)(const HmiTelemetry *), void (*on_loss)(void));
-void hmi_uart_send(const int32_t values[3]);
+void hmi_uart_send(const int32_t values[3],uint16_t capacitance_uF);
 void uDMA1_Channel3_IRQHandler(void);
 void uDMA1_Channel4_IRQHandler(void);
 

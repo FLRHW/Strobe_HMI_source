@@ -2,6 +2,7 @@
 #define HMI_PARAMETERS_H
 #include "hmi_logic.h"
 #include "hmi_encoder.h"
+#include "strobe_wire.h"
 
 /* Wire order and units: width (us), frequency (0.01 Hz), supply (V). */
 enum ParamTypes { PERIOD, FREQUENCY, SUPPLY, PARAMS };
@@ -15,10 +16,12 @@ typedef struct {
     bool selected[PARAMS];
     uint8_t dirty;
     bool locked;
+    uint16_t capacitance_uF;
+    bool cap_selected; /* user edit or initial peer configuration adopted */
     bool width_edit_ms; /* unit latched for the current encoder selection */
 } HmiParameters;
 
-#define HMI_PARAMETERS_INITIAL { .requested = {20, 100, 600} }
+#define HMI_PARAMETERS_INITIAL {  .requested = {20, 100, 600}, .capacitance_uF=SW_CAP_DEFAULT }
 
 static inline int32_t hmi_parameter_min(uint8_t ch)
 {
@@ -47,6 +50,10 @@ static inline bool hmi_parameter_set(HmiParameters *p, uint8_t ch, int32_t value
     return true;
 }
 
+static inline bool hmi_cap_set(HmiParameters *p,uint32_t c){
+    if(p->locked||!sw_cap_valid(c))return false;
+    p->capacitance_uF=(uint16_t)c;p->cap_selected=true;return true;
+}
 static inline uint8_t hmi_parameter_digits(uint8_t ch)
 {
     static const uint8_t digits[PARAMS] = {6, 5, 4};

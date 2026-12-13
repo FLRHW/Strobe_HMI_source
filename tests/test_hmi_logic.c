@@ -634,6 +634,21 @@ int main(void)
     test_touch_cal();
     test_cal_storage();
     test_digit_buttons();
+    {
+        HmiParameters cp=HMI_PARAMETERS_INITIAL; HmiKeypad ck;
+        assert(cp.capacitance_uF==400&&hmi_keypad_open(&ck,&cp,HMI_CAP_CHANNEL,0));
+        assert(!strcmp(ck.draft,"400"));
+        for(const char *s="60000";*s;++s)hmi_keypad_input(&ck,(uint8_t)*s);
+        assert(hmi_keypad_apply(&ck,&cp)&&cp.capacitance_uF==60000);
+        assert(hmi_keypad_open(&ck,&cp,HMI_CAP_CHANNEL,0));
+        for(const char *s="60001";*s;++s)hmi_keypad_input(&ck,(uint8_t)*s);
+        assert(!hmi_keypad_apply(&ck,&cp)&&cp.capacitance_uF==60000);
+        assert(hmi_keypad_open(&ck,&cp,HMI_CAP_CHANNEL,0));
+        hmi_keypad_input(&ck,'0');assert(!hmi_keypad_apply(&ck,&cp));
+        assert(hmi_keypad_open(&ck,&cp,HMI_CAP_CHANNEL,0));
+        hmi_keypad_input(&ck,'1');assert(hmi_keypad_apply(&ck,&cp)&&cp.capacitance_uF==1);
+        hmi_parameter_lock(&cp,true);assert(!hmi_keypad_open(&ck,&cp,HMI_CAP_CHANNEL,0));
+    }
     test_keypad_and_lock();
     test_auto_units();
     test_encoder_rearm();

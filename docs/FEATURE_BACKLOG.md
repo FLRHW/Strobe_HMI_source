@@ -1,5 +1,17 @@
 # Feature backlog — Strobe HMI
 
+## 2026-12-13 — owner requirement: main-owned capacitance (proposed draft B, not implemented)
+
+Owner clarified that the main board must know the configured physical discharge-bank capacitance for its own energy/power estimates and possible future refined protection. This supersedes the earlier H56 HMI-only calculation/no-TX plan. Incorporate into both firmware candidates and protocol conformance tests BEFORE paired bench acceptance and interface freeze. Draft A remains the currently built wire contract, not the proposed revised contract.
+
+Proposed compact extension: u16 capacitance in uF, 1 uF resolution; nonzero representable values are not an approved physical range. Choose application bounds based on supported hardware. New incompatible SETTINGS and TELEMETRY format IDs (proposed 0x35/0x36), no parallel compatibility parser. SETTINGS append requested_capacitance_uF at offset 16, payload 18, wire 34 B. TELEMETRY reuse reserved offset 108 for configured_capacitance_uF, append energy_sample_capacitance_uF at offset 110, payload 112, wire 128 B. DIAGNOSTICS unchanged; confirm exact 128 B boundary handling. Main TX 2616 B/s (22.71%), HMI 396 B/s (3.44%). Proposed state-valid bit6 configured capacitance available, bit7 explicitly accepted user configuration rather than nominal fallback; zero sample capacitance means unavailable.
+
+Main owns accepted configuration and energy/power estimates; HMI requests and displays acknowledged value. Validate transaction atomically, invalid leaves prior setting unchanged, duplicate heartbeat idempotent, no timer restaging solely for capacitance change. Associate estimates with capacitance used for acquisition, never relabel old samples. Nominal 400 uF fallback initially for legacy estimates, explicitly identified, not confirmed physical capacitance or protection authority. Define reviewed reset/reconnect and persistence policy; no unrelated operating setpoint restoration or output changes. User value is a configuration assumption, not a measurement; future protection requires separately reviewed hardware-specific bounds, verification, safe invalid/unknown configuration handling and independent safeguards. No new protection/output changes authorized here.
+
+Next: revise layouts/vectors and both firmware models, main estimate handling, HMI configuration/ACK and staged UI, boundary/invalid/duplicate/reset/sample-provenance tests, exact native and ARM compile/link/size checks, then host and isolated joint bench conformance. Documentation-only decision; draft A CI does not validate draft B.
+
+---
+
 Created 2026-12-12 from the four-repository static review and H01–H55 shortlist. User accepted stages 1–4 including H09/H10, with pulse-duration-only display (no duty-cycle percentage). Stage column indicates schedule; implementation and validation status are tracked below. Update status per item (implemented, offline-tested, hardware-validated, blocked) with commit/test evidence. Revisit deferred items after stages 1–4; no main-board change in this phase.
 
 | ID | Feature | Scope / constraint | Stage |
@@ -59,7 +71,7 @@ Created 2026-12-12 from the four-repository static review and H01–H55 shortlis
 | H53 | Encoder decoding/debounce improvements | Startup rearm and ADC/DMA fix passed native/ARM CI; owner could not reproduce issue and H11 retest reports no recurrence. Provisionally resolved; retain ADC diagnostics and monitor recurrence. Other improvements deferred. | 3 (startup follow-up accepted provisionally); otherwise deferred |
 | H54 | Modular firmware architecture | Split responsibilities, preserve behaviour. | 1 |
 | H55 | Offline unit tests | Protocol, parameter handling, timing/input tests as applicable. | 1 |
-| H56 | User-configurable discharge-bank capacitance | Default assumption 400 uF in main dev; HMI-only estimated energy/power from valid extended BUS/BRES, configurable effective capacitance in uF, preserve raw telemetry, persist when supported, no change to TX or physical control. Legacy estimates unavailable. | Deferred |
+| H56 | User-configurable discharge-bank capacitance | Main-owned configuration sent by HMI, acknowledged by main; main computes energy/power and reports sample capacitance. Nominal 400 uF fallback explicitly identified. UI/persistence staged; no new protection behaviour. | Protocol prerequisite before freeze; UI/persistence staged |
 
 ## Delivery stages (agreed)
 

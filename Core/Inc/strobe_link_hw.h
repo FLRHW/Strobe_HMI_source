@@ -115,8 +115,8 @@ static void sw_poll(uint32_t now,uint8_t wanted,uint16_t budget,void (*frame)(co
         ++sw_stats[0];frame(&f,changed);
     }
 }
-static void sw_diag(uint32_t now,uint8_t flags,uint16_t caps){
-    uint8_t p[40]={2,0,0,flags};sw_put16(p+4,caps);
+static void sw_diag(uint32_t now,uint8_t flags,uint16_t caps,uint16_t reset){
+    uint8_t p[40]={HMI_FW_MAJOR,HMI_FW_MINOR,HMI_FW_PATCH,flags};sw_put16(p+4,caps);sw_put16(p+6,reset);
     for(uint8_t i=0;i<8;++i)sw_put32(p+8+4u*i,sw_stats[i]);
     (void)sw_send(SW_DIAG,p,now);
 }

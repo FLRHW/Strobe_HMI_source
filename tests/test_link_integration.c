@@ -7,6 +7,7 @@
 #include "strobe_energy.h"
 #include "hmi_status.h"
 #include "hmi_link_diag.h"
+#include "hmi_telemetry_view.h"
 
 typedef struct {
     SWParser parser; SWPeer peer;
@@ -159,6 +160,7 @@ static void transactions(void){
     assert(!ack(&s,1,20,100,600,400,false)&&s.hmi.m.wire_payload[20]==1);
     apply(&s,20);s.now=100;telemetry(&s,2,true);
     assert(ack(&s,1,20,100,600,400,false));
+    assert(hmi_view_ack(&s.hmi.m,&s.hmi.link,&s.hmi.param,1)==HA_CONFIGURED);
     assert(request(&s)==SR_HEARTBEAT&&s.main.staged==1);
     assert(settings(&s,1,s.main.boot,20,100,600,401)==SR_REJECT);
     assert(s.main.request.configured[3]==400);
@@ -178,6 +180,7 @@ static void transactions(void){
     assert(hmi_parameter_set(&s.hmi.param,SUPPLY,1000));s.hmi.req_id=3;
     assert(request(&s)==SR_STAGE);apply(&s,5000);s.now=200;telemetry(&s,4,true);
     assert(ack(&s,3,5000,10000,1000,60000,true));
+    assert(hmi_view_ack(&s.hmi.m,&s.hmi.link,&s.hmi.param,3)==HA_LIMITED);
     assert(settings(&s,2,s.main.boot,20,100,600,1)==SR_REJECT);
     assert(s.main.request.configured[0]==5000);
     assert(!ack(&s,2,5000,10000,1000,60000,true));

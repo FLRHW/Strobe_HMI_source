@@ -10,6 +10,6 @@
  * Returns true once every row of the selected page has been rendered. */
 void hmi_screen_init(void);
 bool hmi_screen_service(HmiPage page, const HmiParameters *p,
-    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView touch, const HmiKeypad *keypad, const HmiEncoderDiag *enc, const HmiLinkDiagnostics *diag,uint8_t diag_tab,uint32_t now);
+    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView touch, const HmiKeypad *keypad, const HmiEncoderDiag *enc, const HmiLinkDiagnostics *diag,uint8_t diag_tab,uint8_t meas_tab,uint32_t request_id,uint32_t now);
 
 #endif

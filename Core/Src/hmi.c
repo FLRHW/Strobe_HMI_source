@@ -19,6 +19,7 @@
 #include "hmi_uart.h"
 #include "hmi_screen.h"
 #include "hmi_status.h"
+#include "hmi_telemetry_view.h"
 #include "hmi_touch.h"
 #include "usbd_cdc_if.h"
 //#include "stm32g4xx_ll_rcc.h"
@@ -52,7 +53,7 @@ static bool screen_ready;
 static uint8_t home_armed; /* independent bit per released encoder */
 static HmiEncoderDiag encoder_diag;
 static HmiLinkDiagnostics link_diag;
-static uint8_t diag_tab;
+static uint8_t diag_tab,meas_tab;
 static uint32_t link_diag_ms;
 static uint32_t adc_last_ms, adc_diag_ms;
 static bool adc_seen;
@@ -207,6 +208,9 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);
         return;
     }
+    if(page==HMI_MEAS&&hmi_diag_tab_hit(touch.x,touch.y)){
+        meas_tab=hmi_view_next(meas_tab);reset_ui_input();return;
+    }
     if(page==HMI_DIAG&&hmi_diag_tab_hit(touch.x,touch.y)){
         diag_tab=hmi_diag_next(diag_tab);reset_ui_input();return;
     }
@@ -276,6 +280,7 @@ void hmi_main(void) {
                 change_page(hmi_page_next(page), now);
             } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
                 if(page==HMI_DIAG){diag_tab=hmi_diag_next(diag_tab);reset_ui_input();}
+                else if(page==HMI_MEAS){meas_tab=hmi_view_next(meas_tab);reset_ui_input();}
                 else if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
                 else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
                 else if (page == HMI_KEYPAD) change_page(keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME, now);
@@ -315,6 +320,7 @@ void hmi_main(void) {
             link_diag_ms=now;hmi_uart_diagnostics(&link_diag,now);
         }
         screen_ready = hmi_screen_service(page, &parameters, &measurements,
-            &link_status, hmi_touch_view(), &keypad, &encoder_diag,&link_diag,diag_tab,miliseconds);
+            &link_status, hmi_touch_view(), &keypad, &encoder_diag,&link_diag,diag_tab,meas_tab,
+            hmi_uart_current_request(parameters.requested,parameters.capacitance_uF),miliseconds);
     }
 }

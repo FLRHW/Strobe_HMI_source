@@ -6,6 +6,7 @@
 #include "hmi_measurements.h"
 #include "hmi_parameters.h"
 #include "hmi_status.h"
+#include "hmi_telemetry_view.h"
 #include "hmi_link_diag.h"
 #include "hmi_touch_cal.h"
 #include "hmi_cal_store.h"
@@ -222,6 +223,49 @@ static void test_link_recovery(void)
     n=sw_encode(SW_TELEMETRY,2,150,1,t.payload,w);
     for(uint8_t i=0;i<n-1;++i)assert(sw_byte(&parser,w[i],3,&frame)==SW_NONE);
     assert(sw_byte(&parser,0,3,&frame)==SW_OK&&frame.seq==2);
+}
+
+static void test_stage4a_view(void){
+    HmiMeasurements m={0};HmiLinkStatus l={0};HmiParameters p=HMI_PARAMETERS_INITIAL;
+    HmiTelemetry t={.new_wire=true,.size=126,.sender_boot=9,.local_boot=8,.sender_uptime=1000};
+    sw_put32(t.payload,8);sw_put32(t.payload+4,1);sw_put32(t.payload+8,1);
+    sw_put32(t.payload+12,20);sw_put16(t.payload+16,100);sw_put16(t.payload+18,600);
+    t.payload[20]=2;t.payload[23]=0xc7;sw_put16(t.payload+108,400);
+    sw_put16(t.payload+26,0x1fff);sw_put16(t.payload+28,0x1fc0);sw_put16(t.payload+30,10);
+    sw_put32(t.payload+32,1);sw_put32(t.payload+36,900);
+    sw_put32(t.payload+52,600123);sw_put32(t.payload+56,1234567);sw_put32(t.payload+64,12345);
+    sw_put32(t.payload+76,300001);sw_put32(t.payload+96,1234);sw_put32(t.payload+100,20000);
+    hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,100);
+    HmiReading r=hmi_view_reading(&m,&l,BUS);
+    assert(r.valid&&!r.sim&&!r.estimated&&r.value==600123&&r.unit.fraction==3);
+    r=hmi_view_reading(&m,&l,POWER);assert(r.valid&&r.estimated&&r.value==1234&&!strcmp(r.unit.unit,"kW"));
+    r=hmi_view_reading(&m,&l,ENERGY);assert(r.estimated&&r.value==12345&&!strcmp(r.unit.unit,"J"));
+    r=hmi_view_reading(&m,&l,HV_OFF);assert(r.sim&&r.value==300001);
+    r=hmi_view_reading(&m,&l,HV_WIDTH);assert(r.sim&&r.value==1234&&r.unit.fraction==3);
+    r=hmi_view_reading(&m,&l,HV_FREQ);assert(r.sim&&r.value==20000&&r.unit.fraction==2);
+    assert(!hmi_view_reading(&m,&l,HV_COUNT).valid);
+    uint32_t age=0;assert(hmi_view_age(&m,&l,150,false,&age)&&age==150);
+    assert(!hmi_view_age(&m,&l,150,true,&age)); /* synthetic supply not genuine */
+    assert(hmi_view_ack(&m,&l,&p,1)==HA_CONFIGURED);
+    assert(hmi_view_ack(&m,&l,&p,0)==HA_WAIT);
+    assert(hmi_view_ack(&m,&l,&p,2)==HA_WAIT);
+    uint32_t cfg=0;assert(hmi_view_config(&m,&l,3,&cfg)&&cfg==400);
+    p.capacitance_uF=500;assert(hmi_view_ack(&m,&l,&p,1)==HA_MISMATCH);p.capacitance_uF=400;
+    m.wire_payload[20]=1;assert(hmi_view_ack(&m,&l,&p,1)==HA_PENDING);
+    m.wire_payload[20]=4;assert(hmi_view_ack(&m,&l,&p,1)==HA_REJECTED);
+    m.wire_payload[20]=3;m.wire_payload[21]=1;p.requested[PERIOD]=40;
+    assert(hmi_view_ack(&m,&l,&p,1)==HA_LIMITED);
+    m.wire_payload[21]=0;assert(hmi_view_ack(&m,&l,&p,1)==HA_MISMATCH);
+    hmi_link_fault(&l,&m,false);assert(hmi_view_ack(&m,&l,&p,1)==HA_UNKNOWN);
+    assert(hmi_view_reading(&m,&l,BUS).valid);
+    sw_put32(m.wire_payload+52,UINT32_MAX);assert(hmi_view_reading(&m,&l,BUS).overrange);
+    sw_put16(m.wire_payload+26,0);assert(!hmi_view_reading(&m,&l,BUS).valid);
+    assert(!hmi_view_age(&m,&l,150,false,&age));
+    hmi_link_poll(&l,1100);assert(!hmi_view_config(&m,&l,3,&cfg)&&!hmi_view_reading(&m,&l,HV_OFF).valid);
+    hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,UINT32_MAX-50u);
+    m.sender_uptime=10;sw_put32(m.wire_payload+36,UINT32_MAX-89u);
+    assert(hmi_view_age(&m,&l,49,false,&age)&&age==200);
+    assert(hmi_view_next(HV_CONFIG)==HV_PULSE);
 }
 
 static void test_touch_cal(void)
@@ -688,10 +732,11 @@ int main(void)
         sw_put16(payload+28,1);assert(hmi_diag_invalid_sample(payload));
         assert(!hmi_diag_fresh(false,5,0)&&hmi_diag_fresh(true,5,UINT32_MAX-2u));
         assert(!hmi_diag_fresh(true,3000,0));
-        assert(hmi_diag_next(HD_MAIN)==HD_OVERVIEW&&hmi_diag_tab_hit(239,53)&&!hmi_diag_tab_hit(0,54));
+        assert(hmi_diag_next(HD_MAIN)==HD_INFO&&hmi_diag_next(HD_INFO)==HD_OVERVIEW&&hmi_diag_tab_hit(239,53)&&!hmi_diag_tab_hit(0,54));
     }
     test_status_interface();
     test_link_recovery();
+    test_stage4a_view();
     test_touch_cal();
     test_cal_storage();
     test_digit_buttons();

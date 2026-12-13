@@ -1,5 +1,6 @@
 /* Stage 3 row-based dashboard. RGB565 palette is intentionally provisional. */
 #include "hmi_screen.h"
+#include "hmi_telemetry_view.h"
 #include "ILI9341_driver.h"
 #include "fonts.h"
 #include "stm32g4xx_ll_dma.h"
@@ -77,24 +78,68 @@ static void requested(UiRow *r, const HmiParameters *p, uint8_t ch, uint32_t now
     }
 }
 
-static void measured(UiRow *r, const HmiMeasurements *m, const HmiLinkStatus *link, uint8_t id)
+static void measured(UiRow *r,const HmiMeasurements *m,const HmiLinkStatus *link,uint8_t id)
 {
-    static const char *const labels[] = {"BUS","POWER","IPEAK","ENERGY","BRES","VCOL"};
-    static const char *const units[] = {"V","W","A","J","V","V"};
-    static const uint8_t count[] = {4,4,3,3,4,3};
-    bool valid = link->recent && (m->valid & (1u << id));
-    if(valid&&(m->format.confirmed==126u)&&(id==POWER||id==ENERGY)){
-        uint32_t raw=sw_get32(m->wire_payload+52+4u*id);
-        if(raw/1000u>(id==POWER?9999u:999u)){put(r,0,labels[id]);put(r,10,"OVERRANGE");r->color=UI_WARN;return;}
+    static const char *const labels[]={"BUS","POWER","IPEAK","ENERGY","BRES","VCOL ON","VCOL OFF","VIN","IIN","VOUT","IOUT","WIDTH","FREQ"};
+    HmiReading v=hmi_view_reading(m,link,id);
+    const char *label=labels[id];
+    char tagged[13];uint8_t n=(uint8_t)strlen(label);
+    memcpy(tagged,label,n);
+    /* The widest labels + tag still leave room for a right-aligned number.
+     * Compact names only for explicitly marked simulated/estimated fields. */
+    if(n>5u&&(v.sim||v.estimated))n=5u;
+    if(v.sim||v.estimated){
+        const char *tag=v.sim?(v.estimated?" S/E":" SIM"):" EST";
+        strcpy(tagged+n,tag);label=tagged;
     }
-    HmiDisplayUnit u = id == POWER ? hmi_power_unit(m->value[id], valid) :
-        (HmiDisplayUnit){count[id], 0u, units[id]};
-    right_value(r, labels[id], m->value[id], u.count, u.fraction, u.unit, valid, -1);
-    r->color = valid ? UI_MEASUREMENT : UI_MUTED;
+    if(v.overrange){put(r,0,label);put(r,10,"OVERRANGE");r->color=UI_WARN;return;}
+    right_value(r,label,v.value,v.unit.count,v.unit.fraction,v.unit.unit,v.valid,-1);
+    r->color=!v.valid?UI_MUTED:v.sim?UI_WARN:UI_MEASUREMENT;
+}
+static void sample_age(UiRow *r,const HmiMeasurements *m,const HmiLinkStatus *l,
+                       uint32_t now,bool supply)
+{
+    uint32_t age=0;bool valid=hmi_view_age(m,l,now,supply,&age);
+    /* 0.1 s display granularity; no pulse-age timeout because 0.05 Hz is legal. */
+    right_value(r,supply?"SUP AGE":"PULSE AGE",age/100u,8,1,"s",valid,-1);
+    r->color=UI_MUTED;
+}
+static void configured(UiRow *r,const HmiMeasurements *m,const HmiLinkStatus *l,uint8_t i)
+{
+    static const char *const labels[]={"CFG WIDTH","CFG FREQ","DEM SUP","CFG CAP"};
+    uint32_t v=0;bool valid=hmi_view_config(m,l,i,&v);
+    HmiDisplayUnit u=i==0?hmi_width_unit(hmi_width_ms(v)):i==1?(HmiDisplayUnit){5,2,"Hz"}:
+        i==2?(HmiDisplayUnit){4,0,"V"}:(HmiDisplayUnit){5,0,"\xb5" "F"};
+    if(valid&&v>(i==0?999999u:i==1?99999u:i==2?9999u:99999u)){
+        put(r,0,labels[i]);put(r,10,"OVERRANGE");r->color=UI_WARN;return;
+    }
+    right_value(r,labels[i],v,u.count,u.fraction,u.unit,valid,-1);
+    r->color=valid?UI_SETPOINT:UI_MUTED;
+}
+static void ack_row(UiRow *r,uint8_t ack)
+{
+    static const char *const names[]={"CFG: UNKNOWN","CFG: WAITING","CFG: PENDING","CFG: ACK","CFG: ACK LIMITED","CFG: REJECTED","CFG: MISMATCH"};
+    put(r,0,names[ack]);r->color=ack==HA_CONFIGURED?UI_MEASUREMENT:ack==HA_UNKNOWN||ack==HA_WAIT?UI_MUTED:UI_WARN;
+}
+static void hex_field(UiRow *r,const char *label,uint16_t value,bool valid)
+{
+    char field[5];static const char hex[]="0123456789ABCDEF";
+    for(uint8_t i=0;i<4u;++i)field[i]=hex[(value>>(12u-4u*i))&15u];
+    field[4]=0;(void)hmi_ui_diag_field(r->text,label,valid?field:"--");
+}
+static void version_field(UiRow *r,const char *label,const uint8_t v[3],bool valid)
+{
+    char field[13];uint8_t n=0;
+    for(uint8_t i=0;i<3u;++i){
+        char part[13];hmi_ui_number(part,v[i],3,0,true,-1);
+        for(uint8_t j=0;j<3u;++j)if(part[j]!=' ')field[n++]=part[j];
+        if(i!=2u)field[n++]='.';
+    }
+    field[n]=0;(void)hmi_ui_diag_field(r->text,label,valid?field:"--");
 }
 
 static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
-    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, const HmiEncoderDiag *enc,const HmiLinkDiagnostics *diag,uint8_t diag_tab,uint32_t now)
+    const HmiMeasurements *m, const HmiLinkStatus *link, HmiTouchView t, const HmiEncoderDiag *enc,const HmiLinkDiagnostics *diag,uint8_t diag_tab,uint8_t meas_tab,uint32_t request_id,uint32_t now)
 {
     UiRow r = {.color = UI_TITLE, .underline = -1};
     memset(r.text, ' ', UI_COLS);
@@ -104,8 +149,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(page==HMI_SETTINGS){
             bool valid=link->recent&&(m->wire_payload[23]&64u);
             uint16_t c=sw_get16(m->wire_payload+108);
-            bool accepted=valid&&(m->wire_payload[23]&128u)&&c==p->capacitance_uF;
-            right_value(&r,accepted?"CAP ACK":valid?"CAP MAIN":"CAP MAIN",c,5,0,"\xb5" "F",valid,-1);
+            bool accepted=valid&&!link->recovering&&(m->wire_payload[23]&128u)&&c==p->capacitance_uF;
+            right_value(&r,accepted?"CAP MATCH":"CAP MAIN",c,5,0,"\xb5" "F",valid,-1);
             r.color=accepted?UI_MEASUREMENT:UI_WARN;
         }
         if (page == HMI_HOME || page == HMI_MEAS || page == HMI_DIAG) {
@@ -155,7 +200,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"DIAG OVERVIEW","HMI UART ERRORS","HMI FRAME COUNTS","MAIN LINK COUNTS"};put(&r,0,dt[diag_tab]);return r;}
+        if(page==HMI_DIAG){static const char *const dt[]={"DIAG OVERVIEW","HMI UART ERRORS","HMI FRAME COUNTS","MAIN LINK COUNTS","FIRMWARE / LINK"};put(&r,0,dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"PULSE MEASUREMENTS","PULSE / TIMING","SUPPLY MEASUREMENTS","MAIN CONFIGURATION"};put(&r,0,mt[meas_tab]);return r;}
         static const char *const titles[] = {"1 kV STROBE","MEASUREMENTS","SETTINGS","DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
@@ -174,18 +220,43 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         }
         if (row == 6) measured(&r, m, link, BUS);
         if (row == 7) measured(&r, m, link, IPEAK);
+        if (row == 9) ack_row(&r,hmi_view_ack(m,link,p,request_id));
     } else if (page == HMI_MEAS) {
-        // Requested settings for context; this page remains read-only.
-        if (row == 2) {
-            right_value(&r, "FREQUENCY", (uint32_t)p->requested[FREQUENCY], 5, 2, "Hz", true, -1);
-            r.color = UI_SETPOINT;
+        static const char *const tabs[]={"Next: timing     1/4","Next: supply     2/4","Next: config     3/4","Next: pulse      4/4"};
+        if(row==1){put(&r,0,tabs[meas_tab]);r.color=UI_SETPOINT;}
+        else if(meas_tab==HV_PULSE){
+            if(row==2)sample_age(&r,m,link,now,false);
+            if(row==3){put(&r,0,"EST = calculated");r.color=UI_MUTED;}
+            if(row>=4&&row<=9)measured(&r,m,link,(uint8_t)(row-4u));
+        }else if(meas_tab==HV_TIMING){
+            if(row>=2&&row<=4){static const uint8_t ids[]={HV_OFF,HV_WIDTH,HV_FREQ};measured(&r,m,link,ids[row-2u]);}
+            if(row==5)sample_age(&r,m,link,now,false);
+            if(row==7){put(&r,0,"SIM = synthetic");r.color=UI_WARN;}
+            if(row==8){put(&r,0,"S/E = SIM + EST");r.color=UI_MUTED;}
+        }else if(meas_tab==HV_SUPPLY){
+            if(row>=2&&row<=5)measured(&r,m,link,(uint8_t)(HV_VIN+row-2u));
+            if(row==6)sample_age(&r,m,link,now,true);
+            if(row==8){put(&r,0,"SIM = synthetic");r.color=UI_WARN;}
+        }else{
+            if(row>=2&&row<=5)configured(&r,m,link,(uint8_t)(row-2u));
+            if(row==6)ack_row(&r,hmi_view_ack(m,link,p,request_id));
+            bool fresh=hmi_view_fresh(m,link);const uint8_t *q=m->wire_payload;
+            if(row==7){
+                const char *state="OUTPUT: UNKNOWN";
+                if(fresh&&(q[23]&8u)){
+                    if(q[22]==1)state="OUTPUT: DISABLED";
+                    else if(q[22]==2)state="OUTPUT: ENABLED";
+                    else if(q[22]==3)state="OUTPUT: INHIBITED";
+                }
+                put(&r,0,state);r.color=UI_MUTED;
+            }
+            if(row==8){hex_field(&r,"FAULT MASK",sw_get16(q+24),fresh&&(q[23]&16u));r.color=UI_MUTED;}
+            if(row==9){
+                if(fresh&&(q[23]&32u))(void)hmi_ui_diag_count(r.text,"DRIVE COUNT",sw_get32(q+48));
+                else (void)hmi_ui_diag_field(r.text,"DRIVE COUNT","--");
+                r.color=UI_MUTED;
+            }
         }
-        if (row == 3) {
-            HmiDisplayUnit u = hmi_width_unit(hmi_width_ms((uint32_t)p->requested[PERIOD]));
-            right_value(&r, "WIDTH", (uint32_t)p->requested[PERIOD], u.count, u.fraction, u.unit, true, -1);
-            r.color = UI_SETPOINT;
-        }
-        if (row >= 4 && row <= 9) measured(&r, m, link, (uint8_t)(row-4u));
     } else if (page == HMI_SETTINGS) {
         if (row == 2) { put(&r, 0, "Tap SUP: calibrate"); r.color = UI_INSTRUCTION; }
         if (row == 3) { put(&r, 0, "Hold SUP: next page"); r.color = UI_INSTRUCTION; }
@@ -206,7 +277,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 9) { put(&r, 0, "Isolate HV for cal"); r.color = UI_INSTRUCTION; }
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
-        static const char *const tabs[]={"Next: overview  1/4","Next: UART      2/4","Next: frames    3/4","Next: main      4/4"};
+        static const char *const tabs[]={"Next: UART      1/5","Next: frames    2/5","Next: main      3/5","Next: info      4/5","Next: overview  5/5"};
         if(row==1){put(&r,0,tabs[diag_tab]);r.color=UI_SETPOINT;}
         if(diag_tab==HD_OVERVIEW){
             if(row==2)right_value(&r,"HMI uptime",now/1000u,7,0,"s",true,-1);
@@ -227,6 +298,16 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             static const char *const names[]={"UART ORE:","UART FE:","UART NE:","UART PE:","RX DMA TE:","TX DMA TE:","Ring full:"};
             if(row>=2&&row<=8)(void)hmi_ui_diag_count(r.text,names[row-2u],diag->hw[row-2u]);
             if(row==9)(void)hmi_ui_diag_count(r.text,"Loss events:",diag->local[4]);
+        }else if(diag_tab==HD_INFO){
+            static const uint8_t version[]={HMI_FW_MAJOR,HMI_FW_MINOR,HMI_FW_PATCH};
+            if(row==2)version_field(&r,"HMI FW",version,true);
+            if(row==3)version_field(&r,"MAIN FW",diag->main_version,diag->main_valid);
+            if(row==4)hex_field(&r,"HMI RESET",diag->local_reset,true);
+            if(row==5)hex_field(&r,"MAIN RESET",diag->main_reset,diag->main_reset_valid);
+            if(row==6)hex_field(&r,"MAIN CAPS",diag->main_caps,diag->main_valid);
+            if(row==7)right_value(&r,"TEL RATE",diag->telemetry_rate,4,0,"Hz",true,-1);
+            if(row==8)right_value(&r,"RX AGE",(now-link->last_ms)/100u,4,1,"s",link->recent,-1);
+            if(row==9){put(&r,0,"RESET/CAPS HEX");r.color=UI_MUTED;}
         }else{
             static const char *const names[]={"Valid RX:","CRC errors:","Frame errors:","Type/len:","Loss events:","Seq gaps:","Dup/order:","Timeouts:"};
             if(row>=2&&row<=9){
@@ -343,6 +424,7 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
     if (page == HMI_CAL) key = (uint8_t)(10u + (t.calibrating ? t.target : 3u));
     if (page == HMI_SETTINGS && p->locked) key = 20u;
     if(page==HMI_DIAG)key=(uint8_t)(30u+diag_tab);
+    if(page==HMI_MEAS)key=(uint8_t)(40u+meas_tab);
     if (key != previous_view) {
         if (page == HMI_KEYPAD || last_page == HMI_KEYPAD) {
             clear_pending = true;
@@ -377,7 +459,7 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
             }
             continue;
         }
-        UiRow r = row_for(page,row,p,m,link,t,enc,diag,diag_tab,now);
+        UiRow r = row_for(page,row,p,m,link,t,enc,diag,diag_tab,meas_tab,request_id,now);
         if ((pending & bit) || cache[row].color != r.color ||
             cache[row].underline != r.underline || memcmp(cache[row].text,r.text,UI_COLS)) {
             uint16_t y = (uint16_t)(UI_Y+UI_PITCH*row);

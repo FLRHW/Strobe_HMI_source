@@ -1,11 +1,17 @@
 #ifndef HMI_LINK_DIAG_H
 #define HMI_LINK_DIAG_H
 #include "strobe_wire.h"
+#define HMI_FW_MAJOR 2u
+#define HMI_FW_MINOR 1u
+#define HMI_FW_PATCH 0u
 enum { HD_ORE, HD_FE, HD_NE, HD_PE, HD_RX_DMA, HD_TX_DMA, HD_RING, HD_HW_COUNT };
-enum { HD_OVERVIEW, HD_UART, HD_FRAMES, HD_MAIN, HD_PAGE_COUNT };
+enum { HD_OVERVIEW, HD_UART, HD_FRAMES, HD_MAIN, HD_INFO, HD_PAGE_COUNT };
 typedef struct {
     uint32_t hw[HD_HW_COUNT],local[8],main[8],peer_changes,invalid_samples;
-    bool main_valid;
+    uint32_t telemetry_rate;
+    uint16_t local_reset,main_reset,main_caps;
+    uint8_t main_version[3];
+    bool main_valid,main_reset_valid;
 } HmiLinkDiagnostics;
 typedef struct { uint32_t token,changes; bool seen; } HmiDiagPeer;
 static inline bool hmi_diag_peer_note(HmiDiagPeer *p,uint32_t token){

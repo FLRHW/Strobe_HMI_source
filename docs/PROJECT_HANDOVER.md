@@ -1,5 +1,11 @@
 # Project handover — Strobe HMI firmware
 
+## 2026-12-13 — GUI repository access resolved
+
+Owner requests GUI development on `dev2`. GitHub integration write access now granted. FLRHW/Strobe_GUI `dev2` initial v0.1.0 source import `83d9fd07f761029c5862fe5c8ec19804b2adfad7`; all 12 blobs verified against the supplied ZIP. Documentation head `4d48bc2917c7adbee29d909ae8a9cf04cafa535e`; `main` initial README only. Core tests rerun 5/5 PASS, Python compileall PASS; Qt rendering and actual USB still await owner testing. This supersedes earlier 403/uncommitted GUI notes. No firmware source changes or reflash requirement from this documentation update.
+
+---
+
 ## 2026-12-13 — Stage 4B HMI USB implementation, offline accepted
 
 Owner authorises next HMI increment and requests a Linux GUI in FLRHW/Strobe_GUI, no additional local dependencies. Owner machine Python 3.14.4, PyQt6 6.10.2, Matplotlib 3.10.7, NumPy 2.3.5, dialout membership and /dev/ttyACM0; no pySerial/pip/pyqtgraph needed. GUI draft uses PyQt6/Matplotlib and stdlib termios/os, CSV, unittest; read-only, demo mode. New repo exists but GitHub integration create-file returned 403 Resource not accessible by integration, so GUI source prepared as downloadable archive, not committed; grant app access or push locally. Do not claim GUI hardware or Qt runtime tested until owner verifies.

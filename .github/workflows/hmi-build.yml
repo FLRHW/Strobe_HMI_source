@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dev2
+      - link
       - 'dev2-check/**'
     paths:
       - 'Core/**'
@@ -55,6 +56,8 @@ jobs:
           gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_strobe_wire.c -o "$RUNNER_TEMP/test-wire"
           "$RUNNER_TEMP/test-wire"
           python3 scripts/check_link_integration.py
+          gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_e05b_link.c -o "$RUNNER_TEMP/test-e05b"
+          "$RUNNER_TEMP/test-e05b"
 
       - name: Install pinned Arm GNU Toolchain
         shell: bash

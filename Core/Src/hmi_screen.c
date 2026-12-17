@@ -181,15 +181,15 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(row==5)right_value(&r,"BUS ADC",e11_ui_cal_raw[0],7,3,"cnt",e11_ui_cal_result==1,-1);
         if(row==6)right_value(&r,"COL ADC",e11_ui_cal_raw[1],7,3,"cnt",e11_ui_cal_result==1,-1);
         if(row==7){bool ready=(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask;
-            put(&r,0,ready?"SAVE CAL + RESTART":"NO VALID FIT TO SAVE");r.color=ready?UI_SETPOINT:UI_MUTED;}
+            put(&r,0,ready?"SAVE CAL + CAP":"NO VALID FIT TO SAVE");r.color=ready?UI_SETPOINT:UI_MUTED;}
         if(row==8)right_value(&r,"REF",e11_ui_ref,7,3,"V",e11_ui_cal_result==1,-1);
         if(row==9){put(&r,0,e11_ui_save_result==2?"SAVE FAILED":e11_ui_save_result==3?"SAVING / RESTART":e11_ui_cal_result==3?"CAPTURING":e11_ui_cal_result==2?"CAPTURE REJECTED":e11_ui_saved_mask?"CAL DATA SAVED":"NO SAVED CAL DATA");r.color=UI_WARN;}
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"E11 DIAG OVERVIEW","E11 UART ERRORS","E11 FRAME COUNTS","E11 MAIN COUNTS","E11 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
-        if(page==HMI_MEAS){static const char *const mt[]={"E11 PULSE MEAS","E11 PULSE / TIMING","E11 SUPPLY MEAS","E11 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
-        static const char *const titles[] = {"E11 BENCH OUTPUT","E11 MEASUREMENTS","E11 SETTINGS","E11 DIAGNOSTICS"};
+        if(page==HMI_DIAG){static const char *const dt[]={"E12 DIAG OVERVIEW","E12 UART ERRORS","E12 FRAME COUNTS","E12 MAIN COUNTS","E12 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"E12 PULSE MEAS","E12 PULSE / TIMING","E12 SUPPLY MEAS","E12 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
+        static const char *const titles[] = {"E12 MEASUREMENT","E12 MEASUREMENTS","E12 SETTINGS","E12 DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
         if(row==1){static const char *const states[]={"WAITING FOR MAIN","OUTPUT INHIBITED","OUTPUT ARMED","OUTPUT RUNNING","OUTPUT STOPPING","MAIN FAULT"};
@@ -241,7 +241,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         /* Button labels are zero-terminated, not padded row strings. */
         memset(r.text,0,sizeof r.text);
         if(row==1){
-            put(&r,0,e10_ui_state==3||e10_ui_state==2?"DISARM OUTPUT":e10_ui_state==1?"ARM OUTPUT":"OUTPUT INHIBITED");
+            put(&r,0,"OUTPUT DISABLED");
             r.color=e10_ui_state==3?UI_WARN:UI_TITLE;
         }else if(row==2){
             put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");

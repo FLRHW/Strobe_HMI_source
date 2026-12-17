@@ -1,3 +1,11 @@
+# E14 read-only hardware test — 2026-12-17
+
+Report `e14-run-20261217-214924.json`: collector PASS, errors=[], both cycles verified. Main reboot observed; E13 gen4 / slots5 / CAP5 / four calibration points per channel and diagnostic gains/residuals imported exactly, no save. Both cycles measured zero input with mask5, extrap0, no pulses/edges/fault, PA11 reported low, roughly 500k scans/s, worst block 18,240 cycles and process 13,044, DMA lag 1. HMI rx_bad 1 / 3, zero seq/TX/USB drops/fail. **HMI reboot NOT evidenced**: uptime 29,385→38,885 ms in cycle1, 49,083→55,583 ms cycle2 despite operator power cycle confirmation; Main reboot/session reconnect verified. This does not invalidate Main retention but do not claim HMI restart passed. No hardware validation of nonzero interpolation or ten-point save yet. Host scale_checks counts repeated comparisons, not unique samples.
+
+Storage review: E14 256 B record = 24 B header + 160 B point data (20 raw/reference pairs, two uint32 fields each) + 64 B reserved + 8 B CRC/commit. E13 128 B = 24 + 64 + 32 + 8. Six added points/channel increase actual point data by 96 B, not 24 B; raw milli-counts need 22 bits, references in mV need 20 bits. 192 B/3 slots is sufficient for existing E14 fields without reserve. Candidate next-stage compact format: explicit 24-bit encoding for each raw/ref field (lossless), 120 B point data + 24 B header + 8 B CRC/commit; 192 B aligned record leaves 40 B for current zero/optional gain and future metadata. Discuss/implement with versioned import and tests in next checkpoint; no source format change yet.
+
+---
+
 E14 target build PASS (source commit `8ac122accf2befdcf470361cf1500e185c9b35d1`, push CI run 50159834853); Main and HMI source builds both succeeded. Hardware acceptance still pending.
 
 # E14 piecewise and ten-point voltage calibration — pending hardware acceptance

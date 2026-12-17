@@ -1,3 +1,7 @@
+## E09 build verification — 2026-12-17
+
+**Native regression and pinned STM32 target CI PASS, hardware acceptance pending.** E09 firmware source commit `03142be000e1cc5c56c6b91ebe676db803c9b86d`. [Build log](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50099842765). No compiler/linker warnings observed; HMI flash 57,844/63,488 B, data+BSS 24,908/32,768 B. Local E09 host self-test and native C protocol test PASS (not yet called by existing native CI). Use matching dev2-check/e09 branches; see docs/E09_TEST.md. The 24 s live test is diagnostic only and no independent pin, calibrated ADC or physical lamp safety validation is claimed.
+
 ## 2026-12-17 — E09 continuous live settings bench
 
 E08 hardware acceptance is retained. E09 uses matching dev2-check/e09 branches, one 24 s continuous acquisition session, real UI settings sent every 50 ms, rising-boundary commit using E08 timer arithmetic, PA8 dummy only and PA11 LAMP_EN held low. 500 kscan/s, 10 ksample/s wire waveform, bounded paired captures at 2 Hz with explicit busy skips. Main report 680 B; HMI forwards both directions and returns a USB-only status. Host requires an actual timing edit and confirmed applied ID, no transport loss and matched counts/hash. No auto-page cycling or GDB extraction. No HV stimulus; supply and lamp actuation excluded. No calibration or production range expansion yet. Offline native header tests and collector self-test passed; firmware build and hardware acceptance pending at this commit. See docs/E09_TEST.md for complete procedure.

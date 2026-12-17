@@ -3,7 +3,7 @@
 
 #include "hmi_parameters.h"
 
-typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK } HmiPage;
+typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM } HmiPage;
 typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HOLD_MS 1000u
 #define HMI_BUTTON_DEBOUNCE_MS 30u
@@ -74,14 +74,14 @@ static inline HmiPress hmi_nav_button(HmiNavButton *b, bool raw, uint32_t now)
 
 static inline HmiPage hmi_page_next(HmiPage page)
 {
-    if (page == HMI_CAL || page == HMI_UNLOCK) return HMI_SETTINGS;
+    if (page == HMI_CAL || page == HMI_UNLOCK || page == HMI_ARM_CONFIRM) return HMI_SETTINGS;
     if (page == HMI_KEYPAD) return HMI_HOME;
     return (HmiPage)((page + 1u) % 4u);
 }
 
 static inline HmiPage hmi_page_tap(HmiPage page, uint16_t x, uint16_t y)
 {
-    if (x >= 240u || y >= 320u || page == HMI_KEYPAD || page == HMI_UNLOCK) return page;
+    if (x >= 240u || y >= 320u || page == HMI_KEYPAD || page == HMI_UNLOCK || page == HMI_ARM_CONFIRM) return page;
     if (y >= HMI_NAV_Y) return page == HMI_CAL ? HMI_SETTINGS : (HmiPage)(x / 60u);
     if (page == HMI_SETTINGS && hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y))
         return HMI_CAL;
@@ -227,6 +227,7 @@ static inline uint8_t hmi_digit_column(uint8_t digit, uint8_t fraction)
 #define HMI_KEYPAD_KEY_W 80u
 #define HMI_KEYPAD_MAX 9u
 #define HMI_VCAL_CHANNEL (PARAMS+2u)
+#define HMI_ICAL_CHANNEL (PARAMS+3u)
 #define HMI_CAP_CHANNEL (PARAMS+1u) /* separate from three physical encoders */
 #define HMI_CAP_Y (HMI_LOCK_Y+HMI_SET_PITCH)
 #define HMI_CAP_END (HMI_CAP_Y+HMI_SET_HEIGHT)
@@ -242,7 +243,7 @@ typedef struct {
 
 static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
 {
-    return k->channel == HMI_VCAL_CHANNEL ? 3u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
+    return (k->channel == HMI_VCAL_CHANNEL || k->channel == HMI_ICAL_CHANNEL) ? 1u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
         k->channel == FREQUENCY ? 2u : 0u;
 }
 static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
@@ -315,7 +316,7 @@ static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
 }
 static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
 {
-    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL && k->channel != HMI_VCAL_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
+    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL && k->channel != HMI_VCAL_CHANNEL && k->channel != HMI_ICAL_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
     uint8_t frac = hmi_keypad_fraction(k), after = 0;
     uint32_t n = 0, max = k->maximum;
     bool dot = false, digits = false;
@@ -334,7 +335,7 @@ static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
         n *= 10u;
         ++after;
     }
-    if (n < (k->channel==HMI_CAP_CHANNEL?SW_CAP_MIN:(uint32_t)hmi_parameter_min(k->channel)) || n > max) return false;
+    if (n < (k->channel==HMI_CAP_CHANNEL?SW_CAP_MIN:(k->channel==HMI_VCAL_CHANNEL||k->channel==HMI_ICAL_CHANNEL)?0u:(uint32_t)hmi_parameter_min(k->channel)) || n > max) return false;
     *value = (int32_t)n;
     return true;
 }

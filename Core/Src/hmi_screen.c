@@ -26,7 +26,7 @@
 extern uint32_t e10_ui_state,e10_ui_raw[3],e10_ui_raw_valid;
 extern uint32_t e11_ui_cap,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
 extern uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm;
-extern uint32_t e14_ui_extrap;
+extern uint32_t e14_ui_extrap,e15_ui_arm_token,e15_ui_cal_open,e15_ui_current_ma,e15_ui_izero,e15_ui_ihigh,e15_ui_iref;
 extern uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result,e11_ui_mask;
 #define UI_ACTIVE_TAB 0x0473u
 #define UI_KEY_ALT 0x18e3u
@@ -173,25 +173,39 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if (row == 6) { put(&r, 0, "Tap SUP to cancel"); r.color = UI_INSTRUCTION; }
         return r;
     }
+    if(page==HMI_ARM_CONFIRM){
+        if(row==0)put(&r,0,"CONFIRM OUTPUT ENABLE");
+        if(row==1)put(&r,0,"HV OFF - BENCH TEST");
+        if(row==3)put(&r,0,"Remove external volts");
+        if(row==4)put(&r,0,"from LMP / MON_LMP");
+        if(row==5)put(&r,0,"(COL) and disconnect");
+        if(row==6)put(&r,0,"calibration source.");
+        if(row==7)put(&r,0,"Restore lamp circuit.");
+        if(row==9){put(&r,0,e15_ui_arm_token?"Ready - confirm below":"WAIT / CANCEL & RETRY");r.color=UI_WARN;}
+        return r;
+    }
     if (page == HMI_CAL) {
         (void)t;
-        if(row==0)put(&r,0,"VOLT CAL (2-10 PT)");
-        if(row==1){put(&r,0,e10_ui_state==1?"OUTPUT DISABLED":"WAIT FOR MAIN");r.color=UI_WARN;}
-        if(row==2){put(&r,0,e11_ui_mask==5?"CHANNEL: BUS + COL":e11_ui_mask==1?"CHANNEL: BUS":"CHANNEL: COL");r.color=UI_SETPOINT;}
+        if(row==0)put(&r,0,e11_ui_mask==2u?"CURRENT CALIBRATION":"VOLT CAL (2-10 PT)");
+        if(row==1){put(&r,0,e10_ui_state==1&&e15_ui_cal_open?"OUTPUT DISABLED":"WAIT / BACK & RETRY");r.color=UI_WARN;}
+        if(row==2){put(&r,0,e11_ui_mask==5?"CHANNEL: BUS + COL":e11_ui_mask==1?"CHANNEL: BUS":e11_ui_mask==4?"CHANNEL: COL":"CHANNEL: CURRENT");r.color=UI_SETPOINT;}
         if(row==3){put(&r,0,"RESET + CAPTURE ZERO");r.color=UI_SETPOINT;}
-        if(row==4){put(&r,0,"ADD REFERENCE (V)");r.color=UI_SETPOINT;}
-        if(row==5)right_value(&r,"BUS LIN ERR",e13_ui_err[0],7,3,"V",(e11_ui_preview_mask&1u)!=0,-1);
-        if(row==6)right_value(&r,"COL LIN ERR",e13_ui_err[1],7,3,"V",(e11_ui_preview_mask&4u)!=0,-1);
+        if(row==4){put(&r,0,e11_ui_mask==2u?"OPTIONAL GAIN (A)":"ADD REFERENCE (V)");r.color=UI_SETPOINT;}
+        if(row==5&&e11_ui_mask==2u){put(&r,0,"Zero only: nominal");}
+        else if(row==5)right_value(&r,"BUS LIN ERR",e13_ui_err[0],7,3,"V",(e11_ui_preview_mask&1u)!=0,-1);
+        if(row==6&&e11_ui_mask==2u){put(&r,0,"Gain optional");}
+        else if(row==6)right_value(&r,"COL LIN ERR",e13_ui_err[1],7,3,"V",(e11_ui_preview_mask&4u)!=0,-1);
         if(row==7){bool ready=(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask;
             put(&r,0,ready?(e13_ui_confirm==e11_ui_preview_id?"CONFIRM SAVE + RESET":"REVIEW / SAVE FIT"):"NEED VALID POINTS");r.color=ready?UI_SETPOINT:UI_MUTED;}
-        if(row==8){char msg[]="BUS 00/10 COL 00/10";msg[4]='0'+(char)(e13_ui_count[0]/10u);msg[5]='0'+(char)(e13_ui_count[0]%10u);msg[14]='0'+(char)(e13_ui_count[1]/10u);msg[15]='0'+(char)(e13_ui_count[1]%10u);put(&r,0,msg);}
+        if(row==8&&e11_ui_mask==2u){right_value(&r,"I ZERO",e11_ui_cal_raw[0],7,3,"cnt",(e11_ui_zero_mask&2u)!=0,-1);}
+        else if(row==8){char msg[]="BUS 00/10 COL 00/10";msg[4]='0'+(char)(e13_ui_count[0]/10u);msg[5]='0'+(char)(e13_ui_count[0]%10u);msg[14]='0'+(char)(e13_ui_count[1]/10u);msg[15]='0'+(char)(e13_ui_count[1]%10u);put(&r,0,msg);}
         if(row==9){put(&r,0,e11_ui_save_result==2?"SAVE FAILED":e11_ui_save_result==3?"SAVING / RESTART":e11_ui_cal_result==3?"CAPTURING":e11_ui_cal_result==2?"CAPTURE REJECTED":e11_ui_cal_result==1?((e11_ui_ref==0&&(e11_ui_zero_mask&e11_ui_mask)==e11_ui_mask)?"ZERO CAPTURED":(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask?"REFERENCE CAPTURED":"REJECTED / RETRY"):"START WITH ZERO");r.color=UI_WARN;}
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"E14 DIAG OVERVIEW","E14 UART ERRORS","E14 FRAME COUNTS","E14 MAIN COUNTS","E14 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
-        if(page==HMI_MEAS){static const char *const mt[]={"E14 PULSE MEAS","E14 PULSE / TIMING","E14 SUPPLY MEAS","E14 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
-        static const char *const titles[] = {"E13 MEASUREMENT","E13 MEASUREMENTS","E13 SETTINGS","E14 DIAGNOSTICS"};
+        if(page==HMI_DIAG){static const char *const dt[]={"E15 DIAG OVERVIEW","E15 UART ERRORS","E15 FRAME COUNTS","E15 MAIN COUNTS","E15 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"E15 PULSE MEAS","E15 PULSE / TIMING","E15 SUPPLY MEAS","E15 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
+        static const char *const titles[] = {"E15 MEASUREMENT","E15 MEASUREMENTS","E15 SETTINGS","E15 DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
         if(row==1){static const char *const states[]={"WAITING FOR MAIN","OUTPUT INHIBITED","OUTPUT ARMED","OUTPUT RUNNING","OUTPUT STOPPING","MAIN FAULT"};
@@ -200,6 +214,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(row>=6&&row<=8){
             static const char *const labels[]={"BUS RAW","I RAW","COL RAW"};
             if(row==6&&(e11_ui_scale_mask&1u))right_value(&r,(e14_ui_extrap&1u)?"BUS EST":"BUS",e11_ui_scaled[0],7,3,"V",e10_ui_raw_valid,-1);
+            else if(row==7&&(e11_ui_saved_mask&2u))right_value(&r,"I",e15_ui_current_ma,7,3,"A",e10_ui_raw_valid,-1);
             else if(row==8&&(e11_ui_scale_mask&4u))right_value(&r,(e14_ui_extrap&4u)?"COL EST":"COL",e11_ui_scaled[1],7,3,"V",e10_ui_raw_valid,-1);
             else right_value(&r,labels[row-6],e10_ui_raw[row-6],7,3,"cnt",e10_ui_raw_valid,-1);
         }
@@ -243,7 +258,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         /* Button labels are zero-terminated, not padded row strings. */
         memset(r.text,0,sizeof r.text);
         if(row==1){
-            put(&r,0,"OUTPUT DISABLED");
+            put(&r,0,e10_ui_state==3||e10_ui_state==2?"DISARM OUTPUT":"ARM OUTPUT");
             r.color=e10_ui_state==3?UI_WARN:UI_TITLE;
         }else if(row==2){
             put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");
@@ -255,7 +270,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             put(&r,(uint8_t)(13u+strlen(v))," \xb5" "F");
             uint8_t state=hmi_cap_state(m,link,p,request_id);
             r.color=state==HCAP_ACCEPTED?UI_MEASUREMENT:state==HCAP_WAIT?UI_SETPOINT:UI_WARN;
-        }else if(row==4){put(&r,0,"CALIBRATE VOLTAGE");r.color=UI_TITLE;}
+        }else if(row==4){put(&r,0,"CALIBRATE V / I");r.color=UI_TITLE;}
         else if(row==5){put(&r,0,e11_ui_save_result==2?"SAVE CAP FAILED":e11_ui_save_result==3?"SAVING / RESTART":p->capacitance_uF==e11_ui_cap&&e11_ui_generation?"CAP SAVED":"SAVE CAP + RESTART");r.color=p->capacitance_uF==e11_ui_cap&&e11_ui_generation?UI_MEASUREMENT:UI_WARN;}
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
@@ -305,6 +320,10 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
 static bool draw_nav(HmiPage page, HmiTouchView t)
 {
     static const char *const names[] = {"HOME","MEAS","SET","DIAG"};
+    if (page == HMI_ARM_CONFIRM) {
+        ILI9341_DrawCenteredD((uint16_t)(nav_segment*120u), HMI_NAV_Y, 120u,HMI_NAV_HEIGHT,nav_segment?"ARM OUTPUT":"KEEP DISABLED",UI_TITLE,nav_segment?UI_KEY_CONFIRM:UI_TAB);
+        return ++nav_segment==2;
+    }
     if (page == HMI_UNLOCK) {
         ILI9341_DrawCenteredD((uint16_t)(nav_segment*120u), HMI_NAV_Y, 120u,
             HMI_NAV_HEIGHT, nav_segment ? "UNLOCK" : "CANCEL", UI_TITLE,
@@ -344,8 +363,8 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     memset(r.text, ' ', UI_COLS);
     r.text[UI_COLS] = '\0';
     uint8_t ch = k->channel < PARAMS ? k->channel : PERIOD;
-    bool cap=k->channel==HMI_CAP_CHANNEL,ref=k->channel==HMI_VCAL_CHANNEL;
-    if (row == 0) put(&r, 0, ref?"REFERENCE (V)":cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
+    bool cap=k->channel==HMI_CAP_CHANNEL,ref=k->channel==HMI_VCAL_CHANNEL||k->channel==HMI_ICAL_CHANNEL;
+    if (row == 0) put(&r, 0, ref?(k->channel==HMI_ICAL_CHANNEL?"REFERENCE (A)":"REFERENCE (V)"):cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
     if (row == 1) {
         put(&r, 0, "NEW:");
         put(&r, 5, k->length ? k->draft : "_");
@@ -355,7 +374,7 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
         if(!k->error&&!cap&&!ref&&ch==PERIOD){
             HmiDisplayUnit u=hmi_width_unit(k->width_ms);
             right_value(&r,"MAX WIDTH",k->maximum,u.count,u.fraction,u.unit,true,-1);
-        }else put(&r, 0, k->error ? "INVALID / RANGE" : ref?"10 - 1000 V":cap?"1 - 60000 " "\xb5" "F":ranges[ch]);
+        }else put(&r, 0, k->error ? "INVALID / RANGE" : ref?(k->channel==HMI_ICAL_CHANNEL?"1 - 660 A":"10 - 1000 V"):cap?"1 - 60000 " "\xb5" "F":ranges[ch]);
         r.color = k->error ? UI_WARN : UI_INSTRUCTION;
     }
     return r;

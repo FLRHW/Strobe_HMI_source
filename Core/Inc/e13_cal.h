@@ -3,14 +3,13 @@
 #include "e11_cal.h"
 #define E13_POINTS 10u
 #define E13_Q 20u
-#define E13_NV_WORDS 64u
-#define E13_NV_MAGIC 0x3431434eu
-#define E13_OLD_MAGIC 0x3331434eu
-#define E13_NV_COMMIT 0xa14ca14cu
-#define E13_NV_SPAN 4u
+#define E13_NV_WORDS 32u
+#define E13_NV_MAGIC 0x3531434eu
+#define E13_NV_COMMIT 0xa15ca15cu
+#define E13_NV_SPAN 2u
 typedef struct {uint32_t raw,mv;} E13Point;
 typedef struct {uint32_t n;E13Point p[E13_POINTS];uint32_t gain,maxerr;} E13Fit;
-typedef struct {uint32_t cap,mask,generation;E13Fit fit[2];} E13Config;
+typedef struct {uint32_t cap,mask,generation;E13Fit fit[2];uint32_t izero,ihigh,iref;} E13Config;
 typedef struct {uint32_t word[E13_NV_WORDS];} E13Record;
 /* Exact rounded Q20 ratio without shifting a large numerator. */
 static inline uint32_t e14_ratio(uint64_t xy,uint64_t xx){
@@ -61,7 +60,11 @@ static inline bool e13_scale(const E13Fit *f,uint32_t raw,uint32_t *mv){
     if(v>1000000u)return false;
     *mv=(uint32_t)v;return true;
 }
+static inline uint32_t e15_q4(uint32_t raw){return (raw*16u+500u)/1000u;}
+static inline uint32_t e15_raw(uint32_t q){return (q*1000u+8u)/16u;}
 static inline bool e13_add(E13Fit *f,uint32_t raw,uint32_t mv){
+    if(raw>4090000u||mv>1000000u||mv%100u)return false;
+    raw=e15_raw(e15_q4(raw));
     if(!mv){
         if(raw>20000u)return false;
         *f=(E13Fit){.n=1,.p={{raw,0}}};return true;
@@ -78,8 +81,23 @@ static inline bool e13_add(E13Fit *f,uint32_t raw,uint32_t mv){
     if(!e13_fit(&t))return false;
     *f=t;return true;
 }
+/* Current zero retains measured milli-counts; optional positive reference in mA.
+ * Admission limits are measurement quality gates, not current protection. */
+static inline bool e15_current_gain_valid(uint32_t zero,uint32_t high,uint32_t ref){
+    if(zero>20000u||high>4090000u||high<zero+20000u||ref<1000u||ref>660000u)return false;
+    uint64_t nominal=(uint64_t)(high-zero)*44u;
+    uint64_t measured=(uint64_t)ref*273u;
+    return measured*5u>=nominal*4u&&measured*5u<=nominal*6u;
+}
+static inline uint32_t e15_current_ma(uint32_t raw,uint32_t zero,uint32_t high,uint32_t ref){
+    if(raw<=zero)return 0;
+    uint32_t x=raw-zero;
+    if(!ref)return (x*44u+136u)/273u;
+    uint32_t dx=high-zero;
+    return (uint32_t)(((uint64_t)x*ref+dx/2u)/dx);
+}
 static inline bool e13_config_valid(const E13Config *c){
-    if(!c->generation||c->cap<1||c->cap>60000||(c->mask&~E11_CAL_MASK))return false;
+    if(!c->generation||c->cap<1||c->cap>60000||(c->mask&~7u))return false;
     for(unsigned i=0;i<2;++i){
         E13Fit f=c->fit[i];
         if(c->mask&(1u<<(2*i))){
@@ -87,16 +105,10 @@ static inline bool e13_config_valid(const E13Config *c){
         }else if(f.n||f.gain||f.maxerr)return false;
         for(unsigned j=f.n;j<E13_POINTS;++j)if(f.p[j].raw||f.p[j].mv)return false;
     }
+    if(c->mask&2u){
+        if(c->izero>20000u||(c->iref?!e15_current_gain_valid(c->izero,c->ihigh,c->iref):c->ihigh!=0u))return false;
+    }else if(c->izero||c->ihigh||c->iref)return false;
     return true;
-}
-static inline bool e13_import(const E11Record *r,E13Config *out){
-    E11Config old;if(!e11_decode(r,&old))return false;
-    E13Config c={.cap=old.cap,.mask=old.mask,.generation=old.generation};
-    for(unsigned i=0;i<2;++i)if(c.mask&(1u<<(2*i))){
-        c.fit[i]=(E13Fit){.n=2,.p={{old.fit[i].zero,0},{old.fit[i].high,old.fit[i].ref}}};
-        if(!e13_fit(&c.fit[i]))return false;
-    }
-    *out=c;return true;
 }
 static inline bool e13_encode(E13Record *r,const E13Config *c){
     if(!e13_config_valid(c))return false;
@@ -105,31 +117,21 @@ static inline bool e13_encode(E13Record *r,const E13Config *c){
     for(unsigned i=0;i<2;++i){
         r->word[4+i]=c->fit[i].n;
         for(unsigned j=0;j<E13_POINTS;++j){
-            unsigned k=6+20*i+2*j;r->word[k]=c->fit[i].p[j].raw;r->word[k+1]=c->fit[i].p[j].mv;
+            unsigned k=6+10*i+j;E13Point v=c->fit[i].p[j];uint32_t q=e15_q4(v.raw);
+            if(e15_raw(q)!=v.raw||v.mv%100u)return false;
+            r->word[k]=q|((v.mv/100u)<<16);
         }
     }
-    r->word[62]=e11_crc(r->word,62);r->word[63]=E13_NV_COMMIT;return true;
+    r->word[26]=c->izero;r->word[27]=c->ihigh;r->word[28]=c->iref;
+    r->word[30]=e11_crc(r->word,30);r->word[31]=E13_NV_COMMIT;return true;
 }
 static inline bool e13_decode(const E13Record *r,E13Config *out){
-    if(r->word[0]!=E13_NV_MAGIC||r->word[63]!=E13_NV_COMMIT||r->word[62]!=e11_crc(r->word,62))return false;
-    for(unsigned i=46;i<62;++i)if(r->word[i])return false;
-    E13Config c={.generation=r->word[1],.cap=r->word[2],.mask=r->word[3]};
+    if(r->word[0]!=E13_NV_MAGIC||r->word[31]!=E13_NV_COMMIT||r->word[30]!=e11_crc(r->word,30))return false;
+    if(r->word[29])return false;
+    E13Config c={.generation=r->word[1],.cap=r->word[2],.mask=r->word[3],.izero=r->word[26],.ihigh=r->word[27],.iref=r->word[28]};
     for(unsigned i=0;i<2;++i){
         E13Fit *f=&c.fit[i];f->n=r->word[4+i];
-        for(unsigned j=0;j<E13_POINTS;++j){unsigned k=6+20*i+2*j;f->p[j]=(E13Point){r->word[k],r->word[k+1]};}
-        if((c.mask&(1u<<(2*i)))&&!e13_fit(f))return false;
-    }
-    if(!e13_config_valid(&c))return false;
-    *out=c;return true;
-}
-/* Old E13 128-byte record; preserve exactly, no automatic rewrite. */
-static inline bool e14_import13(const uint32_t *w,E13Config *out){
-    if(w[0]!=E13_OLD_MAGIC||w[31]!=0xa13ca13cu||w[30]!=e11_crc(w,30))return false;
-    for(unsigned i=22;i<30;++i)if(w[i])return false;
-    E13Config c={.generation=w[1],.cap=w[2],.mask=w[3]};
-    for(unsigned i=0;i<2;++i){
-        E13Fit *f=&c.fit[i];f->n=w[4+i];if(f->n>4)return false;
-        for(unsigned j=0;j<4;++j)f->p[j]=(E13Point){w[6+8*i+2*j],w[7+8*i+2*j]};
+        for(unsigned j=0;j<E13_POINTS;++j){uint32_t w=r->word[6+10*i+j];f->p[j]=(E13Point){e15_raw(w&65535u),(w>>16)*100u};}
         if((c.mask&(1u<<(2*i)))&&!e13_fit(f))return false;
     }
     if(!e13_config_valid(&c))return false;

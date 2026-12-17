@@ -1,4 +1,4 @@
-/* E14: measurement-only calibration and saved capacitance. */
+/* E15: explicit output interlock and calibration and saved capacitance. */
 #include "main.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
@@ -24,6 +24,7 @@ static uint32_t nv_seen,cal_busy;
 uint32_t e11_ui_cap=400,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
 uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result;
 uint32_t e11_ui_mask=5;
+uint32_t e15_ui_arm_token,e15_ui_cal_open,e15_ui_current_ma,e15_ui_izero,e15_ui_ihigh,e15_ui_iref;
 uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm,e14_ui_extrap;
 static uint32_t local_op,local_arg,local_ref;
 void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref){
@@ -40,7 +41,14 @@ static E07Tuple requested;
 static uint8_t txbuf[SW_MAX_WIRE];
 uint32_t e10_ui_state=E10_WAIT,e10_ui_raw[3],e10_ui_raw_valid,e10_ui_raw_ms,e10_ui_last_status;
 static uint32_t ctl_op,poll_last;
-void e10_app_toggle(void){/* Output intentionally disabled in E13. */}
+void e15_app_prepare(void){
+    e15_ui_arm_token=0;local_op=E15_ARM_PREP;local_arg=configured_id;local_ref=0;
+}
+bool e15_app_confirm(void){
+    if(!e15_ui_arm_token||!connected||paused||e15_ui_cal_open||!configured_id||requested_pending||configured_id!=request_id||command_op||e10_ui_state!=E10_INHIBITED)return false;
+    local_op=E10_ARM;local_arg=configured_id;local_ref=e15_ui_arm_token;e15_ui_arm_token=0;return true;
+}
+void e10_app_toggle(void){e15_ui_arm_token=0;local_op=E10_DISARM;local_arg=local_ref=0;}
 void hmi_link_rx_irq(void){link_rx_handle_irq();}
 /* Send binary COBS packets on the real USB CDC endpoint; never block UART.
  * UserTxBufferFS is copied by CDC_Transmit_FS; count acceptance, not host delivery. */
@@ -56,21 +64,24 @@ static void usb_service(uint32_t force){
 }
 static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
 static void new_session(void){
-    session+=1u;if(!session)session=0xe1301000u;
+    session+=1u;if(!session)session=0xe1501000u;
+    local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
     connected=hello_sent=0;request_id=0;command_id=1;command_op=E10_HELLO;command_arg=0;
     configured_id=requested_pending=0;next_probe=miliseconds;
     e07_app_request(0,0);e10_app_invalidate();e10_ui_raw_valid=0;
     e10_ui_state=E10_WAIT;nv_seen=cal_busy=0;e11_ui_scale_mask=e11_ui_zero_mask=e11_ui_preview_mask=e11_ui_preview_id=e11_ui_cal_result=0;
     e14_ui_extrap=0;e13_ui_count[0]=e13_ui_count[1]=e13_ui_err[0]=e13_ui_err[1]=e13_ui_confirm=0;
 }
-static void issue_command(uint32_t op,uint32_t arg,uint32_t ref){
-    if(!connected||paused||!nv_seen)return;
-    if(op>=E10_CAL_CAPTURE&&(e10_ui_state!=E10_INHIBITED||cal_busy))return;
-    if(op==E10_ARM&&(cal_busy||!configured_id||requested_pending||configured_id!=request_id||e10_ui_state!=E10_INHIBITED))return;
-    if(command_op&&op!=E10_DISARM)return;
+static bool issue_command(uint32_t op,uint32_t arg,uint32_t ref){
+    if(!connected||paused||!nv_seen)return false;
+    if((op==E10_CAL_CAPTURE||op==E11_CAL_SAVE||op==E11_CAP_SAVE)&&(e10_ui_state!=E10_INHIBITED||cal_busy))return false;
+    if((op==E10_ARM||op==E15_ARM_PREP)&&(cal_busy||!configured_id||requested_pending||configured_id!=request_id||e10_ui_state!=E10_INHIBITED))return false;
+    if(command_op&&op!=E10_DISARM)return false;
     ++command_id;command_op=op;command_arg=arg;command_ref=ref;next_probe=miliseconds;
     if(op==E10_CAL_CAPTURE){cal_busy=1;e11_ui_cal_result=3;e11_ui_ref=ref;}
     else if(op==E11_CAL_SAVE||op==E11_CAP_SAVE)e11_ui_save_result=3;
+    else if(op==E15_CAL_ENTER||op==E15_CAL_EXIT){e15_ui_arm_token=0;cal_busy=0;}
+    return true;
 }
 static void usb_commands(void){
     uint32_t epoch;uint8_t standard=CDC_TakeUsbRequests(&epoch);
@@ -82,11 +93,12 @@ static void usb_commands(void){
     if(actions&E10_USB_RESUME){paused=0;new_session();}
     if(actions&E10_USB_DISARM)issue_command(E10_DISARM,0,0);
     else if(actions&E10_USB_ARM)issue_command(E10_ARM,configured_id,0);
-    else if(actions&E10_USB_CAL)issue_command(E10_CAL_CAPTURE,5,0);
-    else if(actions&32u)issue_command(E10_CAL_CAPTURE,5,600000u);
+    else if(actions&(E10_USB_CAL|32u|128u)){} /* calibration requires HMI mode */
     else if(actions&64u){uint32_t ui[4];e07_app_settings(ui);issue_command(E11_CAP_SAVE,ui[3],0);}
-    else if(actions&128u)issue_command(E11_CAL_SAVE,5,e11_ui_preview_id);
-    if(local_op){issue_command(local_op,local_arg,local_ref);local_op=0;}
+    if(local_op){
+        bool sent=issue_command(local_op,local_arg,local_ref);
+        if(sent||local_op==E10_ARM||local_op==E15_ARM_PREP||!connected)local_op=0;
+    }
 }
 static void usb_report(void){
     if(!stream||(!usb_hello&&(int32_t)(miliseconds-usb_due)<0))return;
@@ -183,6 +195,11 @@ static void receive_frame(SWFrame *f)
         if(op==E10_STATUS){
             uint32_t state=sw_get32(p+16);
             e10_ui_state=state;e10_ui_last_status=miliseconds;
+            if(peer==session){
+                uint32_t flags=sw_get32(p+60);
+                e15_ui_cal_open=(flags>>30)&1u;
+                if(!(flags&0x80000000u))e15_ui_arm_token=0;
+            }
             if(connected&&peer!=session){if(!paused)new_session();return;}
             if(peer==session&&hello_sent&&!paused){
                 if(!connected&&sw_get32(p+24)==E10_HELLO&&id==command_id){
@@ -193,6 +210,7 @@ static void receive_frame(SWFrame *f)
                     ctl_op=sw_get32(p+24);
                     if(command_op&&id==command_id&&ctl_op==command_op){
                         uint32_t result=sw_get32(p+20);
+                        if(command_op==E15_ARM_PREP)e15_ui_arm_token=result==E10_OK?id:0;
                         if(command_op==E10_CAL_CAPTURE&&result!=E10_OK){cal_busy=0;e11_ui_cal_result=2;}
                         if((command_op==E11_CAL_SAVE||command_op==E11_CAP_SAVE)&&result!=E10_OK)e11_ui_save_result=2;
                         command_op=0;next_probe=miliseconds;
@@ -220,7 +238,7 @@ static void receive_frame(SWFrame *f)
                 unsigned i=bit==4u;e13_ui_count[i]=n;e13_ui_err[i]=sw_get32(p+28);
             }
         }else if(op==E14_SCALE&&peer==session&&connected){
-            e14_ui_extrap=sw_get32(p+40);
+            e14_ui_extrap=sw_get32(p+40);e15_ui_current_ma=sw_get32(p+48);e15_ui_izero=sw_get32(p+52);e15_ui_ihigh=sw_get32(p+56);e15_ui_iref=sw_get32(p+60);
         }else if(op==E10_RAW&&sw_get32(p+16)&&peer==session&&connected){
             for(unsigned i=0;i<3;++i)e10_ui_raw[i]=sw_get32(p+20+4*i);
             e10_ui_raw_ms=miliseconds;e10_ui_raw_valid=1;
@@ -258,7 +276,7 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    e06_app_init();session=0xe1301000u|(DWT->CYCCNT&0xfffu);new_session();
+    e06_app_init();session=0xe1501000u|(DWT->CYCCNT&0xfffu);new_session();
     while(!uart_open(E10_BAUD)){uart_close();e06_app_step(0);LL_mDelay(50);}
     poll_last=DWT->CYCCNT;
     for(;;){

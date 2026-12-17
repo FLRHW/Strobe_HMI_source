@@ -47,6 +47,34 @@ def decode(encoded):
         raise ValueError("CRC")
     return typ, seq, uptime, boot, bytes(raw[12:-2])
 
+def decode_main_profiles(data):
+    """Decode the fixed, checked E05C/E07 Cortex-M4 ABI without GDB."""
+    if len(data)!=MAIN_BYTES: raise ValueError("Main diagnostic size")
+    results=[];work=[]
+    rnames="status adc_on chz us pulses high_arr low_arr period_ticks width_ticks scans measured_hz max_block_cycles max_process_cycles max_trigger_lead max_dma_lag window_count windows_complete windows_lost".split()
+    enames="rises falls period_min period_max width_min width_max max_isr_cycles max_entry_cnt max_write_bracket overrun phase_clear phase_ambiguous scan_count_bad phase_bracket_max".split()
+    wnames=("baud wave_hz rx_hz pulse_stream expect_drop elapsed_ticks pulses_measured pulses_empty pulse_samples_min pulse_samples_max pulse_samples_total edge_queue_peak edge_queue_overflow edge_order_bad wave_samples pulse_records wave_samples_drop").split()
+    wtail="tx_bytes tx_bytes_active high_peak wave_peak tx_irq_count tx_errors drain_ticks rx_frames rx_errors rx_gaps schedule_missed max_comm_cycles max_load_cycles phase_ambiguous".split()
+    wlast="last_pulse_samples last_ipeak last_bus_first last_bus_last last_bus_min last_col_peak capture_hz capture_requested capture_pairs capture_skipped capture_edges capture_samples capture_chunks capture_bad cap_peak packet_bad link_hash link_ready link_report link_remote_status link_remote_errors link_probes link_rx_peak link_dma_bad link_hw_bad link_overruns link_snap_bad link_ack_timeout".split()
+    for i in range(5):
+        off=24+i*240
+        v=struct.unpack_from("<24I6Q24I",data,off)
+        r=dict(zip(rnames,v[:18]))
+        r.update(min=v[18:21],max=v[21:24],sum=v[24:27],sumsq=v[27:30],
+                 edges=dict(zip(enames,v[30:44]),phase_bins=v[44:54]))
+        results.append(r)
+        off=24+5*240+i*320
+        v=struct.unpack_from("<47I4x2Q28I",data,off)
+        w=dict(zip(wnames,v[:17]))
+        for k,name in enumerate(("offered","queued","dropped","sent")):
+            w[name]=v[17+k*4:21+k*4]
+        w.update(zip(wtail,v[33:47]))
+        w.update(sum_current=v[47],sum_raw_product=v[48])
+        w.update(zip(wlast,v[49:]))
+        work.append(w)
+    # Raw edge windows and capture samples remain in the verified .main.bin.
+    return dict(results=results,work=work,anchors=struct.unpack_from("<2I",data,5864))
+
 def ack_mask(p, peer):
     if u32(p,0)!=peer or p[22]!=0 or p[23]!=0xc7 or any(p[24:108]):
         return 0
@@ -221,7 +249,8 @@ class Analyzer:
                     hmi_ready=self.ready,hmi_summary_valid=hmi_ok,hmi_profiles_valid=profiles_ok,
                     hmi_profiles=self.hmi_profiles,hmi=h,forward_wire_bytes=self.forward_wire_bytes,
                     main_dump_bytes=len(self.dump), main_dump_valid=self.dump_valid,
-                    main_dump_hash=fnv(FNV0, self.dump), main=main)
+                    main_dump_hash=fnv(FNV0, self.dump), main=main,
+                    main_profiles=decode_main_profiles(self.dump) if self.dump_valid else None)
 
 def self_test():
     a = Analyzer()
@@ -267,6 +296,7 @@ def self_test():
     report_words([0x37304D48,3,4,1,1,0,5,2,MAIN_BYTES,0,fnv(FNV0,b.dump),1,
                   2,50,500,0,0,500,20,0,10,0,0,10,6,0])
     assert b.report()["pass_all"]
+    assert len(b.report()["main_profiles"]["results"])==5 and len(b.report()["main_profiles"]["work"])==5
     b.hmi_profiles[1]["ack_mask"]=63
     assert not b.report()["pass_all"]
     b.hmi_profiles[1]["ack_mask"]=127

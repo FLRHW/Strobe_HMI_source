@@ -15,7 +15,7 @@ int main(void){
     uint32_t hash=LINK_HASH_INIT,wh=LINK_HASH_INIT,eh[2]={LINK_HASH_INIT,LINK_HASH_INIT};
     for(unsigned i=0;i<sizeof src;++i){raw[i]=(uint8_t)(i*31u+(i>>4));hash=dump_hash_step(hash,raw[i]);
         if(i>=offsetof(MainDump,windows)&&i<offsetof(MainDump,anchor))wh=dump_hash_step(wh,raw[i]);
-        if(i>=offsetof(MainDump,example)){unsigned j=(i-offsetof(MainDump,example))/sizeof src.example[0];eh[j]=dump_hash_step(eh[j],raw[i]);}}
+        if(i>=offsetof(MainDump,example)&&i<offsetof(MainDump,apply)){unsigned j=(i-offsetof(MainDump,example))/sizeof src.example[0];eh[j]=dump_hash_step(eh[j],raw[i]);}}
     dump_packet(f.p,D_START,0,sizeof src,hash);assert(e06_dump_accept(&d,&out,&f)==D_ACK);
     assert(e06_dump_accept(&d,&out,&f)==D_ACK);
     for(uint32_t off=0;off<sizeof src;){uint32_t n=sizeof src-off;if(n>DUMP_CHUNK)n=DUMP_CHUNK;
@@ -24,6 +24,7 @@ int main(void){
     dump_packet(f.p,D_END,sizeof src,0,hash^1u);assert(!e06_dump_accept(&d,&out,&f)&&!d.r.done);
     dump_packet(f.p,D_END,sizeof src,0,hash);assert(e06_dump_accept(&d,&out,&f)==D_DONE&&d.r.done);
     assert(!memcmp(&out,&src,offsetof(MainDump,windows))&&!memcmp(out.anchor,src.anchor,sizeof src.anchor));
+    assert(!memcmp(out.apply,src.apply,sizeof src.apply));
     assert(d.r.hash==hash&&d.windows_hash==wh&&d.example_hash[0]==eh[0]&&d.example_hash[1]==eh[1]);
     puts("E06 FIFO wrap/drop/accounting and compact/full-digest result transfer PASS");return 0;
 }

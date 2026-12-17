@@ -2,7 +2,7 @@
 #ifndef E05C_RESULTS_H
 #define E05C_RESULTS_H
 #include <stddef.h>
-#include "e05b_link.h"
+#include "e08_apply.h"
 #define E05C_MAIN_VERSION 5u
 #define E05C_HMI_VERSION 2u
 #define E05C_WINDOWS 8u
@@ -49,13 +49,15 @@ typedef struct {
     Window windows[LINK_PROFILES][E05C_WINDOWS];
     uint32_t anchor[2];
     uint16_t example[2][E05_CAP_N][3];
+    E08Timing apply[LINK_PROFILES];
 } MainDump;
 /* These layouts are explicitly shared between the two Cortex-M4 builds.
  * Use only matching experiment builds; no production struct is transmitted. */
 _Static_assert(sizeof(EdgeStats)==96u,"edge ABI");
 _Static_assert(sizeof(Window)==76u,"window ABI");
 _Static_assert(offsetof(MainDump,results)==24u,"dump ABI");
-_Static_assert(sizeof(Result)==240u&&sizeof(WorkStats)==320u&&sizeof(MainDump)==7408u,"dump ABI");
+_Static_assert(sizeof(Result)==240u&&sizeof(WorkStats)==320u&&sizeof(MainDump)==7728u,"dump ABI");
+_Static_assert(sizeof(E08Timing)==64u&&offsetof(MainDump,apply)==7408u,"E08 timing ABI");
 #define DUMP_MAGIC 0x35434c4bu
 #define DUMP_FORWARD 0xe05c0000u
 #define DUMP_REVERSE 0xe05c0100u

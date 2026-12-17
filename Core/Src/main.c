@@ -1,4 +1,4 @@
-/* E06 application-load receiver. Main E05C unchanged; no control messages. */
+/* E08 paired receiver: deterministic settings fixture, actual dummy timer ACKs. */
 #include "main.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
@@ -42,10 +42,8 @@ volatile uint32_t hmi_main_dump_status,hmi_main_dump_bytes,hmi_main_dump_hash,hm
 static LinkReceive recv;
 static SWParser parser;
 static HmiLinkResult result;
-static uint32_t shadow_mask,shadow_id;
-static E07Tuple actual;
+static uint32_t shadow_mask;
 volatile uint32_t e07_ack_masks[LINK_PROFILES];
-extern void e07_app_settings(uint32_t out[4]);
 extern void e07_app_request(uint32_t boot,uint32_t id);
 static uint32_t profile,active,expected_seq,reverse_seq,phase_start,next_probe,poll_last;
 static uint32_t tx_busy;
@@ -132,12 +130,8 @@ static __attribute__((optimize("O2"))) void probe_service(void)
     uint32_t serial=result.probes_sent+1u;
     if(profile){
         E07Tuple tuple;
-        uint32_t id=e07_case(serial,&tuple);
-        if(!id){
-            uint32_t v[4];e07_app_settings(v);tuple=(E07Tuple){v[0],v[1],v[2],v[3]};
-            if(!shadow_id||memcmp(&actual,&tuple,sizeof tuple)){actual=tuple;shadow_id=shadow_id?shadow_id+1u:4u;}
-            id=shadow_id;e07_app_request(link_boot(profile,1),id);
-        }
+        uint32_t id=e08_case(profile,serial,&tuple);
+        e07_app_request(link_boot(profile,1),id);
         e07_settings(p,id,link_boot(profile,0),tuple);type=SW_SETTINGS;
     }else link_probe(p,profile,serial);
     uint8_t n=sw_encode(type,(uint16_t)reverse_seq++,(now-phase_start)/150000u,
@@ -195,7 +189,7 @@ static void save_result(uint32_t status)
 }
 static void phase_reset(void)
 {
-    shadow_mask=shadow_id=0u;actual=(E07Tuple){0};e07_app_request(0,0);
+    shadow_mask=0u;e07_app_request(0,0);
     memset(&result,0,sizeof result);result.baud=link_profiles[profile].baud;
     link_receive_reset(&recv);memset(&parser,0,sizeof parser);
     tx_busy=active=phase_done=expected_seq=reverse_seq=0;
@@ -249,7 +243,7 @@ static __attribute__((optimize("O2"))) void receive_frame(SWFrame *f)
     uint32_t before=recv.captures;
     int accepted=link_receive_data(&recv,f,profile);
     if(accepted&&f->type==SW_TELEMETRY){
-        if(profile)shadow_mask|=e07_ack_mask(f->p,link_boot(profile,1),shadow_id,actual);
+        if(profile)shadow_mask|=e08_ack_mask(f->p,link_boot(profile,1),profile);
         e06_app_telemetry(f->p,f->boot,f->uptime);
     }
     if(profile==1u&&recv.captures!=before&&recv.captures<=2u){
@@ -301,8 +295,14 @@ static void get_main_results(void){
             dump_packet(p,ackop,rx.r.offset,0,rx.r.want);
             if(!diag_tx(p,DUMP_REVERSE)){hmi_main_dump_status=4;goto end;}
             if(rx.r.done&&!done_at){
-                if(hmi_main_results.version!=6u||hmi_main_results.done!=1u||
+                if(hmi_main_results.version!=E08_MAIN_VERSION||hmi_main_results.done!=1u||
                    hmi_main_results.index>LINK_PROFILES){hmi_main_dump_status=4;goto end;}
+                if(!hmi_main_results.fatal&&hmi_main_results.index==LINK_PROFILES){
+                    for(unsigned k=0;k<LINK_PROFILES;++k){
+                        E08Timing a=hmi_main_results.apply[k];
+                        if(!e08_timing_ok(&a,k,link_profiles[k].pulses)){hmi_main_dump_status=4;goto end;}
+                    }
+                }
                 hmi_main_dump_status=2;done_at=miliseconds;
                 hmi_main_windows_hash=rx.windows_hash;
                 for(unsigned k=0;k<2u;++k)hmi_main_example_hash[k]=rx.example_hash[k];
@@ -322,7 +322,7 @@ end:
  * are not forwarded over UART and are outside measured workload counters. */
 static uint8_t e07_usb_packet(const uint32_t words[E07_HMI_WORDS]){
     uint8_t b[SW_MAX_WIRE];
-    uint8_t n=sw_encode(SW_LINK_DUMP,0,0,E07_HMI_BOOT,(const uint8_t *)words,b);
+    uint8_t n=sw_encode(SW_LINK_DUMP,0,0,E08_USB_BOOT,(const uint8_t *)words,b);
     return n?CDC_Transmit_FS(b,n):USBD_FAIL;
 }
 static void e07_ready_service(void){
@@ -331,7 +331,7 @@ static void e07_ready_service(void){
     if(CDC_TakeUsbRequests(&epoch)&64u)pending=1;
     (void)epoch;
     if(pending){
-        uint32_t p[E07_HMI_WORDS]={E07_HMI_MAGIC,E07_READY,4u};
+        uint32_t p[E07_HMI_WORDS]={E08_USB_MAGIC,E07_READY,E08_HMI_VERSION};
         if(e07_usb_packet(p)==USBD_OK)pending=0;
     }
 }
@@ -347,13 +347,13 @@ static void e07_report(void){
     for(unsigned i=0;i<LINK_PROFILES;++i){
         const volatile HmiLinkResult *r=&hmi_link_results[i];
         const volatile AppProfile *a=&e06_profile_results[i];
-        uint32_t p[E07_HMI_WORDS]={E07_HMI_MAGIC,E07_PROFILE,i,r->status,r->baud,
+        uint32_t p[E07_HMI_WORDS]={E08_USB_MAGIC,E07_PROFILE,i,r->status,r->baud,
             r->frames[0],r->frames[1],r->frames[2],r->frames[3],r->bytes,r->pulses,r->wave_samples,r->wave_gaps,
             r->captures,r->capture_samples,r->hash,r->error_bits,r->max_backlog,r->max_poll_gap,r->max_service_cycles,
             a->max_app_cycles,a->max_usb_cycles,a->usb_drops,e07_ack_masks[i],r->probes_sent,a->ui.auto_pages};
         if(!e07_report_packet(p))return;
     }
-    uint32_t p[E07_HMI_WORDS]={E07_HMI_MAGIC,E07_FINAL,hmi_link_version,e06_app_ready,hmi_link_done,hmi_link_fatal,
+    uint32_t p[E07_HMI_WORDS]={E08_USB_MAGIC,E07_FINAL,hmi_link_version,e06_app_ready,hmi_link_done,hmi_link_fatal,
         hmi_link_index,hmi_main_dump_status,hmi_main_dump_bytes,hmi_main_dump_errors,hmi_main_dump_hash,e06_capture_match,
         e06_usb_status,e06_usb_stats.offered_frames,e06_usb_stats.offered_bytes,e06_usb_stats.dropped_frames,
         e06_usb_stats.dropped_bytes,e06_usb_stats.accepted_bytes,e06_usb_stats.peak,e06_usb_stats.remaining,
@@ -372,7 +372,7 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    hmi_link_version=4u;e06_usb_status=1u;
+    hmi_link_version=E08_HMI_VERSION;e06_usb_status=1u;
     e06_app_init();e06_app_ready=1u;
     for(profile=0;profile<LINK_PROFILES;++profile){
         hmi_link_index=profile;phase_reset();

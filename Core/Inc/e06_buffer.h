@@ -22,7 +22,7 @@ static inline uint32_t e06_contiguous(const E06Fifo *q){
 static inline void e06_consume(E06Fifo *q,uint32_t n){q->tail+=n;q->accepted_bytes+=n;}
 typedef struct {
     uint32_t version,done,fatal,index,sync_attempts,sync_ok;
-    Result results[LINK_PROFILES];WorkStats work[LINK_PROFILES];uint32_t anchor[2];
+    Result results[LINK_PROFILES];WorkStats work[LINK_PROFILES];uint32_t anchor[2];E08Timing apply[LINK_PROFILES];
 } E06MainSummary;
 _Static_assert(offsetof(E06MainSummary,anchor)==offsetof(MainDump,windows),"summary prefix");
 typedef struct {
@@ -46,7 +46,8 @@ static inline uint32_t e06_dump_accept(E06Dump *d,volatile E06MainSummary *dst,c
                     if(i<offsetof(MainDump,windows))out[i]=b;
                     else if(i<offsetof(MainDump,anchor))d->windows_hash=dump_hash_step(d->windows_hash,b);
                     else if(i<offsetof(MainDump,example))out[offsetof(E06MainSummary,anchor)+i-offsetof(MainDump,anchor)]=b;
-                    else {unsigned j=(i-offsetof(MainDump,example))/sizeof(((MainDump *)0)->example[0]);d->example_hash[j]=dump_hash_step(d->example_hash[j],b);}
+                    else if(i<offsetof(MainDump,apply)){unsigned j=(i-offsetof(MainDump,example))/sizeof(((MainDump *)0)->example[0]);d->example_hash[j]=dump_hash_step(d->example_hash[j],b);}
+                    else out[offsetof(E06MainSummary,apply)+i- offsetof(MainDump,apply)]=b;
                     d->last[k]=b;
                 }
                 d->last_n=n;r->offset+=n;return D_ACK;

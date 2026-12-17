@@ -1,5 +1,13 @@
 # Project handover — Strobe HMI firmware
 
+## E06 second hardware run — UART/UI repeat PASS, USB CDC stalled — 2026-12-17
+
+Owner ran the PC collector on /dev/ttyACM0 and supplied HMI GDB results; Main-to-HMI all five profiles PASS again, done=1/fatal=0/index=5, dump status=2, 7408 bytes/errors=0, capture match=1. All frame/byte totals match previous run (1,140,918 active data bytes), strict 10 kSPS profiles zero source/receiver losses, overload profile 28168 expected source drops, no unexpected UART/ADC/capture losses. Both capture anchors {10297,10302}, Main/HMI example hashes {3951062508,3707450708}. 21 automatic page changes.
+
+USB status=3: 9609 frames/1152798 bytes offered; drops 9590 frames/1150694 bytes, accepted 96 bytes (one CDC submission), peak/remaining 2008 bytes, 21720 attempts, 21719 BUSY, zero FAIL. CDC successfully accepted first transfer but never returned idle; actual PC delivery unconfirmed. Collector reported termios.error EIO while restoring tty attributes, masking earlier read/disconnect outcome and preventing JSON report. Preserve existing .wire.bin. Root cause of CDC stall/host I/O failure not established; request kernel USB disconnect/reset/errors, original raw capture size, timing relative to debugger suspend and USB state/CDC TxState while halted. No target firmware change yet.
+
+Host-only collector fix 983de3d0bd01ebff32bbd5d8c815412fabc946b6: catch termios.error separately from OSError, always retain JSON + partial raw capture on tty disconnect/open failure, record wire byte count, cleanup warnings and unfinished frame bytes, explicit timeout diagnosis; add --replay FILE for read-only decoding of saved raw data. Existing no-overwrite policy retained; choose unique output prefix. Native existing self-test and local Linux pseudo-terminal hangup (JSON retained, exit=1), offline replay and missing-device tests PASS. No need to reflash to use host-only fix; Main remains unchanged. E06 USB end-to-end acceptance pending.
+
 ## E06 first hardware run — UI/link PASS, USB not exercised — 2026-12-17
 
 Owner supplied HMI v3 GDB results on `dev2-check/e06` with unchanged E05C Main v5. Main/HMI done=1, fatal=0, index=5, all profiles status=2. Main dump status=2, 7408 bytes, errors=0, capture match=1, anchors both {10297,10302}, both example hashes 4120656325. All five sent/received byte/frame counts and ordered digests match, total 1,140,918 data bytes, 2,003 pulse measurements, 19 capture pairs/38 edge captures/4,864 samples, 1,322 reverse probes; no active parser/sequence/payload/UART/DMA/overrun/report/edge/capture errors, no schedule misses, empty pulse measurements, local windows lost or high-priority drops. One pre-start error.

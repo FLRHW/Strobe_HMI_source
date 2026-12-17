@@ -1,20 +1,29 @@
 #ifndef E13_CAL_H
 #define E13_CAL_H
 #include "e11_cal.h"
-#define E13_POINTS 4u
+#define E13_POINTS 10u
 #define E13_Q 20u
-#define E13_NV_WORDS 32u
-#define E13_NV_MAGIC 0x3331434eu
-#define E13_NV_COMMIT 0xa13ca13cu
-#define E13_NV_SPAN 2u
+#define E13_NV_WORDS 64u
+#define E13_NV_MAGIC 0x3431434eu
+#define E13_OLD_MAGIC 0x3331434eu
+#define E13_NV_COMMIT 0xa14ca14cu
+#define E13_NV_SPAN 4u
 typedef struct {uint32_t raw,mv;} E13Point;
 typedef struct {uint32_t n;E13Point p[E13_POINTS];uint32_t gain,maxerr;} E13Fit;
 typedef struct {uint32_t cap,mask,generation;E13Fit fit[2];} E13Config;
 typedef struct {uint32_t word[E13_NV_WORDS];} E13Record;
+/* Exact rounded Q20 ratio without shifting a large numerator. */
+static inline uint32_t e14_ratio(uint64_t xy,uint64_t xx){
+    uint64_t q=xy/xx,r=xy%xx;
+    for(unsigned b=0;b<E13_Q;++b){q<<=1;r<<=1;if(r>=xx){++q;r-=xx;}}
+    if(r*2u>=xx)++q;
+    return (uint32_t)q;
+}
 /* All raw measurements in milli-counts and reference values in mV.
  * Anchor the fit at the captured zero; least squares over remaining
- * points. Q20 mV/milli-count: numerator <= 3*4090000*1000000*2^20
- * < UINT64_MAX; the runtime multiply is much smaller. */
+ * points, used only for legacy diagnostic residuals. E14 uses bounded
+ * piecewise interpolation for conversion. The Q20 ratio is computed
+ * via binary long division to avoid overflow with ten points. */
 static inline uint32_t e13_predict(E13Fit const *f,uint32_t raw){
     if(!f->n||raw<=f->p[0].raw)return 0;
     return (uint32_t)(((uint64_t)(raw-f->p[0].raw)*f->gain+(1u<<(E13_Q-1)))>>E13_Q);
@@ -29,7 +38,7 @@ static inline bool e13_fit(E13Fit *f){
            y<10000u||y>1000000u||y<=f->p[i-1].mv)return false;
         x-=f->p[0].raw;xx+=(uint64_t)x*x;xy+=(uint64_t)x*y;
     }
-    f->gain=(uint32_t)(((xy<<E13_Q)+xx/2u)/xx);
+    f->gain=e14_ratio(xy,xx);
     if(!f->gain)return false;
     if(f->n==2u)return true; /* exact legacy rational endpoints */
     for(unsigned i=0;i<f->n;++i){
@@ -42,9 +51,15 @@ static inline bool e13_scale(const E13Fit *f,uint32_t raw,uint32_t *mv){
     if(f->n<2||!f->gain||raw>=4095000u)return false;
     /* Preserve legacy exact two-point conversion, including rounding. */
     if(f->n==2)return e11_scale((E11Fit){f->p[0].raw,f->p[1].raw,f->p[1].mv},raw,mv);
-    uint32_t v=e13_predict(f,raw);
+    if(raw<=f->p[0].raw){*mv=0;return true;}
+    unsigned i=1;
+    while(i+1u<f->n&&raw>f->p[i].raw)++i;
+    E13Point a=f->p[i-1u],b=f->p[i];
+    if(b.raw<=a.raw||b.mv<=a.mv)return false;
+    uint32_t dx=b.raw-a.raw;
+    uint64_t v=a.mv+((uint64_t)(raw-a.raw)*(b.mv-a.mv)+dx/2u)/dx;
     if(v>1000000u)return false;
-    *mv=v;return true;
+    *mv=(uint32_t)v;return true;
 }
 static inline bool e13_add(E13Fit *f,uint32_t raw,uint32_t mv){
     if(!mv){
@@ -90,18 +105,31 @@ static inline bool e13_encode(E13Record *r,const E13Config *c){
     for(unsigned i=0;i<2;++i){
         r->word[4+i]=c->fit[i].n;
         for(unsigned j=0;j<E13_POINTS;++j){
-            unsigned k=6+8*i+2*j;r->word[k]=c->fit[i].p[j].raw;r->word[k+1]=c->fit[i].p[j].mv;
+            unsigned k=6+20*i+2*j;r->word[k]=c->fit[i].p[j].raw;r->word[k+1]=c->fit[i].p[j].mv;
         }
     }
-    r->word[30]=e11_crc(r->word,30);r->word[31]=E13_NV_COMMIT;return true;
+    r->word[62]=e11_crc(r->word,62);r->word[63]=E13_NV_COMMIT;return true;
 }
 static inline bool e13_decode(const E13Record *r,E13Config *out){
-    if(r->word[0]!=E13_NV_MAGIC||r->word[31]!=E13_NV_COMMIT||r->word[30]!=e11_crc(r->word,30))return false;
-    for(unsigned i=22;i<30;++i)if(r->word[i])return false;
+    if(r->word[0]!=E13_NV_MAGIC||r->word[63]!=E13_NV_COMMIT||r->word[62]!=e11_crc(r->word,62))return false;
+    for(unsigned i=46;i<62;++i)if(r->word[i])return false;
     E13Config c={.generation=r->word[1],.cap=r->word[2],.mask=r->word[3]};
     for(unsigned i=0;i<2;++i){
         E13Fit *f=&c.fit[i];f->n=r->word[4+i];
-        for(unsigned j=0;j<E13_POINTS;++j){unsigned k=6+8*i+2*j;f->p[j]=(E13Point){r->word[k],r->word[k+1]};}
+        for(unsigned j=0;j<E13_POINTS;++j){unsigned k=6+20*i+2*j;f->p[j]=(E13Point){r->word[k],r->word[k+1]};}
+        if((c.mask&(1u<<(2*i)))&&!e13_fit(f))return false;
+    }
+    if(!e13_config_valid(&c))return false;
+    *out=c;return true;
+}
+/* Old E13 128-byte record; preserve exactly, no automatic rewrite. */
+static inline bool e14_import13(const uint32_t *w,E13Config *out){
+    if(w[0]!=E13_OLD_MAGIC||w[31]!=0xa13ca13cu||w[30]!=e11_crc(w,30))return false;
+    for(unsigned i=22;i<30;++i)if(w[i])return false;
+    E13Config c={.generation=w[1],.cap=w[2],.mask=w[3]};
+    for(unsigned i=0;i<2;++i){
+        E13Fit *f=&c.fit[i];f->n=w[4+i];if(f->n>4)return false;
+        for(unsigned j=0;j<4;++j)f->p[j]=(E13Point){w[6+8*i+2*j],w[7+8*i+2*j]};
         if((c.mask&(1u<<(2*i)))&&!e13_fit(f))return false;
     }
     if(!e13_config_valid(&c))return false;

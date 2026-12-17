@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""E14 measurement-only: legacy import, multipoint fit and persistence acceptance."""
+import argparse, json, os, select, struct, termios, time, tty
+import e11_capture as e11
+from datetime import datetime
+from pathlib import Path
+from e09_capture import decode, LENS
+LENS[0x34]=64
+MAIN=0xe1400001; USB=0xe1400002; MAGIC=0x34314c45
+WAIT,INHIBITED,ARMED,RUNNING,STOPPING,FAULT=range(6)
+STATUS,RAW,CAL,METRICS,NV,CAL_INFO,USB_STATUS=16,17,18,19,20,21,32
+POINTS=22
+
+class BaseAnalyzer:
+    def __init__(self):
+        self.pending=bytearray();self.errors=[];self.discard=False
+        self.status=None;self.raw=None;self.cal=None;self.metrics=None;self.usb=None;self.nv=None;self.cal_info=None;self.expect_reset=False;self.reboots=0;self.pre_save=None
+        self.main_seq=None;self.last_uptime=None;self.wave_next=None;self.wave_gap_allowed=False
+        self.wave_gaps=0;self.wave_samples=0;self.pulses=0;self.last_pulse=None
+        self.captures=0;self.cap_offset=0;self.cap_id=None;self.cap_meta=None
+        self.frames=0;self.reverse=0;self.events=[];self.prev_state=None;self.max_backlog=0
+        self.metrics_worst={};self.status_count=0;self.points={};self.chunks={};self.scale=None;self.scales_checked=0
+    def feed(self,data):
+        for b in data:
+            if b:
+                if not self.discard:
+                    if len(self.pending)>=127:self.errors.append("overlength");self.pending.clear();self.discard=True
+                    else:self.pending.append(b)
+            else:
+                if self.pending and not self.discard:
+                    try:self.frame(*decode(self.pending))
+                    except (ValueError,struct.error) as e:self.errors.append(str(e))
+                self.pending.clear();self.discard=False
+    def frame(self,typ,seq,uptime,boot,p):
+        self.frames+=1
+        if boot==USB:
+            if typ!=0x34:raise ValueError("USB type")
+            v=struct.unpack("<16I",p)
+            if v[:2]!=(MAGIC,USB_STATUS):raise ValueError("USB version")
+            self.usb=dict(zip("session serial connected paused rx_bad seq_bad tx_bad backlog poll_cycles app_cycles usb_drops usb_peak usb_fail probe_missed".split(),v[2:]))
+            self.max_backlog=max(self.max_backlog,self.usb["backlog"])
+            return
+        if boot!=MAIN:
+            if typ not in (0x34,0x35):raise ValueError("unknown reverse frame")
+            self.reverse+=1;return
+        if self.last_uptime is not None and (uptime-self.last_uptime)&0xffffffff>=0x80000000:
+            if not (self.expect_reset and self.nv and self.nv["save_result"]==1 and self.reboots==0):
+                raise ValueError("unexpected Main uptime rollback")
+            self.pre_save=dict(status=self.status,nv=self.nv,metrics=self.metrics,cal_info=self.cal_info)
+            self.reboots+=1;self.main_seq=None;self.last_uptime=None;self.wave_next=None
+            self.last_pulse=None;self.cap_id=None;self.cap_offset=0;self.prev_state=None
+            self.status=self.raw=self.nv=self.cal_info=None;self.points.clear();self.chunks.clear();self.scale=None
+        if self.main_seq is not None and seq!=(self.main_seq+1)&65535:raise ValueError("Main sequence gap")
+        self.main_seq=seq
+        if self.last_uptime is not None and (uptime-self.last_uptime)&0xffffffff>=0x80000000:raise ValueError("Main uptime rollback")
+        self.last_uptime=uptime
+        if typ==0x34:
+            v=struct.unpack("<16I",p)
+            if v[0]!=MAGIC:raise ValueError("control magic")
+            op=v[1]
+            if op==STATUS:
+                d=dict(zip("peer cmd_id state cmd_result cmd_op configured pending fault scans pulses rises falls pin_low epoch".split(),v[2:]))
+                d["uptime"]=uptime;self.status_count+=1
+                if d["state"] in (WAIT,INHIBITED,FAULT) and d["pin_low"]!=1:raise ValueError("PA11 high while inhibited")
+                if d["fault"]:raise ValueError("Main fault "+str(d["fault"]))
+                state=(d["peer"],d["state"])
+                if state!=self.prev_state:
+                    if self.prev_state is not None and d["peer"]!=self.prev_state[0] and self.wave_next is not None:self.wave_gap_allowed=True
+                    self.events.append(dict(state=d["state"],peer=d["peer"],uptime=uptime,pulses=d["pulses"],scans=d["scans"]))
+                    self.prev_state=state
+                self.status=d
+            elif op==RAW:
+                self.raw=dict(zip("peer serial scans mean_bus_milli mean_i_milli mean_col_milli bus_range i_range col_range width_ticks period_ticks ipeak bus_last col_peak".split(),v[2:]))
+                if any(self.raw[k]>4095000 for k in ("mean_bus_milli","mean_i_milli","mean_col_milli")):raise ValueError("raw ADC mean")
+            elif op==CAL:
+                self.cal=dict(zip("peer id result mask reference_mv raw_serial scans bus_mean_milli col_mean_milli bus_range col_range zero_mask preview_mask preview_id".split(),v[2:]))
+            elif op==NV:
+                self.nv=dict(zip("peer serial cap saved_mask generation zero_mask preview_mask preview_id scale_mask bus_mv col_mv slots_used save_result pin_bad".split(),v[2:]))
+                if self.nv["pin_bad"]:raise ValueError("PA11 edge level readback mismatch")
+                if not 1<=self.nv["cap"]<=60000 or self.nv["saved_mask"]&~5 or self.nv["scale_mask"]&~self.nv["saved_mask"]:raise ValueError("NV status")
+            elif op==CAL_INFO:
+                self.cal_info=dict(zip("peer generation saved_mask cap bus_zero bus_high bus_ref col_zero col_high col_ref pin_high_count pin_low_count pin_bad raw_serial".split(),v[2:]))
+                if self.cal_info["pin_bad"]:raise ValueError("PA11 sampled edge mismatch")
+            elif op==POINTS:
+                peer, ident, flags, n, gain, maxerr = v[2:8]
+                bit=flags&5;draft=bool(flags&8);valid=bool(flags&16);chunk=flags>>5
+                count=min(4,max(0,n-4*chunk))
+                if flags&~125 or bit not in (1,4) or n>10 or chunk>2 or (chunk and not count) or any(v[8+2*count:]):
+                    raise ValueError("point report layout")
+                key=(draft,bit);meta=(peer,ident,valid,n,gain,maxerr)
+                part=[list(v[8+2*j:10+2*j]) for j in range(count)]
+                if chunk==0:self.chunks[key]=(meta,part)
+                elif key in self.chunks and self.chunks[key][0]==meta and len(self.chunks[key][1])==4*chunk:
+                    self.chunks[key][1].extend(part)
+                else:return
+                points=self.chunks[key][1]
+                if len(points)==n:
+                    residuals=fit_residuals(points,gain,maxerr)
+                    if valid and n<2:raise ValueError("invalid fit flags")
+                    self.points[key]=dict(peer=peer,id=ident,valid=valid,points=list(points),
+                        gain_q20=gain,max_residual_mv=maxerr,residuals_mv=residuals,received=time.monotonic())
+                    del self.chunks[key]
+            elif op==23:
+                self.scale=dict(zip("peer serial generation bus_raw col_raw bus_mv col_mv mask extrap current_raw current_ma".split(),v[2:13]))
+                check(not any(v[13:]) and not self.scale["mask"]&~5 and not self.scale["extrap"]&~self.scale["mask"],"scale flags")
+                check(self.scale["current_ma"]==nominal_current_ma(self.scale["current_raw"]),"current nominal diagnostic")
+                self.scale["received"]=time.monotonic()
+            elif op==METRICS:
+                self.metrics=dict(zip("peer serial adc_status block_cycles process_cycles dma_lag edge_errors rx_losses tx_errors dropped wave_samples capture_edges commits changes".split(),v[2:]))
+                for k in ("block_cycles","process_cycles","dma_lag","edge_errors","tx_errors","dropped","rx_losses"):
+                    self.metrics_worst[k]=max(self.metrics_worst.get(k,0),self.metrics[k])
+            else:raise ValueError("unexpected Main control op")
+        elif typ==0x38:
+            first,step,n=struct.unpack_from("<IHB",p)
+            if step!=50 or not 1<=n<=16 or p[7] or any(p[8+6*n:]):raise ValueError("wave layout")
+            if any(x>4095 for x in struct.unpack_from("<"+"H"*(3*n),p,8)):raise ValueError("wave ADC range")
+            if self.wave_next is not None and first!=self.wave_next:
+                if not self.wave_gap_allowed:raise ValueError("unaccounted wave gap")
+                self.wave_gap_allowed=False;self.wave_gaps+=1
+            self.wave_next=(first+step*n)&0xffffffff;self.wave_samples+=n
+        elif typ==0x37:
+            if not 1<=p[0]<=3:raise ValueError("pulse count")
+            for i in range(p[0]):
+                ident,first,n=struct.unpack_from("<III",p,4+i*32)
+                if not n or (self.last_pulse is not None and ident!=(self.last_pulse+1)&0xffffffff):raise ValueError("pulse record order")
+                self.last_pulse=ident;self.pulses+=1
+        elif typ==0x39:
+            cid,pid,anchor,off,n,rise=struct.unpack_from("<IIIHBB",p)
+            if not 1<=n<=15 or rise>1 or off>=128 or off+n>128:raise ValueError("capture layout")
+            if off==0:
+                if self.cap_offset:raise ValueError("capture interrupted")
+                self.cap_id=cid;self.cap_meta=(pid,anchor,rise)
+            if self.cap_id!=cid or self.cap_meta!=(pid,anchor,rise) or off!=self.cap_offset:raise ValueError("capture parts")
+            self.cap_offset+=n
+            if self.cap_offset==128:self.cap_offset=0;self.captures+=1
+        elif typ==0x36:
+            # Engineering-unit voltage, current, energy and power remain invalid.
+            valid=struct.unpack_from("<H",p,26)[0]
+            if valid & ~0x1801 or p[22] not in (2,3) or not p[23]&8:raise ValueError("unexpected engineering validity/output")
+        else:raise ValueError("unexpected Main frame")
+    def summary(self):
+        return dict(errors=self.errors,status=self.status,raw=self.raw,calibration=self.cal,metrics=self.metrics,
+                    metrics_worst=self.metrics_worst,hmi=self.usb,max_hmi_backlog=self.max_backlog,nv=self.nv,cal_info=self.cal_info,reboots=self.reboots,pre_save=self.pre_save,
+                    frames=self.frames,reverse_frames=self.reverse,wave_samples=self.wave_samples,
+                    intentional_wave_gaps=self.wave_gaps,pulse_records=self.pulses,captures=self.captures,events=self.events)
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+class Analyzer(BaseAnalyzer):
+    def __init__(self):
+        super().__init__()
+        self.tele = None
+        self.usb_at = self.status_at = self.info_at = self.nv_at = self.metrics_at = 0
+        self.first_usb_uptime = self.usb_uptime = self.first_main_uptime = None
+        self.cal_events = []
+        self.last_cal_key = None
+
+    def frame(self, typ, seq, uptime, boot, p):
+        if boot == MAIN:
+            if self.first_main_uptime is None:
+                self.first_main_uptime = uptime
+            check(typ not in (0x37, 0x39), "unexpected pulse or edge capture")
+            if typ == 0x36:
+                check(p[22] == 3, "reported output not inhibited")
+        before = self.reboots
+        super().frame(typ, seq, uptime, boot, p)
+        now = time.monotonic()
+        if self.reboots != before:
+            self.tele = None
+            self.usb_at = self.info_at = self.nv_at = self.status_at = self.metrics_at = 0
+        if boot == USB:
+            if self.first_usb_uptime is None:
+                self.first_usb_uptime = uptime
+            self.usb_uptime = uptime
+            self.usb_at = now
+        elif boot == MAIN:
+            if typ == 0x36:
+                peer, _, config = struct.unpack_from("<III", p)
+                self.tele = dict(peer=peer, configured=config,
+                                 cap=struct.unpack_from("<H", p, 108)[0],
+                                 accepted=bool(p[23] & 128))
+            elif typ == 0x34:
+                op = struct.unpack_from("<I", p, 4)[0]
+                if op == e11.STATUS:
+                    s = self.status
+                    check(s["state"] in (e11.WAIT, e11.INHIBITED, e11.STOPPING)
+                          and s["pin_low"] == 1 and not (s["pulses"] or s["rises"] or s["falls"]),
+                          "unexpected output activity")
+                    self.status_at = now
+                elif op == e11.CAL_INFO:
+                    self.info_at = now
+                    check(not (self.cal_info["pin_high_count"] or self.cal_info["pin_low_count"]),
+                          "unexpected pin edges")
+                elif op == e11.NV:
+                    self.nv_at = now
+                elif op == e11.METRICS:
+                    self.metrics_at = now
+                elif op == e11.CAL:
+                    c = self.cal
+                    key = (c["peer"], c["id"])
+                    if key != self.last_cal_key:
+                        self.cal_events.append(dict(c))
+                        self.last_cal_key = key
+
+    def settled(self):
+        now = time.monotonic()
+        s, u, nv, ci, t = self.status, self.usb, self.nv, self.cal_info, self.tele
+        return (all((s, u, nv, ci, t, self.raw)) and
+                now-self.usb_at < 1.5 and now-self.status_at < .5 and
+                now-self.info_at < 1 and now-self.nv_at < 1 and
+                s["state"] == e11.INHIBITED and s["peer"] and s["configured"] and not s["pending"]
+                and u["connected"] == 1 and not u["paused"]
+                and s["peer"] == u["session"] == nv["peer"] == ci["peer"] == t["peer"]
+                and t["accepted"] and t["configured"] == s["configured"]
+                and nv["generation"] == ci["generation"] and nv["cap"] == ci["cap"])
+
+    def record(self):
+        return {k: self.cal_info[k] for k in RECORD_KEYS}
+
+    def summary(self):
+        return dict(super().summary(), telemetry=self.tele, cal_events=self.cal_events,
+                    first_usb_uptime=self.first_usb_uptime, last_usb_uptime=self.usb_uptime,
+                    first_main_uptime=self.first_main_uptime)
+
+
+class Port:
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        self.old = termios.tcgetattr(self.fd)
+        tty.setraw(self.fd)
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+
+    def send(self, command):
+        data = (command+"\n").encode("ascii")
+        check(os.write(self.fd, data) == len(data), "short USB command")
+
+    def read(self):
+        if not select.select([self.fd], [], [], .1)[0]:
+            return b""
+        try:
+            data = os.read(self.fd, 65536)
+        except BlockingIOError:
+            return b""
+        if not data:
+            raise OSError("USB disconnected unexpectedly")
+        return data
+
+    def close(self):
+        try:
+            self.send("STREAM STOP")
+        except (OSError, ValueError):
+            pass
+        try:
+            termios.tcsetattr(self.fd, termios.TCSANOW, self.old)
+        except (OSError, termios.error):
+            pass
+        os.close(self.fd)
+
+def fit_residuals(points, gain, maxerr):
+    """Independently reproduce exact integer coefficient and residuals."""
+    n = len(points)
+    if n == 0:
+        check(gain == maxerr == 0, "empty fit metadata")
+        return []
+    check(points[0][1] == 0 and points[0][0] <= 20000, "zero point")
+    if n == 1:
+        check(gain == maxerr == 0, "zero-only fit metadata")
+        return [0]
+    zero = points[0][0]
+    for i, (raw, mv) in enumerate(points[1:], 1):
+        check(zero+50000 <= raw <= 4090000 and 10000 <= mv <= 1000000 and
+              raw > points[i-1][0] and mv > points[i-1][1], "invalid fit point")
+    xx = sum((raw-zero)**2 for raw, _ in points[1:])
+    xy = sum((raw-zero)*mv for raw, mv in points[1:])
+    check(gain == ((xy << 20)+xx//2)//xx and gain > 0, "gain disagreement")
+    residuals = [0, 0] if n == 2 else [
+        ((raw-zero)*gain+(1<<19))//(1<<20)-mv for raw, mv in points]
+    check(maxerr == max(map(abs, residuals)), "residual disagreement")
+    return residuals
+
+
+def point_snapshot(a, draft):
+    """Both reports must be fresh and match current preview ID/generation."""
+    meta = a.nv
+    if not meta or not a.status:
+        return None
+    token = meta["preview_id"] if draft else meta["generation"]
+    mask = meta["preview_mask"] if draft else meta["saved_mask"]
+    found = {}
+    for bit, name in ((1, "bus"), (4, "col")):
+        p = a.points.get((draft, bit))
+        if (not p or p["peer"] != a.status["peer"] or p["id"] != token or
+                time.monotonic()-p["received"] > 5 or p["valid"] != bool(mask&bit)):
+            return None
+        found[name] = {k:p[k] for k in ("valid","points","gain_q20","max_residual_mv","residuals_mv")}
+    return found
+
+
+def piecewise(points,raw):
+    check(len(points)>=2 and raw<4095000,"scale input")
+    if raw<=points[0][0]:return 0
+    i=1
+    while i+1<len(points) and raw>points[i][0]:i+=1
+    x,y=points[i-1];z,w=points[i];dx=z-x
+    return y+((raw-x)*(w-y)+dx//2)//dx
+
+
+def connected_record(a):
+    if not (a.settled() and a.metrics and time.monotonic()-a.metrics_at < 1 and
+            a.metrics["peer"] == a.status["peer"] and a.raw["peer"] == a.status["peer"]):
+        return None
+    fits = point_snapshot(a, False)
+    if fits is None or not a.scale or time.monotonic()-a.scale["received"]>1 or a.scale["peer"]!=a.status["peer"] or a.scale["generation"]!=a.nv["generation"]:
+        return None
+    for bit,name in ((1,"bus"),(4,"col")):
+        if a.scale["mask"]&bit:
+            pts=fits[name]["points"];raw=a.scale[name+"_raw"]
+            check(fits[name]["valid"] and a.scale[name+"_mv"]==piecewise(pts,raw),"piecewise conversion mismatch")
+            check(bool(a.scale["extrap"]&bit)==(raw>pts[-1][0]),"extrapolation flag mismatch")
+            a.scales_checked+=1
+    if a.nv["saved_mask"] and not a.scales_checked:return None
+    check(a.nv["saved_mask"] == a.cal_info["saved_mask"], "stored mask mismatch")
+    check(a.metrics["dma_lag"] <= 1 and all(a.metrics[k] == 0 for k in
+          ("edge_errors","tx_errors","dropped")), "Main transport/acquisition errors")
+    check(not (a.usb["tx_bad"] or a.usb["usb_drops"] or a.usb["usb_fail"]), "HMI transport errors")
+    return dict(generation=a.nv["generation"],cap=a.nv["cap"],mask=a.nv["saved_mask"],
+                slots=a.nv["slots_used"],fits=fits,configured_cap=a.tele["cap"])
+
+
+def nominal_current_ma(raw_milli, zero_milli=0):
+    # Original Main strobe.c ip_max * 44 / 273 A per ADC count.
+    # Here input is milli-count and output is mA. Diagnostic only.
+    return (max(0, raw_milli-zero_milli)*44+136)//273
+
+
+def summarize(a):
+    s=a.summary();s["scale_checks"]=a.scales_checked;s["scale"]=a.scale
+    if a.raw:
+        s["nominal_current_diagnostic_ma"]=nominal_current_ma(a.raw["mean_i_milli"])
+        s["current_calibrated"]=False
+    s["point_reports"]={f"{'candidate' if d else 'stored'}_{b}":
+        {k:v for k,v in p.items() if k!="received"} for (d,b),p in a.points.items()}
+    return s
+
+
+def show_points(fits):
+    for name, fit in fits.items():
+        print(f"{name.upper()}: {len(fit['points'])} points, global linear-fit max residual "
+              f"{fit['max_residual_mv']/1000:.3f} V",flush=True)
+        for (raw,mv),err in zip(fit["points"],fit["residuals_mv"]):
+            print(f"  {mv/1000:8.3f} V  {raw/1000:9.3f} counts  linear-fit residual {err/1000:+.3f} V",flush=True)
+
+
+def collect(args, raw, report, cycle, expected=None):
+    a=Analyzer();a.expect_reset=bool(args.calibrate and cycle==1)
+    port=Port(args.port)
+    start=phase_at=time.monotonic();last_start=start-2
+    phase="USB preflight";stable=None;baseline=None;announced=None;seen=0
+    try:
+        while time.monotonic()-start<args.timeout:
+            now=time.monotonic()
+            check(not a.errors,"frame validation failed")
+            if phase=="USB preflight":
+                if now-last_start>=1:
+                    port.send("STREAM START");last_start=now
+                if a.usb:
+                    print("Ready: power Main logic ON if OFF; leave HMI running.",flush=True)
+                    phase="connect";phase_at=now
+            elif phase=="connect":
+                rec=connected_record(a)
+                if rec:
+                    check(rec["cap"]==rec["configured_cap"],"cap not adopted")
+                    if cycle==1:
+                        baseline=rec;report["before"]=rec
+                        print(f"Existing record: generation {rec['generation']}, occupied slots {rec['slots']}, cap {rec['cap']} uF.",flush=True)
+                        show_points(rec["fits"])
+                        if args.calibrate:
+                            check(rec["slots"]+4<=32,"journal lacks four blank slots")
+                            print(f"Use HMI SET > CALIBRATE VOLTAGE; capture ZERO once per channel, then add {str(args.points-1) if args.points else '1 to 9'} distinct measured references. Do not save until the terminal confirms both fits.",flush=True)
+                            phase="operator"
+                        else:
+                            check(rec["generation"] and rec["mask"]==5,"both stored fits required for read-only check")
+                            expected=rec;phase="hold"
+                    else:
+                        check(a.first_main_uptime<=2000 and a.first_main_uptime<report["cycle1"]["status"]["uptime"],"Main did not appear to restart")
+                        check(rec==expected,"complete stored record changed after power cycle")
+                        phase="hold"
+                    phase_at=now
+            elif phase=="operator":
+                for c in a.cal_events[seen:]:
+                    print(f"Capture: mask={c['mask']} reference={c['reference_mv']/1000:g} V, BUS={c['bus_mean_milli']/1000:g} counts, COL={c['col_mean_milli']/1000:g} counts, preview mask={c['preview_mask']}",flush=True)
+                seen=len(a.cal_events)
+                if a.reboots:
+                    check(expected is not None,"save before verified preview")
+                    pre=a.pre_save
+                    check(pre["status"]["cmd_op"]==5 and pre["status"]["cmd_result"]==0 and
+                          pre["nv"]["generation"]==expected["generation"],"unexpected save")
+                    phase="hold";phase_at=now
+                elif a.nv and a.nv["save_result"]==2:
+                    raise ValueError("flash save failed")
+                elif a.status and a.status["cmd_op"] in (5,6) and a.status["cmd_result"]==0:
+                    check(expected is not None,"save before verified preview")
+                elif a.settled():
+                    draft=point_snapshot(a,True)
+                    if draft and a.nv["preview_mask"]==5 and all(2<=len(f["points"])<=10 and (args.points is None or len(f["points"])==args.points) for f in draft.values()):
+                        # Every reported point must correspond to a capture observed in this session.
+                        for bit,name in ((1,"bus"),(4,"col")):
+                            for adc,ref in draft[name]["points"]:
+                                check(any(c["peer"]==a.status["peer"] and c["result"]==0 and
+                                          c["mask"]&bit and c["reference_mv"]==ref and c[name+"_mean_milli"]==adc and
+                                          (c["preview_mask"] if ref else c["zero_mask"])&bit
+                                          for c in a.cal_events),"preview point lacks capture evidence")
+                        expected=dict(generation=baseline["generation"]+1,cap=a.tele["cap"],mask=5,
+                                      slots=baseline["slots"]+4,fits=draft,configured_cap=a.tele["cap"])
+                        if expected!=announced:
+                            announced=expected
+                            show_points(draft)
+                            print("Review residuals. When satisfied, select BUS + COL and tap REVIEW / SAVE FIT, then CONFIRM SAVE + RESET. Keep HV stimulus absent during reset.",flush=True)
+                    else:
+                        expected=None
+            elif phase=="hold":
+                rec=connected_record(a)
+                if rec:
+                    check(rec==expected,"stored record, fit or configured cap changed")
+                    check(not a.nv["zero_mask"] and not a.nv["preview_mask"] and not a.nv["save_result"]
+                          and a.status["cmd_op"]==1,"unexpected calibration or save activity")
+                    if stable is None:stable=now
+                    if now-stable>=3:
+                        report[f"cycle{cycle}_verified"]=True;report["expected"]=expected
+                        return expected
+                else:stable=None
+            if phase!="operator" and now-phase_at>30:raise ValueError("timeout: "+phase)
+            data=port.read()
+            if data:raw.write(data);a.feed(data)
+        raise ValueError("timeout: "+phase)
+    finally:
+        port.close();report[f"cycle{cycle}"]=summarize(a);report["phase"]=phase
+
+
+def self_test():
+    check(fit_residuals([[7,0],[218412,60500]],((218405*60500<<20)+218405**2//2)//218405**2,0)==[0,0],"legacy fit")
+    pts=[[20,0],[1333353,400000],[2000020,600000],[2666687,800000]]
+    xx=sum((x-20)**2 for x,_ in pts[1:]);xy=sum((x-20)*y for x,y in pts[1:])
+    g=((xy<<20)+xx//2)//xx
+    err=[((x-20)*g+(1<<19))//(1<<20)-y for x,y in pts]
+    assert fit_residuals(pts,g,max(map(abs,err)))==err
+    try:fit_residuals(pts,g+1,0)
+    except ValueError:pass
+    else:raise AssertionError("bad gain accepted")
+    a=Analyzer()
+    p=struct.pack("<16I",MAGIC,POINTS,7,3,17,4,g,max(map(abs,err)),*[x for pair in pts for x in pair])
+    a.frame(0x34,0,0,MAIN,p)
+    assert a.points[(False,1)]["points"]==pts
+    # Exercise all three chunks and exact interpolation on the accepted E13 points.
+    pts=[[0,0]]+[[j*400000,j*110000] for j in range(1,10)]
+    xx=sum(x*x for x,_ in pts);xy=sum(x*y for x,y in pts)
+    g=((xy<<20)+xx//2)//xx;err=[((x*g+(1<<19))>>20)-y for x,y in pts]
+    for chunk in range(3):
+        part=pts[chunk*4:chunk*4+4];vals=[x for pair in part for x in pair]+[0]*(8-2*len(part))
+        a.frame(0x34,1+chunk,1+chunk,MAIN,struct.pack("<16I",MAGIC,POINTS,7,4,17|(chunk<<5),10,g,max(map(abs,err)),*vals))
+    assert a.points[(False,1)]["points"]==pts
+    actual=[[33,0],[773627,208400],[1638605,430700],[2440920,633000]]
+    assert all(piecewise(actual,x)==y for x,y in actual)
+    assert piecewise(actual,1206116)==319550
+    assert nominal_current_ma(62000)==9993
+    assert nominal_current_ma(62010,10)==9993
+    print("E14 point wire decoding, independent regression/residual and nominal current checks PASS")
+
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--port",default="/dev/ttyACM0")
+    ap.add_argument("--out",default="e14-run-"+datetime.now().strftime("%Y%m%d-%H%M%S"))
+    ap.add_argument("--timeout",type=float,default=900)
+    ap.add_argument("--calibrate",action="store_true",help="perform actual multipoint capture/save; default read-only")
+    ap.add_argument("--points",type=int,choices=range(2,11),default=None,help="optional exact target per channel including zero (otherwise 2-10)")
+    ap.add_argument("--self-test",action="store_true")
+    args=ap.parse_args()
+    if args.self_test:self_test();return 0
+    paths=[Path(args.out+x) for x in (".json",".wire.bin",".power-cycle.wire.bin")]
+    if any(p.exists() for p in paths):ap.error("output exists; choose another --out")
+    report=dict(pass_all=False,mode="calibration" if args.calibrate else "read-only",errors=[])
+    try:
+        print("E14 measurement-only; no lamp or supply actuation. HMI running; keep Main OFF until Ready. Default read-only: leave HMI controls untouched.",flush=True)
+        with paths[1].open("xb") as raw:expected=collect(args,raw,report,1)
+        print("Stable record verified. Switch Main logic OFF, fully power-cycle HMI including ST-LINK power and restore HMI USB.",flush=True)
+        input("Leave Main OFF, HMI running. Press Enter when ready: ")
+        report["operator_confirmed_power_cycle"]=True
+        with paths[2].open("xb") as raw:collect(args,raw,report,2,expected)
+        report["main_uptime_restart_observed"]=True
+        report["hmi_uptime_decreased"]=report["cycle2"]["first_usb_uptime"]<report["cycle1"]["last_usb_uptime"]
+        report["pass_all"]=True
+        print("PASS: exact saved point sets, gain, residuals, cap and journal state recovered.",flush=True)
+    except (ValueError,OSError,termios.error,EOFError,KeyboardInterrupt) as exc:
+        report["errors"].append(str(exc) or "interrupted");print("FAIL:",report["errors"][-1],flush=True)
+    finally:
+        paths[0].write_text(json.dumps(report,indent=2)+"\n");print("Report:",paths[0],flush=True)
+    return 0 if report["pass_all"] else 1
+
+
+if __name__=="__main__":raise SystemExit(main())

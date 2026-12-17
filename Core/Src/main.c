@@ -1,4 +1,4 @@
-/* E13: measurement-only calibration and saved capacitance. */
+/* E14: measurement-only calibration and saved capacitance. */
 #include "main.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
@@ -24,7 +24,7 @@ static uint32_t nv_seen,cal_busy;
 uint32_t e11_ui_cap=400,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
 uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result;
 uint32_t e11_ui_mask=5;
-uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm;
+uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm,e14_ui_extrap;
 static uint32_t local_op,local_arg,local_ref;
 void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref){
     e13_ui_confirm=0;local_op=op;local_arg=arg;local_ref=ref;
@@ -61,7 +61,7 @@ static void new_session(void){
     configured_id=requested_pending=0;next_probe=miliseconds;
     e07_app_request(0,0);e10_app_invalidate();e10_ui_raw_valid=0;
     e10_ui_state=E10_WAIT;nv_seen=cal_busy=0;e11_ui_scale_mask=e11_ui_zero_mask=e11_ui_preview_mask=e11_ui_preview_id=e11_ui_cal_result=0;
-    e13_ui_count[0]=e13_ui_count[1]=e13_ui_err[0]=e13_ui_err[1]=e13_ui_confirm=0;
+    e14_ui_extrap=0;e13_ui_count[0]=e13_ui_count[1]=e13_ui_err[0]=e13_ui_err[1]=e13_ui_confirm=0;
 }
 static void issue_command(uint32_t op,uint32_t arg,uint32_t ref){
     if(!connected||paused||!nv_seen)return;
@@ -216,9 +216,11 @@ static void receive_frame(SWFrame *f)
             e11_ui_zero_mask=sw_get32(p+52);e11_ui_preview_mask=sw_get32(p+56);e11_ui_preview_id=sw_get32(p+60);
         }else if(op==E13_CAL_POINTS&&peer==session&&connected){
             uint32_t flags=sw_get32(p+16),n=sw_get32(p+20),bit=flags&5u;
-            if((flags&8u)&&id==e11_ui_preview_id&&(bit==1u||bit==4u)&&n<=4u){
+            if((flags&8u)&&id==e11_ui_preview_id&&(bit==1u||bit==4u)&&n<=10u){
                 unsigned i=bit==4u;e13_ui_count[i]=n;e13_ui_err[i]=sw_get32(p+28);
             }
+        }else if(op==E14_SCALE&&peer==session&&connected){
+            e14_ui_extrap=sw_get32(p+40);
         }else if(op==E10_RAW&&sw_get32(p+16)&&peer==session&&connected){
             for(unsigned i=0;i<3;++i)e10_ui_raw[i]=sw_get32(p+20+4*i);
             e10_ui_raw_ms=miliseconds;e10_ui_raw_valid=1;

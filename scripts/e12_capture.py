@@ -171,6 +171,26 @@ class Port:
         os.close(self.fd)
 
 
+def read_only_ready(a):
+    """Wait for fresh complete reports from the same active session."""
+    return (a.settled() and a.metrics and time.monotonic()-a.metrics_at < 1
+            and a.metrics["peer"] == a.status["peer"]
+            and a.raw["peer"] == a.status["peer"] and a.raw["scans"] == 50176)
+
+
+def read_only_snapshot(a):
+    record = a.record()
+    check(record["generation"] > 0 and record["saved_mask"] == 5,
+          "expected stored BUS and COL calibration")
+    check(a.nv["saved_mask"] == record["saved_mask"], "inconsistent saved fit mask")
+    check(a.nv["slots_used"] > 0, "missing flash record")
+    check(a.nv["save_result"] == 0 and not (a.nv["zero_mask"] or a.nv["preview_mask"])
+          and not a.cal_events and a.status["cmd_op"] == 1,
+          "unexpected calibration/save activity in read-only test")
+    check(a.tele["cap"] == record["cap"], "configured cap not adopted")
+    return dict(record, slots_used=a.nv["slots_used"])
+
+
 def collect(args, raw, report, cycle, before=None, expected=None):
     a = Analyzer()
     report["cycle"+str(cycle)] = {}
@@ -183,7 +203,7 @@ def collect(args, raw, report, cycle, before=None, expected=None):
     fit = Fit()
     arm_id = None
     announced = None
-    a.expect_reset = cycle == 1
+    a.expect_reset = cycle == 1 and not args.read_only
     try:
         while time.monotonic()-start < args.timeout:
             now = time.monotonic()
@@ -196,8 +216,23 @@ def collect(args, raw, report, cycle, before=None, expected=None):
                     print("Ready: switch Main logic power ON; leave HMI running.", flush=True)
                     phase = "connect"
                     phase_at = now
-            elif phase == "connect" and a.settled():
-                if cycle == 1:
+            elif phase == "connect" and (read_only_ready(a) if args.read_only else a.settled()):
+                if args.read_only:
+                    check(a.first_main_uptime is not None and a.first_main_uptime <= 2000,
+                          "Main appears already running; start with Main logic OFF")
+                    actual = read_only_snapshot(a)
+                    if cycle == 1:
+                        expected = actual
+                        report["before"] = dict(actual)
+                        print(f"Stored cap {actual['cap']} uF; generation {actual['generation']}; "
+                              f"journal slots {actual['slots_used']}. Both fits stored.", flush=True)
+                    else:
+                        check(actual == expected, "stored record differs after power cycle")
+                        check(a.first_main_uptime < report["cycle1"]["status"]["uptime"],
+                              "Main uptime did not restart")
+                    phase = "hold"
+                    phase_at = now
+                elif cycle == 1:
                     before = a.record()
                     report["before"] = before
                     report["initial_configured_cap"] = a.tele["cap"]
@@ -260,10 +295,14 @@ def collect(args, raw, report, cycle, before=None, expected=None):
                     else:
                         expected = None
             elif phase == "hold":
-                ready = a.settled()
+                ready = read_only_ready(a) if args.read_only else a.settled()
                 if ready:
-                    check(a.record() == expected and a.tele["cap"] == expected["cap"],
-                          "wrong saved record or configured capacitance")
+                    if args.read_only:
+                        check(read_only_snapshot(a) == expected,
+                              "stored record changed during read-only test")
+                    else:
+                        check(a.record() == expected and a.tele["cap"] == expected["cap"],
+                              "wrong saved record or configured capacitance")
                     check(a.metrics and a.metrics["dma_lag"] <= 1 and
                           all(a.metrics[k] == 0 for k in ("edge_errors", "tx_errors", "dropped")),
                           "Main acquisition/transport errors")
@@ -326,7 +365,10 @@ def main():
     parser.add_argument("--port", default="/dev/ttyACM0")
     parser.add_argument("--out", default="e12-run-"+datetime.now().strftime("%Y%m%d-%H%M%S"))
     parser.add_argument("--timeout", type=float, default=900, help="seconds per running stage")
-    parser.add_argument("--cap-only", action="store_true", help="skip actual analog calibration")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cap-only", action="store_true", help="skip actual analog calibration")
+    modes.add_argument("--read-only", action="store_true",
+                       help="verify existing saved BUS/COL calibration and cap across power cycle; no writes")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -335,20 +377,33 @@ def main():
     paths = [Path(args.out+s) for s in (".json", ".wire.bin", ".power-cycle.wire.bin")]
     if any(p.exists() for p in paths):
         parser.error("output exists; choose another --out")
-    report = dict(pass_all=False, mode="cap-only" if args.cap_only else "calibration+cap", errors=[])
+    report = dict(pass_all=False, mode="read-only" if args.read_only else
+                  "cap-only" if args.cap_only else "calibration+cap", errors=[])
     try:
-        print("E12 measurement-only: keep HV stimulus absent until intentional calibration.", flush=True)
+        if args.read_only:
+            print("E12 READ-ONLY: keep HV off and leave HMI settings untouched.", flush=True)
+        else:
+            print("E12 measurement-only: keep HV stimulus absent until intentional calibration.", flush=True)
         print("Checking HMI USB. Main logic OFF.", flush=True)
         with paths[1].open("xb") as raw:
             expected = collect(args, raw, report, 1)
-        print("Software restart and HMI reconnect verified.", flush=True)
+        if args.read_only:
+            print("Existing flash record and HMI settings verified. No calibration or save requested.", flush=True)
+        else:
+            print("Software restart and HMI reconnect verified.", flush=True)
         print("Switch Main logic OFF. Fully power-cycle HMI (including its ST-LINK power); allow USB to reappear.", flush=True)
         input("Leave Main OFF, HMI running. Press Enter here when ready: ")
         report["operator_confirmed_power_cycle"] = True
         with paths[2].open("xb") as raw:
             collect(args, raw, report, 2, expected=expected)
         report["pass_all"] = True
-        print("PASS: saved record and configured capacitance recovered after both restarts.", flush=True)
+        if args.read_only:
+            report["main_uptime_restart_observed"] = True
+            report["hmi_uptime_decreased"] = (report["cycle2"]["first_usb_uptime"] <
+                                              report["cycle1"]["last_usb_uptime"])
+            print("PASS: identical saved record, slot count and acknowledged capacitance after power cycle.", flush=True)
+        else:
+            print("PASS: saved record and configured capacitance recovered after both restarts.", flush=True)
     except (ValueError, OSError, termios.error, EOFError, KeyboardInterrupt) as exc:
         report["errors"].append(str(exc) or "interrupted")
         print("FAIL:", report["errors"][-1], flush=True)

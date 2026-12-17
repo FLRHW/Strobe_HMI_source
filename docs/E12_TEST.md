@@ -2,6 +2,18 @@
 
 Both Main and HMI: branch `dev2-check/e12`. E11 remains the validated logic-level output checkpoint. E12 is **measurement-only**: no ARM request can start TIM2, and PA11 is driven low after GPIO initialization. PA8 remains low and supply UART is inactive. This is not a hardware interlock; electrical pin state during reset/power-up is hardware-dependent. Use your independent bench safeguards. No lamp operation or power/energy validation is part of E12.
 
+## Read-only follow-up (existing E12 firmware, no reflash)
+
+Use this after a successful calibration save, to validate persistence without changing settings or consuming another journal slot. Owner confirmed the previous calibration was performed twice, explaining the changed generation observed between snapshots.
+
+1. Pull the HMI `dev2-check/e12` branch. Keep HV off, Main logic OFF, HMI running and USB connected. Do not touch the HMI controls.
+2. From the HMI checkout run `python3 scripts/e12_capture.py --read-only`.
+3. When Ready appears, power Main logic ON. After three seconds of connected stable reports, the collector records the stored calibration, cap and generation/slot count.
+4. When prompted, turn Main logic OFF, fully power-cycle HMI (including ST-LINK power), restore HMI power and USB data, leave Main OFF and press Enter.
+5. At the second Ready, power Main logic ON. The collector checks the full fit record, journal generation/slot count and acknowledged cap; it should print PASS. Share the timestamped JSON. No calibration, cap edits, GDB or flash/programmer operations. Both valid saved channel fits are required for this follow-up. If the USB node changes, select a stable by-id path before the initial run.
+
+Only host USB streaming is started/stopped. The test requires fresh matching reports, records startup Main uptime and reports HMI uptime comparison separately; the physical HMI power cycle is operator-confirmed. This is persistence evidence, not independent calibration accuracy or a hardware interlock. The previous recorded test capacitance is 5 uF, to be restored to the actual value before eventual operating tests if it was a test value.
+
 ## Full test, one ST-LINK and one collector terminal
 
 1. Ensure voltage stimulus absent, Main logic off until needed. Fetch/switch/pull **both** repositories to `dev2-check/e12`. Build Main in CubeIDE normally. Flash Main with logic power on, terminate the debug session, turn Main logic off. Preserve the reserved flash page (ordinary sector erase, not mass erase) if you want existing E11 values retained.

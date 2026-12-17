@@ -1,0 +1,145 @@
+"""Synthetic wire tests for the E12 host-only readback collector."""
+import binascii
+import io
+import struct
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+# Repository layout and standalone development layout.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import e12_capture as e
+
+
+def encode(typ, seq, uptime, boot, payload):
+    raw = struct.pack("<BBHII", typ, len(payload), seq, uptime, boot) + payload
+    raw += struct.pack("<H", binascii.crc_hqx(raw, 65535))
+    out = bytearray([0])
+    at = 0
+    for value in raw:
+        if value == 0:
+            out[at] = len(out) - at
+            at = len(out)
+            out.append(0)
+        else:
+            out.append(value)
+    out[at] = len(out) - at
+    out.append(0)
+    return bytes(out)
+
+
+class FakePort:
+    def __init__(self, clock, peer, generation=3, cap=5, slots=3,
+                 high=218412, configured_cap=None, cmd_op=1, first_main=0,
+                 saved_mask=5, save_result=0, pin_low=1, hold_change=False):
+        self.clock, self.peer, self.gen, self.cap, self.slots = clock, peer, generation, cap, slots
+        self.high, self.configured_cap = high, cap if configured_cap is None else configured_cap
+        self.cmd_op, self.first_main = cmd_op, first_main
+        self.saved_mask, self.save_result, self.pin_low = saved_mask, save_result, pin_low
+        self.hold_change = hold_change
+        self.seq = self.step = 0
+        self.sent = []
+
+    def send(self, command):
+        self.sent.append(command)
+
+    def close(self):
+        self.send("STREAM STOP")
+
+    def read(self):
+        self.clock[0] += .25
+        self.step += 1
+        peer, step = self.peer, self.step
+        uptime = self.first_main + max(0, (step-2)*250)
+        def usb(connected):
+            p = struct.pack("<16I", e.MAGIC, e.e11.USB_STATUS, peer, step, connected,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            return encode(0x34, step, 3000+step*250, e.USB, p)
+        if step == 1:
+            return usb(0)
+        def frame(typ, payload):
+            data = encode(typ, self.seq, uptime, e.MAIN, payload)
+            self.seq += 1
+            return data
+        def control(op, *values):
+            return frame(0x34, struct.pack("<16I", e.MAGIC, op, *values))
+        tele = bytearray(110)
+        struct.pack_into("<III", tele, 0, peer, 0, 1)
+        tele[22] = 3
+        tele[23] = 8 | 128
+        struct.pack_into("<H", tele, 108, self.configured_cap)
+        high = self.high+1 if self.hold_change and step >= 6 else self.high
+        return b"".join((
+            control(e.e11.STATUS, peer, 1, 1, 0, self.cmd_op, 1, 0, 0,
+                    uptime*500, 0, 0, 0, self.pin_low, 1),
+            control(e.e11.RAW, peer, step, 50176, 7, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0),
+            control(e.e11.METRICS, peer, step, 1, 18000, 13000, 1, 0, 0, 0, 0, 0, 0, 1, 0),
+            control(e.e11.NV, peer, step, self.cap, self.saved_mask, self.gen, 0, 0, 0,
+                    self.saved_mask, 0, 0, self.slots, self.save_result, 0),
+            control(e.e11.CAL_INFO, peer, self.gen, self.saved_mask, self.cap, 7, high, 60500,
+                    4, 237061, 60500, 0, 0, 0, step),
+            frame(0x36, tele),
+            usb(1),
+        ))
+
+
+class ReadOnlyTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = [100.0]
+        self.args = SimpleNamespace(port="fake", timeout=30, read_only=True, cap_only=False)
+        self.report = {}
+
+    def collect(self, cycle, expected=None, **changes):
+        port = FakePort(self.clock, peer=900+cycle, **changes)
+        with patch.object(e, "Port", return_value=port), \
+             patch.object(e.time, "monotonic", side_effect=lambda: self.clock[0]):
+            try:
+                return e.collect(self.args, io.BytesIO(), self.report, cycle, expected=expected)
+            finally:
+                self.assertEqual(port.sent, ["STREAM START", "STREAM STOP"])
+
+    def test_exact_record_recovery(self):
+        expected = self.collect(1)
+        self.assertEqual(expected["generation"], 3)
+        self.assertEqual(expected["slots_used"], 3)
+        self.assertEqual(expected["cap"], 5)
+        self.assertEqual(self.collect(2, expected), expected)
+        self.assertTrue(self.report["cycle1_verified"])
+        self.assertTrue(self.report["cycle2_verified"])
+
+    def test_changed_generation_or_coefficients_or_slot_or_cap(self):
+        expected = self.collect(1)
+        for changes in (dict(generation=4), dict(high=218413), dict(slots=4), dict(cap=6)):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "differs after power cycle"):
+                self.collect(2, expected, **changes)
+
+    def test_unacknowledged_cap(self):
+        with self.assertRaisesRegex(ValueError, "configured cap not adopted"):
+            self.collect(1, configured_cap=400)
+
+    def test_unexpected_save(self):
+        for changes in (dict(cmd_op=5), dict(save_result=1)):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "unexpected calibration/save"):
+                self.collect(1, **changes)
+
+    def test_record_changed_during_hold(self):
+        with self.assertRaisesRegex(ValueError, "changed during read-only"):
+            self.collect(1, hold_change=True)
+
+    def test_no_previous_calibration(self):
+        with self.assertRaisesRegex(ValueError, "expected stored BUS and COL"):
+            self.collect(1, saved_mask=0)
+
+    def test_already_running(self):
+        with self.assertRaisesRegex(ValueError, "appears already running"):
+            self.collect(1, first_main=2500)
+
+    def test_output_activity(self):
+        with self.assertRaisesRegex(ValueError, "frame validation"):
+            self.collect(1, pin_low=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

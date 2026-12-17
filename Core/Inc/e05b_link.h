@@ -56,7 +56,15 @@ static inline int link_receive_data(LinkReceive *r,const SWFrame *f,uint32_t id)
     int kind=link_kind(f->type);
     if(kind<0){++r->bad_payload;return 0;}
     const uint8_t *p=f->p;const LinkProfile *q=&link_profiles[id];
-    if(kind==0?(!e05_zero(p,sw_len(f->type))):(!e05_payload_valid(f->type,p))){
+#ifdef SW_E07_SHADOW
+    if(kind==0?(f->type==SW_TELEMETRY&&id?
+        (!sw_telemetry_valid(p)||!e05_zero(p+24,84)||p[22]!=0u||
+         (!e05_zero(p,24)&&(p[23]&0xc7u)!=0xc7u)):
+        (!e05_zero(p,sw_len(f->type)))):(!e05_payload_valid(f->type,p))) 
+#else
+    if(kind==0?(!e05_zero(p,sw_len(f->type))):(!e05_payload_valid(f->type,p)))
+#endif
+{
         ++r->bad_payload;return 0;
     }
     ++r->frames[kind];r->bytes+=sw_len(f->type)+16u;r->hash=link_hash(r->hash,f->type,p);

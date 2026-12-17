@@ -16,13 +16,14 @@
 #include "stm32g4xx_ll_dma.h"
 #include "stm32g4xx_ll_usart.h"
 #include "shared.h"
-#include "hmi_uart.h"
+#include "hmi_protocol.h"
+#include "e06_app.h"
 #include "hmi_screen.h"
 #include "hmi_status.h"
-#include "hmi_usb.h"
+
 #include "hmi_telemetry_view.h"
 #include "hmi_touch.h"
-#include "usbd_cdc_if.h"
+
 //#include "stm32g4xx_ll_rcc.h"
 //#include "stm32g4xx_ll_system.h"
 //#include "stm32g4xx_ll_gpio.h"
@@ -35,7 +36,7 @@
 
 // ------------------------- 		DEFINES 		-------------------------
 
-#define UART_TX_PER			100				// Time between subsequent uart transmissions, in ms
+
 // ------------------------- 		VARIABLES 		-------------------------
 
 
@@ -55,10 +56,12 @@ static uint8_t home_armed; /* independent bit per released encoder */
 static HmiEncoderDiag encoder_diag;
 static HmiLinkDiagnostics link_diag;
 static uint8_t diag_tab,meas_tab;
-static uint32_t link_diag_ms;
 static uint32_t adc_last_ms, adc_diag_ms;
 static bool adc_seen;
 static HmiKeypad keypad;
+volatile E06UiStats e06_ui;
+static uint32_t last_activity;
+static uint32_t diag_count,diag_last_count,diag_rate_ms;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
 
@@ -129,53 +132,24 @@ static void accept_telemetry(const HmiTelemetry *t) {
     hmi_link_note(&link_status, t->new_wire || measurements.valid != 0u, miliseconds);
 }
 
-static void link_fault(bool peer_changed) {
-    hmi_link_fault(&link_status,&measurements,peer_changed);
+/* Test-only UI feed: Main legacy telemetry validity is zero. No fake values or settings UART. */
+void e06_app_telemetry(const uint8_t *payload,uint32_t boot,uint32_t uptime){
+    HmiTelemetry t={0};t.size=126;t.new_wire=true;
+    memcpy(t.payload,payload,110);t.sender_boot=boot;t.sender_uptime=uptime;
+    accept_telemetry(&t);++diag_count;
 }
-
-static void service_status(uint32_t now) {
-    bool was_recent=link_status.recent;
-    hmi_link_poll(&link_status, now);
-    if(was_recent&&!link_status.recent)hmi_measurements_invalidate(&measurements);
-    if (hmi_led_on(&link_status, now)) LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_0);
-    else LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
-
-    /* Coalesced read queries have priority; no waits, no unbounded backlog.
-     * Streaming has a five-second renewable lease and resets on USB reinit. */
-    static uint32_t last_epoch,lease,last_stream,last_try,seq,dropped;
-    static bool streaming;
-    static uint8_t pending;
-    uint32_t epoch;
-    uint8_t cmd=CDC_TakeUsbRequests(&epoch);
-    if(epoch!=last_epoch){last_epoch=epoch;streaming=false;pending=0;}
-    if(cmd&HU_STOP)streaming=false;
-    if(cmd&HU_START){if(!streaming)last_stream=now-50u;streaming=true;lease=now;}
-    pending|=cmd&63u;
-    if(streaming&&hmi_elapsed(now,lease,5000u))streaming=false;
-    if(!hmi_elapsed(now,last_try,10u))return;
-    bool due=streaming&&hmi_elapsed(now,last_stream,50u);
-    if(!pending&&!due)return;
-    last_try=now;
-    char line[HMI_USB_CAPACITY];
-    uint16_t len=0;
-    uint8_t selected=(uint8_t)(pending&((uint8_t)(0u-pending)));
-    if(selected==HU_STATUS)len=hmi_status_line(line,now,&link_status,&parameters,&measurements);
-    else if(selected==HU_INFO||selected==HU_DIAG){
-        HmiLinkDiagnostics d;
-        hmi_uart_diagnostics(&d,now);
-        len=selected==HU_INFO?hu_info(line,&d):hu_diag(line,now,dropped,&link_status,&d,&encoder_diag);
-    }else if(selected==HU_HELP){
-        static const char help[]="HELP2,STATUS,INFO,MEAS,CONFIG,DIAG,STREAM START,STREAM STOP,HELP\r\n";
-        memcpy(line,help,sizeof help);len=sizeof help-1u;
-    }else{
-        len=hu_snapshot(line,now,++seq,dropped,&link_status,&parameters,&measurements,
-            hmi_uart_current_request(parameters.requested,parameters.capacitance_uF));
+void e06_app_diag(uint32_t loss){link_status.losses=loss;}
+static void service_status(uint32_t now){
+    bool recent=link_status.recent;
+    hmi_link_poll(&link_status,now);
+    if(recent&&!link_status.recent)hmi_measurements_invalidate(&measurements);
+    if(hmi_led_on(&link_status,now))LL_GPIO_ResetOutputPin(GPIOA,LL_GPIO_PIN_0);
+    else LL_GPIO_SetOutputPin(GPIOA,LL_GPIO_PIN_0);
+    if(hmi_elapsed(now,diag_rate_ms,1000u)){
+        link_diag.telemetry_rate=(diag_count-diag_last_count)*1000u/(now-diag_rate_ms);
+        diag_last_count=diag_count;diag_rate_ms=now;
     }
-    if(due){last_stream=now;if(selected)++dropped;}
-    if(CDC_Transmit_FS((uint8_t *)line,len)==USBD_OK)pending&=(uint8_t)~selected;
-    else if(!selected)++dropped;
 }
-
 static void reset_ui_input(void)
 {
     screen_ready = false;
@@ -187,7 +161,9 @@ static void reset_ui_input(void)
 
 static void change_page(HmiPage next, uint32_t now)
 {
-    if (next == page) return;
+    /* Calibration saves flash and is outside the timed workload. */
+    if (next == HMI_CAL || next == page) return;
+    ++e06_ui.page_changes;last_activity=now;
     if (page == HMI_CAL) hmi_touch_cancel();
     if (page == HMI_KEYPAD) keypad = (HmiKeypad){0};
     page = next;
@@ -255,34 +231,22 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
     change_page(hmi_page_tap(page, touch.x,touch.y), now);
 }
 
-void hmi_main(void) {
-    LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_0);
-    /* Generated USART init enables UE. Keep RX quiet throughout the
-     * blocking LCD/touch initialization; start receiving just before poll. */
-    LL_USART_Disable(USART1);
-    LL_USART_DisableDMAReq_RX(USART1);
-    hmi_config();
-    hmi_screen_init();
-    hmi_touch_init();
-    hmi_uart_init();
-    uint32_t now = miliseconds;
-    uint32_t uart_tr_t = now - UART_TX_PER;
-
-    while (1) {
-        now = miliseconds;
-        hmi_uart_poll(accept_telemetry, link_fault);
-        // RX callbacks may have recorded a newer timestamp during the poll.
-        now = miliseconds;
+void e06_app_init(void){
+    LL_GPIO_SetOutputPin(GPIOA,LL_GPIO_PIN_0);
+    hmi_config();hmi_screen_init();hmi_touch_init();
+    last_activity=diag_rate_ms=miliseconds;
+}
+void e06_app_step(uint32_t active){
+        ++e06_ui.calls;
+        uint32_t now=miliseconds;
         service_status(now);
-        HmiTouchEvent event = hmi_touch_poll(now, screen_ready);
-        HmiTouchView touch = hmi_touch_view();
-        if (event == HMI_TOUCH_CAL_REQUEST) change_page(HMI_CAL, now);
-        else if (event == HMI_TOUCH_TAP)
-            handle_touch(touch, now);
-
-        if (hmi_elapsed(now, uart_tr_t, UART_TX_PER)) {
-            uart_tr_t = now;
-            hmi_uart_send(parameters.requested,parameters.capacitance_uF);
+        HmiTouchEvent event=hmi_touch_poll(now,screen_ready);
+        HmiTouchView touch=hmi_touch_view();
+        if(event==HMI_TOUCH_TAP){++e06_ui.touch_taps;last_activity=now;handle_touch(touch,now);}
+        /* Exercise real redraw paths even without operator input. Manual actions
+           postpone automatic changes; modal edit pages are never auto-switched. */
+        if(active&&screen_ready&&page<=HMI_DIAG&&hmi_elapsed(now,last_activity,750u)){
+            ++e06_ui.auto_pages;change_page(hmi_page_next(page),now);
         }
         // ADC EOS alone does not guarantee that the final DMA write arrived.
         // Start the next software-triggered scan only after both are complete.
@@ -295,7 +259,7 @@ void hmi_main(void) {
             LL_ADC_REG_StartConversion(ADC1);
             now = miliseconds;
             adc_last_ms = now;
-            adc_seen = true;
+            adc_seen = true;++e06_ui.adc_scans;
             HmiPress presses[PARAMS];
             uint8_t bins[PARAMS];
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
@@ -305,6 +269,7 @@ void hmi_main(void) {
                     : hmi_digit_button(&buttons[ch], bin <= 3u, now);
             }
 
+            for(uint8_t ch=0;ch<PARAMS;++ch)if(presses[ch]!=HMI_PRESS_NONE)last_activity=now;
             if (presses[SUPPLY] == HMI_PRESS_LONG) {
                 change_page(hmi_page_next(page), now);
             } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
@@ -345,13 +310,12 @@ void hmi_main(void) {
         }
         for (uint8_t ch = 0; ch < PARAMS; ++ch) hmi_parameter_expire(&parameters, ch, now);
         parameters.dirty = 0;
-        if(page==HMI_DIAG&&hmi_elapsed(now,link_diag_ms,200u)){
-            link_diag_ms=now;hmi_uart_diagnostics(&link_diag,now);
-        }
+
         /* Touch and LCD share SPI. A due touch poll wins the next idle slot;
          * do not start another row DMA while it is waiting. UART/ADC continue. */
-        if(!hmi_touch_due(miliseconds))screen_ready = hmi_screen_service(page, &parameters, &measurements,
-            &link_status, hmi_touch_view(), &keypad, &encoder_diag,&link_diag,diag_tab,meas_tab,
-            hmi_uart_current_request(parameters.requested,parameters.capacitance_uF),miliseconds);
-    }
+        if(!hmi_touch_due(miliseconds)){
+            ++e06_ui.screen_calls;
+            screen_ready=hmi_screen_service(page,&parameters,&measurements,&link_status,hmi_touch_view(),&keypad,&encoder_diag,&link_diag,diag_tab,meas_tab,0u,miliseconds);
+            if(screen_ready)++e06_ui.screen_ready;
+        }
 }

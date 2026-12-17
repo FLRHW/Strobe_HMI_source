@@ -18,6 +18,7 @@
 #include "shared.h"
 #include "hmi_protocol.h"
 #include "e06_app.h"
+extern void e10_app_toggle(void);
 #include "hmi_screen.h"
 #include "hmi_status.h"
 
@@ -140,6 +141,7 @@ void e06_app_telemetry(const uint8_t *payload,uint32_t boot,uint32_t uptime){
     memcpy(t.payload,payload,110);t.sender_boot=boot;t.sender_uptime=uptime;t.local_boot=e07_local_boot;
     accept_telemetry(&t);++diag_count;
 }
+void e10_app_invalidate(void){hmi_measurements_invalidate(&measurements);hmi_link_note(&link_status,false,0);}
 void e06_app_diag(uint32_t loss){link_status.losses=loss;}
 static void service_status(uint32_t now){
     bool recent=link_status.recent;
@@ -211,6 +213,7 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         else if (key == HMI_KEY_APPLY) confirm_unlock(now);
         return;
     }
+    if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAL_BUTTON_Y)){e10_app_toggle();return;}
     if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAP_Y)){
         if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);
         return;
@@ -277,7 +280,7 @@ void e06_app_step(uint32_t active){
             } else if (presses[SUPPLY] == HMI_PRESS_SHORT && screen_ready) {
                 if(page==HMI_DIAG){diag_tab=hmi_diag_next(diag_tab);reset_ui_input();}
                 else if(page==HMI_MEAS){meas_tab=hmi_view_next(meas_tab);reset_ui_input();}
-                else if (page == HMI_SETTINGS) change_page(HMI_CAL, now);
+                else if (page == HMI_SETTINGS) e10_app_toggle();
                 else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
                 else if (page == HMI_KEYPAD) change_page(keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME, now);
                 else if (hmi_home_edit_allowed(page, screen_ready, parameters.locked, home_armed, SUPPLY))

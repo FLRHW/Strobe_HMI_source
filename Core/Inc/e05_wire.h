@@ -85,7 +85,10 @@ static inline int e05_payload_valid(uint8_t type,const uint8_t *p){
     }
     if(type==SW_CAPTURE){
         unsigned n=p[14],offset=sw_get16(p+12);
-        if(!sw_get32(p)||!sw_get32(p+4)||sw_get32(p+8)<E05_CAP_PRE||
+        if(!sw_get32(p)||!sw_get32(p+4)||
+#ifndef SW_E10
+           sw_get32(p+8)<E05_CAP_PRE||
+#endif
            offset>=E05_CAP_N||offset%E05_CAP_CHUNK||p[15]>1u||
            sw_get16(p+16)!=E05_CAP_PRE||sw_get16(p+18)!=E05_CAP_N)return 0;
         unsigned expected=E05_CAP_N-offset;if(expected>E05_CAP_CHUNK)expected=E05_CAP_CHUNK;

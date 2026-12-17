@@ -1,13 +1,12 @@
-/* E09: real HMI settings, bounded live session with USB evidence. */
+/* E10: continuous real HMI controls, raw readings and bench USB forwarding. */
 #include "main.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
 #include "e06_app.h"
 #pragma GCC push_options
 #pragma GCC optimize ("O2")
-#include "e07_shadow.h"
-#include "e09_live.h"
-#define LINK_RX_N 2048u
+#include "e10_live.h"
+#define LINK_RX_N 4096u
 #include "e05b_dma.h"
 #include "e05c_transport.h"
 #include "e06_buffer.h"
@@ -16,60 +15,72 @@
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);static void MX_DMA_Init(void);static void MX_ADC1_Init(void);static void MX_SPI1_Init(void);static void MX_TIM2_Init(void);
 extern volatile uint32_t miliseconds;
-enum {H_WAIT=0,H_ACTIVE=1,H_PASS=2,H_INIT=3,H_TIMEOUT=4,H_RX=5,H_REPORT=6,H_TX=7,H_ABORT=8};
-typedef struct {
-    uint32_t status,baud,frames[4],bytes,pulses,wave_samples,wave_gaps,captures,capture_samples,hash;
-    uint32_t parse_bad,seq_bad,bad_payload,bad_pulse,bad_wave,bad_capture,report_mismatch;
-    uint32_t dma_bad,hw_bad,overruns,snap_bad,max_backlog,max_service_cycles,max_poll_gap;
-    uint32_t probes_sent,probe_missed,tx_bad,pre_errors,error_bits;
-} HmiLinkResult;
-volatile uint32_t hmi_link_version,hmi_link_done,hmi_link_fatal,hmi_link_index,hmi_link_waiting,hmi_link_pre_errors;
-static E09Report hmi_main_results;
-volatile uint32_t e06_app_ready,e06_usb_status;
-typedef struct {uint32_t offered_frames,offered_bytes,dropped_frames,dropped_bytes,accepted_bytes,peak,remaining,attempts,busy,fail,success;} UsbStats;
-volatile UsbStats e06_usb_stats;
-static E06Fifo usbq;
-typedef struct {uint32_t max_app_cycles,max_usb_cycles,usb_drops,usb_bytes;E06UiStats ui;} AppProfile;
-static AppProfile app_profile;
-volatile uint32_t hmi_main_dump_status,hmi_main_dump_bytes,hmi_main_dump_hash,hmi_main_dump_errors,hmi_sync_requests;
-
-static LinkReceive recv;
-static SWParser parser;
-static HmiLinkResult result;
 extern void e07_app_request(uint32_t boot,uint32_t id);
 extern void e07_app_settings(uint32_t out[4]);
-static uint32_t active,expected_seq,reverse_seq,phase_start,next_probe,poll_last;
-static uint32_t tx_busy,txlen,request_id;
+extern void e10_app_invalidate(void);
+extern uint8_t CDC_TakeE10Requests(void);
+static E06Fifo usbq;
+static SWParser parser;
+static SWPeer main_peer;
+static uint32_t session,request_id,command_id,command_op,command_arg,command_ref,connected,paused,hello_sent;
+static uint32_t reverse_seq,tx_busy,txlen,next_probe,last_main_ms,configured_id,requested_pending;
+static uint32_t stream,usb_epoch,usb_seq,usb_fail,usb_busy,usb_due,usb_hello,rx_bad,tx_bad,seq_bad,max_gap,max_app,probe_missed;
 static E07Tuple requested;
 static uint8_t txbuf[SW_MAX_WIRE];
-static uint32_t phase_done,last_live_ms;
+uint32_t e10_ui_state=E10_WAIT,e10_ui_raw[3],e10_ui_raw_valid,e10_ui_raw_ms,e10_ui_last_status;
+static uint32_t ctl_op,poll_last;
+static uint32_t ui_action;
+void e10_app_toggle(void){ui_action=e10_ui_state==E10_RUNNING||e10_ui_state==E10_ARMED?E10_USB_DISARM:E10_USB_ARM;}
 void hmi_link_rx_irq(void){link_rx_handle_irq();}
 /* Send binary COBS packets on the real USB CDC endpoint; never block UART.
  * UserTxBufferFS is copied by CDC_Transmit_FS; count acceptance, not host delivery. */
-static void usb_snapshot(void){
-    e06_usb_stats.offered_frames=usbq.offered_frames;e06_usb_stats.offered_bytes=usbq.offered_bytes;
-    e06_usb_stats.dropped_frames=usbq.dropped_frames;e06_usb_stats.dropped_bytes=usbq.dropped_bytes;
-    e06_usb_stats.accepted_bytes=usbq.accepted_bytes;e06_usb_stats.peak=usbq.peak;e06_usb_stats.remaining=e06_used(&usbq);
-}
 static void usb_service(uint32_t force){
-    static uint32_t last_try;
-    uint32_t now=miliseconds,n=e06_used(&usbq);
-    if(!n||(uint32_t)(now-last_try)<1u)return;
-    if(!force&&n<512u&&(uint32_t)(now-last_try)<5u)return;
+    static uint32_t last_try;uint32_t now=miliseconds,n=e06_used(&usbq);
+    if(!n||now-last_try<1u)return;
+    if(!force&&n<512u&&now-last_try<5u)return;
     last_try=now;n=e06_contiguous(&usbq);if(n>512u)n=512u;
-    ++e06_usb_stats.attempts;
     uint8_t st=CDC_Transmit_FS(usbq.buf+(usbq.tail&(E06_FIFO_N-1u)),(uint16_t)n);
-    if(st==USBD_OK){e06_consume(&usbq,n);++e06_usb_stats.success;}
-    else if(st==USBD_BUSY)++e06_usb_stats.busy;
-    else ++e06_usb_stats.fail;
+    if(st==USBD_OK)e06_consume(&usbq,n);
+    else if(st==USBD_BUSY)++usb_busy;
+    else ++usb_fail;
 }
-static void workload(void){
-    uint32_t t=DWT->CYCCNT;usb_service(0);uint32_t dt=DWT->CYCCNT-t;
-    if(active&&dt>app_profile.max_usb_cycles)app_profile.max_usb_cycles=dt;
-    t=DWT->CYCCNT;e06_app_step(0);dt=DWT->CYCCNT-t;
-    if(active&&dt>app_profile.max_app_cycles)app_profile.max_app_cycles=dt;
+static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
+static void new_session(void){
+    session+=1u;if(!session)session=0xe1001000u;
+    connected=hello_sent=0;request_id=0;command_id=1;command_op=E10_HELLO;command_arg=0;
+    configured_id=requested_pending=0;next_probe=miliseconds;
+    e07_app_request(0,0);e10_app_invalidate();e10_ui_raw_valid=0;
+    e10_ui_state=E10_WAIT;
 }
-
+static void issue_command(uint32_t op,uint32_t arg,uint32_t ref){
+    if(!connected||paused)return;
+    if(op==E10_ARM&&(!configured_id||requested_pending||configured_id!=request_id||e10_ui_state!=E10_INHIBITED))return;
+    if(command_op&&op!=E10_DISARM)return;
+    ++command_id;command_op=op;command_arg=arg;command_ref=ref;next_probe=miliseconds;
+}
+static void usb_commands(void){
+    uint32_t epoch;uint8_t standard=CDC_TakeUsbRequests(&epoch);
+    if(epoch!=usb_epoch){stream=0;usb_epoch=epoch;usbq=(E06Fifo){0};}
+    if(standard&128u)stream=0;
+    if((standard&64u)&&!stream){usbq=(E06Fifo){0};usb_seq=usb_fail=usb_busy=0;stream=1;usb_hello=1;usb_due=miliseconds;}
+    uint8_t actions=CDC_TakeE10Requests();actions|=ui_action;ui_action=0;
+    if(actions&E10_USB_PAUSE){paused=1;new_session();}
+    if(actions&E10_USB_RESUME){paused=0;new_session();}
+    if(actions&E10_USB_DISARM)issue_command(E10_DISARM,0,0);
+    else if(actions&E10_USB_ARM)issue_command(E10_ARM,configured_id,0);
+    else if(actions&E10_USB_CAL)issue_command(E10_CAL_CAPTURE,5,0);
+}
+static void usb_report(void){
+    if(!stream||(!usb_hello&&(int32_t)(miliseconds-usb_due)<0))return;
+    if(e06_used(&usbq)>E06_FIFO_N-128u)return;
+    uint8_t p[64],b[SW_MAX_WIRE];e10_packet(p,E10_USB_STATUS,session,++usb_seq);
+    uint32_t words[]={connected,paused,rx_bad,seq_bad,tx_bad,link_rx_peak,max_gap,max_app,
+        usbq.dropped_frames,usbq.peak,usb_fail,probe_missed};
+    for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,words[i]);
+    uint8_t n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+    if(n)(void)e06_offer(&usbq,b,n-1u);
+    usb_hello=0;usb_due=miliseconds+500u;
+}
 
 static int uart_open(uint32_t baud)
 {
@@ -107,220 +118,89 @@ static void uart_close(void)
 static __attribute__((optimize("O2"))) void tx_poll(void)
 {
     if(!tx_busy)return;
-    if(LL_DMA_IsActiveFlag_TE3(DMA1)){++result.tx_bad;tx_busy=0;LL_DMA_DisableChannel(DMA1,LL_DMA_CHANNEL_3);return;}
+    if(LL_DMA_IsActiveFlag_TE3(DMA1)){++tx_bad;tx_busy=0;LL_DMA_DisableChannel(DMA1,LL_DMA_CHANNEL_3);return;}
     if(!LL_DMA_IsActiveFlag_TC3(DMA1)||!LL_USART_IsActiveFlag_TC(USART1))return;
-    LL_DMA_DisableChannel(DMA1,LL_DMA_CHANNEL_3);LL_DMA_ClearFlag_GI3(DMA1);tx_busy=0;++result.probes_sent;
-    (void)e06_offer(&usbq,txbuf,txlen-1u);
+    LL_DMA_DisableChannel(DMA1,LL_DMA_CHANNEL_3);LL_DMA_ClearFlag_GI3(DMA1);tx_busy=0;
+    usb_forward(txbuf,txlen-1u);
 }
 static __attribute__((optimize("O2"))) void probe_service(void)
 {
-    tx_poll();
-    uint32_t now=DWT->CYCCNT;
-    if(!active||(int32_t)(now-next_probe)<0)return;
-    uint32_t period=SYNC_CLOCK/E09_RX_HZ;
-    next_probe+=period;
-    if((int32_t)(now-next_probe)>=0){++result.probe_missed;next_probe=now+period;}
-    if(tx_busy){++result.probe_missed;return;}
-    uint8_t p[18];uint32_t ui[4];e07_app_settings(ui);
-    E07Tuple t={ui[0],ui[1],ui[2],ui[3]};
-    if(!request_id||memcmp(&requested,&t,sizeof t)){requested=t;++request_id;}
-    e07_app_request(E09_HMI_BOOT,request_id);
-    e07_settings(p,request_id,E09_MAIN_BOOT,requested);
-    uint8_t n=sw_encode(SW_SETTINGS,(uint16_t)reverse_seq++,(now-phase_start)/150000u,
-                        E09_HMI_BOOT,p,txbuf);
-    txlen=n;
-    if(!n){++result.tx_bad;return;}
+    tx_poll();uint32_t now=miliseconds;
+    if(paused||(int32_t)(now-next_probe)<0)return;
+    next_probe=now+(connected?50u:250u);
+    if(tx_busy){++probe_missed;return;}
+    uint8_t p[64];uint8_t type;
+    if(!connected||command_op){
+        uint32_t op=connected?command_op:E10_HELLO;
+        e10_packet(p,op,session,command_id);
+        if(connected){sw_put32(p+16,command_arg);sw_put32(p+20,command_ref);}
+        else hello_sent=1;
+        type=SW_CONTROL;
+    }else{
+        uint32_t ui[4];e07_app_settings(ui);E07Tuple t={ui[0],ui[1],ui[2],ui[3]};
+        if(!request_id||memcmp(&requested,&t,sizeof t)){requested=t;++request_id;}
+        e07_app_request(session,request_id);e07_settings(p,request_id,E10_MAIN_BOOT,requested);type=SW_SETTINGS;
+    }
+    uint8_t n=sw_encode(type,(uint16_t)reverse_seq++,now,session,p,txbuf);txlen=n;
+    if(!n){++tx_bad;return;}
     LL_DMA_ClearFlag_GI3(DMA1);LL_USART_ClearFlag_TC(USART1);
-    LL_DMA_ConfigAddresses(DMA1,LL_DMA_CHANNEL_3,(uint32_t)txbuf,
-        (uint32_t)&USART1->TDR,LL_DMA_DIRECTION_MEMORY_TO_PERIPH);
-    LL_DMA_SetDataLength(DMA1,LL_DMA_CHANNEL_3,n);
-    tx_busy=1;LL_DMA_EnableChannel(DMA1,LL_DMA_CHANNEL_3);
+    LL_DMA_ConfigAddresses(DMA1,LL_DMA_CHANNEL_3,(uint32_t)txbuf,(uint32_t)&USART1->TDR,LL_DMA_DIRECTION_MEMORY_TO_PERIPH);
+    LL_DMA_SetDataLength(DMA1,LL_DMA_CHANNEL_3,n);tx_busy=1;LL_DMA_EnableChannel(DMA1,LL_DMA_CHANNEL_3);
 }
-/* Markers only outside the active streaming phase, with bounded waits. */
-static int ack(uint8_t *p,uint8_t op,uint32_t errors)
+static void receive_frame(SWFrame *f)
 {
-    uint32_t t=DWT->CYCCNT;
-    while(tx_busy){
-        tx_poll();if((uint32_t)(DWT->CYCCNT-t)>SYNC_CLOCK/5u)return 0;
+    if(f->boot!=E10_MAIN_BOOT)return;
+    uint32_t gaps=0;bool changed;
+    if(!sw_peer_accept(&main_peer,f,&gaps,&changed)){
+        /* A Main reboot uses the same bench tag. Sequence and uptime rollback
+         * invalidate ownership; a fresh HELLO is required. */
+        main_peer=(SWPeer){0};if(!paused)new_session();return;
     }
-    p[4]=op;p[6]=(uint8_t)(errors!=0u);sw_put32(p+72,result.probes_sent);sw_put32(p+76,errors);
-    uint8_t b[SW_MAX_WIRE],n=sw_encode(SW_LINK_MARK,(uint16_t)reverse_seq++,
-        op==LINK_READY?0u:(t-phase_start)/150000u,E09_HMI_BOOT,p,b);
-    if(!n)return 0;
-    LL_USART_ClearFlag_TC(USART1);
-    for(unsigned k=0;k<n;++k){
-        while(!LL_USART_IsActiveFlag_TXE_TXFNF(USART1))
-            if((uint32_t)(DWT->CYCCNT-t)>SYNC_CLOCK/5u)return 0;
-        LL_USART_TransmitData8(USART1,b[k]);
-    }
-    while(!LL_USART_IsActiveFlag_TC(USART1))
-        if((uint32_t)(DWT->CYCCNT-t)>SYNC_CLOCK/5u)return 0;
-    return 1;
-}
-static uint32_t errors(void)
-{
-    return (result.parse_bad?1u:0u)|(result.seq_bad?2u:0u)|
-        ((recv.bad_payload||recv.bad_pulse||recv.bad_wave||recv.bad_capture||recv.report_mismatch)?4u:0u)|
-        (link_rx_dma_bad?8u:0u)|(link_rx_overruns?16u:0u)|(link_rx_hw_bad?32u:0u)|
-        (link_rx_snap_bad?64u:0u)|((result.probe_missed||result.tx_bad)?128u:0u);
-}
-static __attribute__((optimize("O2"))) void receive_frame(SWFrame *f)
-{
-    if(!active){
-        if(f->type!=SW_LINK_MARK||f->seq||f->boot!=E09_MAIN_BOOT||
-           !e09_marker_valid(f->p,LINK_BEGIN)||f->p[6]||!e05_zero(f->p+32,48)){
-            ++result.pre_errors;++hmi_link_pre_errors;return;
+    if(gaps){seq_bad+=gaps;if(connected&&!paused)new_session();}
+    last_main_ms=miliseconds;
+    if(f->type==SW_TELEMETRY&&connected&&sw_telemetry_valid(f->p)){
+        e06_app_telemetry(f->p,f->boot,f->uptime);
+    }else if(e10_packet_valid(f)){
+        const uint8_t *p=f->p;uint32_t op=sw_get32(p+4),peer=sw_get32(p+8),id=sw_get32(p+12);
+        if(op==E10_STATUS){
+            uint32_t state=sw_get32(p+16);
+            e10_ui_state=state;e10_ui_last_status=miliseconds;
+            if(connected&&peer!=session){if(!paused)new_session();return;}
+            if(peer==session&&hello_sent&&!paused){
+                if(!connected&&sw_get32(p+24)==E10_HELLO&&id==command_id){
+                    connected=1;command_op=0;next_probe=miliseconds;
+                }
+                if(connected){
+                    configured_id=sw_get32(p+28);requested_pending=sw_get32(p+32);
+                    ctl_op=sw_get32(p+24);
+                    if(command_op&&id==command_id&&ctl_op==command_op){command_op=0;next_probe=miliseconds;}
+                }
+            }
+        }else if(op==E10_RAW&&sw_get32(p+16)){
+            for(unsigned i=0;i<3;++i)e10_ui_raw[i]=sw_get32(p+20+4*i);
+            e10_ui_raw_ms=miliseconds;e10_ui_raw_valid=1;
         }
-        result.pre_errors+=link_rx_hw_bad;hmi_link_pre_errors+=link_rx_hw_bad;link_rx_hw_bad=0;
-        expected_seq=1;reverse_seq=0;phase_start=DWT->CYCCNT;
-        if(!ack(f->p,LINK_READY,0u)){hmi_link_fatal=H_TX;phase_done=1;return;}
-        poll_last=DWT->CYCCNT;next_probe=poll_last+SYNC_CLOCK/E09_RX_HZ;
-        active=1;last_live_ms=miliseconds;hmi_link_waiting=0;return;
     }
-    if(f->boot!=E09_MAIN_BOOT||f->seq!=(uint16_t)expected_seq)++result.seq_bad;
-    expected_seq=(uint16_t)(f->seq+1u);last_live_ms=miliseconds;
-    if(f->type==SW_LINK_MARK){
-        if(!e09_marker_valid(f->p,LINK_END)){++result.parse_bad;return;}
-        active=0;(void)e09_end(&recv,f->p);
-        uint32_t t=DWT->CYCCNT;
-        while(tx_busy){tx_poll();if((uint32_t)(DWT->CYCCNT-t)>SYNC_CLOCK/5u){++result.tx_bad;break;}}
-        uint32_t bad=errors();
-        if(!ack(f->p,LINK_REPORT,bad)){++result.tx_bad;hmi_link_fatal=H_TX;}
-        else if(bad)hmi_link_fatal=H_REPORT;
-        phase_done=1;return;
-    }
-    if(e09_data(&recv,f)&&f->type==SW_TELEMETRY)e06_app_telemetry(f->p,f->boot,f->uptime);
 }
 static __attribute__((optimize("O2"))) void service(void)
 {
-    uint32_t t=DWT->CYCCNT,gap=t-poll_last;poll_last=t;
-    if(active&&gap>result.max_poll_gap)result.max_poll_gap=gap;
-    uint32_t n=link_rx_available();if(n>256u)n=256u;
-    for(unsigned i=0;i<n&&!phase_done;++i){
+    uint32_t now=DWT->CYCCNT,gap=now-poll_last;poll_last=now;if(gap>max_gap)max_gap=gap;
+    uint32_t n=link_rx_available();if(n>512u)n=512u;
+    for(unsigned i=0;i<n;++i){
         SWFrame f;uint8_t wire_n=parser.n;
         uint8_t st=sw_byte(&parser,link_rx_byte(),(uint16_t)miliseconds,&f);
-        if(st==SW_OK){
-            if(f.boot==E09_MAIN_BOOT&&
-                ((f.type==SW_LINK_MARK&&(e09_marker_valid(f.p,LINK_BEGIN)||e09_marker_valid(f.p,LINK_END)))||
-                 (active&&link_kind(f.type)>=0))) (void)e06_offer(&usbq,parser.data,wire_n);
-            receive_frame(&f);
-        }else if(st!=SW_NONE){if(active)++result.parse_bad;else ++result.pre_errors;}
+        if(st==SW_OK){if(f.boot==E10_MAIN_BOOT)usb_forward(parser.data,wire_n);receive_frame(&f);}
+        else if(st!=SW_NONE){++rx_bad;if(connected&&!paused)new_session();}
     }
-    if(!phase_done){(void)link_rx_available();probe_service();}
-    if(errors()&&active){hmi_link_fatal=H_RX;phase_done=1;}
-    if(link_rx_dma_bad||link_rx_overruns||link_rx_snap_bad){hmi_link_fatal=H_RX;phase_done=1;}
-    uint32_t dt=DWT->CYCCNT-t;
-    if(active&&dt>result.max_service_cycles)result.max_service_cycles=dt;
-}
-/* Reopen at a known baud after all acquisition/validation, even on failure.
- * HMI owns the durable snapshot; Main retries START if we timed out at 1 Mbaud. */
-static void get_main_results(void){
-    DumpRx rx={0};SWParser dp={0};uint8_t p[DUMP_PAYLOAD];
-    uint8_t *dst=(uint8_t *)&hmi_main_results;
-    hmi_main_dump_status=1;
-    if(!uart_open(115200u)){hmi_main_dump_status=3;return;}
-    uint32_t last=miliseconds,done_at=0;
-    for(;;){
-        uint32_t n=link_rx_available();
-        if(link_rx_dma_bad||link_rx_overruns||link_rx_snap_bad){hmi_main_dump_status=4;break;}
-        while(n--){
-            SWFrame f;uint8_t wire_n=dp.n;
-            if(sw_byte(&dp,link_rx_byte(),(uint16_t)miliseconds,&f)!=SW_OK||!dump_frame(&f,DUMP_FORWARD))continue;
-            const uint8_t *q=f.p;
-            uint32_t op=sw_get32(q+4),off=sw_get32(q+8),num=sw_get32(q+12),want=sw_get32(q+16),reply=0;
-            if(op==D_START&&dump_simple(&f,DUMP_FORWARD,D_START,0,sizeof(E09Report),want)){
-                if(!rx.active){rx.want=want;rx.hash=LINK_HASH_INIT;rx.active=1;}
-                if(rx.want==want&&!rx.offset)reply=D_ACK;
-            }else if(rx.active&&rx.want==want){
-                if(op==D_DATA&&off<sizeof(E09Report)&&off%DUMP_CHUNK==0&&
-                   num==((sizeof(E09Report)-off<DUMP_CHUNK)?sizeof(E09Report)-off:DUMP_CHUNK)&&
-                   e05_zero(q+20+num,DUMP_CHUNK-num)){
-                    if(off==rx.offset&&!rx.done){
-                        for(uint32_t k=0;k<num;++k){dst[off+k]=q[20+k];rx.hash=dump_hash_step(rx.hash,q[20+k]);}
-                        rx.offset+=num;reply=D_ACK;
-                    }else if(off+num==rx.offset&&!memcmp(dst+off,q+20,num))reply=D_ACK;
-                }else if(op==D_END&&dump_simple(&f,DUMP_FORWARD,D_END,sizeof(E09Report),0,want)&&
-                         rx.offset==sizeof(E09Report)&&rx.hash==want){rx.done=1;reply=D_DONE;}
-            }
-            if(!reply){++rx.errors;hmi_main_dump_errors=rx.errors;continue;}
-            (void)e06_offer(&usbq,dp.data,wire_n);
-            hmi_main_dump_bytes=rx.offset;hmi_main_dump_hash=rx.hash;
-            last=miliseconds;dump_packet(p,reply,rx.offset,0,rx.want);
-            if(!diag_tx(p,DUMP_REVERSE)){hmi_main_dump_status=4;goto end;}
-            if(rx.done&&!done_at){
-                hmi_main_dump_status=(hmi_main_results.version==E09_MAIN_VERSION&&hmi_main_results.done==1)?2:4;
-                done_at=miliseconds;
-            }
-        }
-        usb_service(0);e06_app_step(0);
-        if(done_at){if((uint32_t)(miliseconds-done_at)>=2500u)break;}
-        else if((uint32_t)(miliseconds-last)>=22000u){hmi_main_dump_status=3;break;}
+    (void)link_rx_available();
+    if(link_rx_dma_bad||link_rx_overruns||link_rx_hw_bad||link_rx_snap_bad){
+        ++rx_bad;link_rx_stop();link_rx_start();LL_GPIO_SetPinMode(GPIOB,LL_GPIO_PIN_6,LL_GPIO_MODE_ALTERNATE);
+        parser=(SWParser){0};main_peer=(SWPeer){0};if(!paused)new_session();
     }
-end:
-    uart_close();usb_snapshot();
-}
-
-/* USB-only reports: reuse existing COBS/CRC envelope, distinct boot and magic.
- * Preflight must reach the PC before the operator powers the Main. Reports
- * are not forwarded over UART and are outside measured workload counters. */
-static uint8_t e07_usb_packet(const uint32_t words[E07_HMI_WORDS]){
-    uint8_t b[SW_MAX_WIRE];
-    uint8_t n=sw_encode(SW_LINK_DUMP,0,0,E09_USB_BOOT,(const uint8_t *)words,b);
-    return n?CDC_Transmit_FS(b,n):USBD_FAIL;
-}
-static void e07_ready_service(void){
-    static uint8_t pending;
-    uint32_t epoch;
-    if(CDC_TakeUsbRequests(&epoch)&64u)pending=1;
-    (void)epoch;
-    if(pending){
-        uint32_t p[E07_HMI_WORDS]={E09_USB_MAGIC,E07_READY,E09_HMI_VERSION};
-        if(e07_usb_packet(p)==USBD_OK)pending=0;
-    }
-}
-static int e07_report_packet(const uint32_t *p){
-    uint32_t start=miliseconds;
-    do{
-        if(e07_usb_packet(p)==USBD_OK)return 1;
-        e06_app_step(0);
-    }while((uint32_t)(miliseconds-start)<2500u);
-    return 0;
-}
-static void e07_report(void){
-    uint32_t p[E07_HMI_WORDS]={E09_USB_MAGIC,E07_PROFILE,
-        hmi_link_fatal?hmi_link_fatal:H_PASS,E09_BAUD,
-        recv.frames[0],recv.frames[1],recv.frames[2],recv.frames[3],recv.bytes,recv.pulses,recv.wave_samples,
-        recv.wave_gaps,recv.captures,recv.capture_samples,recv.hash,result.error_bits,result.max_backlog,
-        result.max_poll_gap,result.max_service_cycles,app_profile.max_app_cycles,app_profile.max_usb_cycles,
-        result.probes_sent,request_id,e06_ui.touch_taps,e06_ui.adc_scans,0};
-    if(!e07_report_packet(p))return;
-    uint32_t q[E07_HMI_WORDS]={E09_USB_MAGIC,E07_FINAL,hmi_link_version,e06_app_ready,hmi_link_done,hmi_link_fatal,
-        phase_done,hmi_main_dump_status,hmi_main_dump_bytes,hmi_main_dump_errors,hmi_main_dump_hash,recv.hash,
-        e06_usb_status,e06_usb_stats.offered_frames,e06_usb_stats.offered_bytes,e06_usb_stats.dropped_frames,
-        e06_usb_stats.dropped_bytes,e06_usb_stats.accepted_bytes,e06_usb_stats.peak,e06_usb_stats.remaining,
-        e06_usb_stats.attempts,e06_usb_stats.busy,e06_usb_stats.fail,e06_usb_stats.success,
-        result.probes_sent,hmi_main_results.fatal};
-    (void)e07_report_packet(q);
-}
-/* Preflight waits indefinitely while Main is off; no debugger coordination. */
-static int wait_sync(void){
-    SWParser p={0};
-    if(!uart_open(115200u))return 0;
-    hmi_link_waiting=1;
-    for(;;){
-        uint32_t n=link_rx_available();
-        while(n--){
-            SWFrame f;
-            if(sw_byte(&p,link_rx_byte(),(uint16_t)miliseconds,&f)==SW_OK&&
-               dump_simple(&f,DUMP_FORWARD,D_SYNC,0,0,E09_MAGIC)){
-                uint8_t q[DUMP_PAYLOAD];dump_packet(q,D_SYNC_ACK,0,0,E09_MAGIC);
-                ++hmi_sync_requests;int ok=diag_tx(q,DUMP_REVERSE);uart_close();return ok;
-            }
-        }
-        (void)link_rx_available();
-        if(link_rx_dma_bad||link_rx_overruns||link_rx_snap_bad){uart_close();return 0;}
-        e07_ready_service();workload();
-    }
+    if(connected&&miliseconds-last_main_ms>1000u&&!paused)new_session();
+    if(miliseconds-e10_ui_raw_ms>1000u)e10_ui_raw_valid=0;
+    if(miliseconds-e10_ui_last_status>1000u)e10_ui_state=E10_WAIT;
+    probe_service();
 }
 int main(void)
 {
@@ -333,29 +213,17 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    hmi_link_version=E09_HMI_VERSION;e06_usb_status=1u;
-    e06_app_init();e06_app_ready=1u;
-    link_receive_reset(&recv);
-    if(!wait_sync()||!uart_open(E09_BAUD))hmi_link_fatal=H_INIT;
-    else{
-        uint32_t start=miliseconds,live=0;
-        while(!phase_done){
-            service();
-            if(!phase_done){e06_app_diag(errors());workload();}
-            if(active&&!live)live=miliseconds;
-            if((!live&&(uint32_t)(miliseconds-start)>3000u)||
-               (live&&((uint32_t)(miliseconds-live)>27000u||(uint32_t)(miliseconds-last_live_ms)>1000u))){hmi_link_fatal=H_TIMEOUT;break;}
-        }
+    e06_app_init();session=0xe1001000u|(DWT->CYCCNT&0xfffu);new_session();
+    while(!uart_open(E10_BAUD)){uart_close();e06_app_step(0);LL_mDelay(50);}
+    poll_last=DWT->CYCCNT;
+    for(;;){
+        service();usb_commands();usb_report();usb_service(0);
+        /* Service UART before and again after an expensive LCD/touch step. */
+        uint32_t t=DWT->CYCCNT;e06_app_diag(rx_bad+seq_bad);e06_app_step(0);
+        uint32_t dt=DWT->CYCCNT-t;if(dt>max_app)max_app=dt;
+        service();usb_service(0);
     }
-    result.error_bits=errors();result.max_backlog=link_rx_peak;
-    uart_close();active=0;hmi_link_waiting=0;
-    hmi_link_done=1;
-    get_main_results();
-    uint32_t t=miliseconds;
-    while(e06_used(&usbq)&&(uint32_t)(miliseconds-t)<2500u){usb_service(1);e06_app_step(0);}
-    usb_snapshot();e06_usb_status=(!e06_used(&usbq)&&!usbq.dropped_frames&&usbq.accepted_bytes==usbq.offered_bytes)?2u:3u;
-    e07_report();
-    while(1){e06_app_step(0);}
+
 }
 void SystemClock_Config(void)
 {

@@ -16,7 +16,11 @@ static inline uint32_t sw_get32(const uint8_t *p){return (uint32_t)sw_get16(p)|(
 static inline void sw_put16(uint8_t *p,uint16_t x){p[0]=(uint8_t)x;p[1]=(uint8_t)(x>>8);}
 static inline void sw_put32(uint8_t *p,uint32_t x){sw_put16(p,(uint16_t)x);sw_put16(p+2,(uint16_t)(x>>16));}
 static inline uint8_t sw_len(uint8_t type){
-    switch(type){case SW_SETTINGS:return 18;case SW_TELEMETRY:return 110;case SW_DIAG:return 40;
+    switch(type){
+#ifdef SW_E10
+        case SW_CONTROL:return 64;
+#endif
+        case SW_SETTINGS:return 18;case SW_TELEMETRY:return 110;case SW_DIAG:return 40;
 #ifdef SW_E05_TYPES
         case SW_PULSE:return 100;case SW_WAVE:return 104;case SW_CAPTURE:return 110;
         case SW_LINK_MARK:return 80;case SW_LINK_PROBE:return 16;case SW_LINK_DUMP:return 104;

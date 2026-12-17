@@ -98,6 +98,24 @@ uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
 static HmiUsbCommand usb_parser;
+static volatile uint8_t e10_requests;
+static char e10_line[16];static uint8_t e10_len,e10_bad;
+static void e10_feed(uint8_t c){
+    if(c=='\n'){
+        static const char *const names[]={"BENCH ARM","BENCH DISARM","CAL ZERO","BENCH PAUSE","BENCH RESUME"};
+        uint8_t n=e10_len;if(n&&e10_line[n-1]=='\r')--n;
+        if(!e10_bad)for(unsigned i=0;i<5;++i)if(strlen(names[i])==n&&!memcmp(e10_line,names[i],n)){
+            uint8_t bit=(uint8_t)(1u<<i);
+            if(bit&3u)e10_requests&=(uint8_t)~3u;
+            if(bit&24u)e10_requests&=(uint8_t)~24u;
+            e10_requests|=bit;break;
+        }
+        e10_len=e10_bad=0;
+    }else if(!e10_bad){
+        if(e10_len>=sizeof e10_line)e10_bad=1;
+        else e10_line[e10_len++]=(char)c;
+    }
+}
 static volatile uint8_t usb_requests;
 static volatile uint32_t usb_epoch;
 static uint8_t line_coding[7] = {0x00, 0xC2, 0x01, 0x00, 0, 0, 8}; // 115200 8N1
@@ -160,7 +178,7 @@ static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
   usb_parser = (HmiUsbCommand){0};
-  usb_requests = 0;
+  usb_requests = 0;e10_requests=e10_len=e10_bad=0;
   ++usb_epoch;
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
@@ -177,7 +195,7 @@ static int8_t CDC_DeInit_FS(void)
 {
   /* USER CODE BEGIN 4 */
   usb_parser = (HmiUsbCommand){0};
-  usb_requests = 0;
+  usb_requests = 0;e10_requests=e10_len=e10_bad=0;
   ++usb_epoch;
   return (USBD_OK);
   /* USER CODE END 4 */
@@ -275,6 +293,7 @@ static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
   for (uint32_t i = 0; i < *Len; ++i) {
+    e10_feed(Buf[i]);
     uint8_t cmd=hmi_usb_command(&usb_parser,Buf[i]);
     /* Last START/STOP wins, even within a single USB receive packet. */
     if(cmd&(HU_START|HU_STOP))usb_requests&=(uint8_t)~(HU_START|HU_STOP);
@@ -357,6 +376,10 @@ uint8_t CDC_TakeUsbRequests(uint32_t *epoch)
 }
 
 
+uint8_t CDC_TakeE10Requests(void){
+    uint32_t primask=__get_PRIMASK();__disable_irq();
+    uint8_t r=e10_requests;e10_requests=0;__set_PRIMASK(primask);return r;
+}
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**

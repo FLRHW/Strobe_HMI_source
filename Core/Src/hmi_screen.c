@@ -23,6 +23,7 @@
 #define UI_RX_STALE YELLOW
 #define UI_TAB 0x2945u
 #define UI_SET_BUTTON 0x2a2au /* blue-grey approved mock-up */
+extern uint32_t e10_ui_state,e10_ui_raw[3],e10_ui_raw_valid;
 #define UI_ACTIVE_TAB 0x0473u
 #define UI_KEY_ALT 0x18e3u
 #define UI_KEY_CONFIRM 0x0473u
@@ -201,15 +202,18 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"E09 DIAG OVERVIEW","E09 UART ERRORS","E09 FRAME COUNTS","E09 MAIN COUNTS","E09 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
-        if(page==HMI_MEAS){static const char *const mt[]={"E09 PULSE MEAS","E09 PULSE / TIMING","E09 SUPPLY MEAS","E09 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
-        static const char *const titles[] = {"E09 LAMP DISABLED","E09 MEASUREMENTS","E09 SETTINGS","E09 DIAGNOSTICS"};
+        if(page==HMI_DIAG){static const char *const dt[]={"E10 DIAG OVERVIEW","E10 UART ERRORS","E10 FRAME COUNTS","E10 MAIN COUNTS","E10 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"E10 PULSE MEAS","E10 PULSE / TIMING","E10 SUPPLY MEAS","E10 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
+        static const char *const titles[] = {"E10 DUMMY ONLY","E10 MEASUREMENTS","E10 SETTINGS","E10 DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
-        if (row == 1 && p->locked) { put(&r, 0, "PARAMETERS LOCKED"); r.color = UI_WARN; }
+        if(row==1){static const char *const states[]={"WAITING FOR MAIN","DUMMY INHIBITED","DUMMY ARMED","DUMMY RUNNING","DUMMY STOPPING","MAIN FAULT"};
+            put(&r,0,e10_ui_state<6?states[e10_ui_state]:"UNKNOWN STATE");r.color=e10_ui_state==3?UI_MEASUREMENT:UI_WARN;}
         if (row >= 2 && row <= 4) requested(&r, p, (uint8_t)(4u-row), now);
-        if (row == 6) measured(&r, m, link, BUS);
-        if (row == 7) measured(&r, m, link, IPEAK);
+        if(row>=6&&row<=8){
+            static const char *const labels[]={"BUS RAW","I RAW","COL RAW"};
+            right_value(&r,labels[row-6],e10_ui_raw[row-6],7,3,"cnt",e10_ui_raw_valid,-1);
+        }
         if (row == 9&&home_ack_visible) ack_row(&r,hmi_view_ack(m,link,p,request_id));
     } else if (page == HMI_MEAS) {
         static const char *const tabs[]={"Next: timing     1/4","Next: supply     2/4","Next: config     3/4","Next: pulse      4/4"};
@@ -220,8 +224,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         }else if(meas_tab==HV_TIMING){
             if(row>=2&&row<=4){static const uint8_t ids[]={HV_OFF,HV_WIDTH,HV_FREQ};measured(&r,m,link,ids[row-2u]);}
             if(row==5)sample_age(&r,m,link,now,false);
-            if(row==7){put(&r,0,"SIM = synthetic");r.color=UI_WARN;}
-            if(row==8){put(&r,0,"S/E = SIM + EST");r.color=UI_MUTED;}
+            if(row==7){put(&r,0,"DUMMY edge timing");r.color=UI_WARN;}
+            if(row==8){put(&r,0,"PA11 held low");r.color=UI_MUTED;}
         }else if(meas_tab==HV_SUPPLY){
             if(row>=2&&row<=5)measured(&r,m,link,(uint8_t)(HV_VIN+row-2u));
             if(row==6)sample_age(&r,m,link,now,true);
@@ -250,8 +254,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         /* Button labels are zero-terminated, not padded row strings. */
         memset(r.text,0,sizeof r.text);
         if(row==1){
-            put(&r,0,"CALIBRATE TOUCH");
-            r.color=t.calibrated&&t.saved?UI_MEASUREMENT:UI_WARN;
+            put(&r,0,e10_ui_state==3||e10_ui_state==2?"DISARM DUMMY":e10_ui_state==1?"ARM DUMMY":"DUMMY INHIBITED");
+            r.color=e10_ui_state==3?UI_WARN:UI_TITLE;
         }else if(row==2){
             put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");
             r.color=p->locked?UI_WARN:UI_TITLE;

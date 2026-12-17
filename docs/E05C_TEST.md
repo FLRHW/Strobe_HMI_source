@@ -1,0 +1,53 @@
+# E05C — single-ST-LINK diagnostic collection (2026-12-17)
+
+## Hardware findings from E05B
+
+- HMI first trial waited indefinitely/no DMA bytes because Main had already sent its first BEGIN. Reboot Main alone while HMI waited: profile 0 PASS; profile 1 completed acquisition but failed acceptance. HMI received 44 legacy, 134 pulse, 1255 wave and 72 capture packets / 180550 bytes, 400 pulses, 20067 delivered waveform samples and 8 x 128 capture scans, 202 reverse probes; zero CRC/parser, sequence, DMA, UART, overrun or capture errors. Decoded final END independently (CRC 0x41e0) confirmed Main generated 20163 waveform samples and discarded 96 (0.476%); identical 2060585554 hashes, counts and bytes. HMI max backlog 2 B, max service 10993 and poll gap 11121 cycles. HMI report mismatch=1, error bits=4 (zero-drop requirement).
+- Main-only independent rerun after HMI cold boot: profile 0 PASS, profile 1 status/fatal 18 (remote report rejected), 400 pulses, 1008384 scans @499999/s, 8/8 edge windows, no ADC DMA lag beyond 1, no overrun. Wave queue peak 8/8, offered 1261, queued/sent 1256, dropped 5 full packets / 80 scans of 20163 (0.397%), all 72 capture chunks / 1024 samples delivered, 202 reverse probes, no TX, RX, DMA, edge or capture errors, HMI report error 4. Max block 27812 cycles (185.4 us); max comm 19442 cycles (129.6 us); no schedule misses. Measured pulse width 1493..1525 clocks (9.953..10.167 us) for a 10 us command. The physical link passed integrity checks for the observed profiles; source-side queue overflow failed lossless waveform acceptance. Profiles 2–4 not yet hardware-tested in E05B.
+- Owner's HMI receives power from debugger, Main independently powered. Resetting only HMI is impractical without disconnecting debugger; Main attach-without-reset worked but is cumbersome. Owner requires all relevant results via one HMI debug session.
+
+## Changes
+
+Matched `link` branches: Main 7e02ff0949e5e9fe67bbc3a5eef630a737f5fd0a, HMI d5cfaa525d2ae3479f5fa3a9521dd2c0784edaef; CI revisions Main dfa3967b246be0db8a488d6b197d46413f3e4a40, HMI 1f82ba0b49a8a73049aa2380fa1cfd8a2325b79f.
+
+- Main version 5, HMI version 2; new test-only 0x3c fixed 104-byte payload on existing framed UART. Separate forward/reverse boot IDs 0xe05c0000/0xe05c0100. No production wire/header or settings dispatch changes. SYNC/SYNC_ACK at 115200 before acquisition, retries up to 15 s, idempotent HMI response before first BEGIN. The HMI still waits indefinitely before first BEGIN. The HMI must be started prior to Main for recommended bench procedure (15 s tolerance for delayed start; no automatic repeat/overwrite of completed results).
+- Wave queue 8→16 entries only (high/capture stay 8); capture paced 15 ms vs 10 ms per chunk, spreading bursts; removed redundant local per-frame decode, retaining payload validation at enqueue, encoding/CRC, receiver checks and ordered digest. Same five profiles/500 kSPS, unchanged timer ISR, edge recording, ADC configuration and peak method. Zero-wave-drop requirement unchanged in profiles 1,2,4; intentional source drop required in profile 3. Changes are provisional until hardware-test results show adequate bandwidth and latency.
+- All acquisition/timers stopped and Main run results finalized before post-test transfer. Both reopen the UART at 115200. Main retries START up to 20 s to accommodate HMI independently timing out a failed profile (10 s). If Main aborted before/during first profile, valid START makes HMI save H_ABORT (8) and switch to diagnostic receiver. HMI separately reports test outcome and dump outcome, so failed tests can still deliver data; a physically broken link/MCU reset can prevent collection.
+- `MainDump` shared 7408-byte layout contains Main version, done, fatal, index, startup counters, all five Result and WorkStats arrays, all 40 raw edge windows, both example anchors and 2 x 128 x 3 sample values. Both target ABIs assert exact sizes. No duplicate Main result allocation: read finalized existing variables into 84-byte chunks. Stop-and-wait with CRC, offset, count, exact total and end-to-end FNV hash, retries and duplicate recognition. HMI only marks dump status 2 after all bytes and hash verified. HMI dump is not valid when status 0/1/3/4; 3 timeout, 4 transfer/metadata failure. Never treat partial data as validated. Standalone diagnostic receivers, not production memory figures or production safety validation.
+
+## Bench procedure — one ST-LINK
+
+**HV isolated and discharged, independent hardware inhibition retained. LAMP_EN (PA11) remains commanded low; PA8 dummy pulse output only. No HV/current input required. No normal HMI UI/touch/USB. Programming/reset pin levels not guaranteed. Keep normal isolated UART connection, no added grounds across isolation.**
+
+1. Pull `link` on both repos and build each in the usual Debug configuration. First flash Main, finish the debug session and switch its independent supply OFF. It must be off during the actual HMI launch. (A standalone Main run before HMI is ready may time out; discard its results.)
+2. Move ST-LINK to HMI and power HMI as normal. Program using **normal HMI debug configuration**, resume F8, wait 2–3 s. Leave debugger connected to HMI, disable breakpoints/live watches, do not halt during the test.
+3. Switch on Main using its independent supply. Wait 45–60 s (allows slow failure timeout plus post-test transfer). Then suspend only HMI. No reattachment, no swapping probe or special reset configuration needed. Repeat by switching Main OFF first, then restarting HMI through its normal debug configuration, resume, and switch Main ON.
+4. Collect both boards from HMI GDB:
+
+```gdb
+p hmi_link_version
+p hmi_link_done
+p hmi_link_fatal
+p hmi_link_index
+p hmi_link_waiting
+p hmi_link_pre_errors
+p hmi_sync_requests
+p hmi_main_dump_status
+p hmi_main_dump_bytes
+p hmi_main_dump_hash
+p hmi_main_dump_errors
+set print elements 0
+p hmi_link_results
+p hmi_main_results.version
+p hmi_main_results.done
+p hmi_main_results.fatal
+p hmi_main_results.index
+p hmi_main_results.sync_attempts
+p hmi_main_results.sync_ok
+p hmi_main_results.results
+p hmi_main_results.work
+p hmi_main_results.anchor
+p hmi_example_anchor
+```
+
+Optional `p hmi_main_results.example`, `p hmi_main_results.windows`, `p hmi_example` for detailed data; arrays are already stored/available without a Main debug connection. Expected transfer: HMI v2, `hmi_main_dump_status=2`, bytes=7408, errors=0, Main v5 done=1 sync_ok=1. Expected test pass: both fatal=0, index=5, all rows status 2, HMI LED high; same-run counts/hashes compare directly, and Main/HMI capture anchors/examples match. Separate profile or dump failures must be reported as-is, including any partial diagnostics. Zero-drop profiles remain strict.

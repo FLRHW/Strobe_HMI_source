@@ -51,3 +51,7 @@ p hmi_example_anchor
 ```
 
 Optional `p hmi_main_results.example`, `p hmi_main_results.windows`, `p hmi_example` for detailed data; arrays are already stored/available without a Main debug connection. Expected transfer: HMI v2, `hmi_main_dump_status=2`, bytes=7408, errors=0, Main v5 done=1 sync_ok=1. Expected test pass: both fatal=0, index=5, all rows status 2, HMI LED high; same-run counts/hashes compare directly, and Main/HMI capture anchors/examples match. Separate profile or dump failures must be reported as-is, including any partial diagnostics. Zero-drop profiles remain strict.
+
+## Offline verification
+
+Both target builds and native regressions **PASS**, zero compiler/linker warnings, Arm GCC 14.3.1. Main CI [50003078689](https://github.com/FLRHW/Strobe_main_source/actions/runs/50003078689), job 154133858846, -O0/no LTO, FLASH 28792/65536 B, SRAM data+BSS 25300/32768 B. HMI CI [50003084525](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50003084525), job 154133877990, -Og/no LTO, FLASH 11456/63488 B, SRAM data+BSS 14588/32768 B. Native E05C verifies framing/CRC, startup synchronization frame, ordered dump, duplicate START/DATA/END and rejection of wrong offset/hash; E05B and existing regressions also pass. Host native test locally passed under ASan/UBSan with leak checking disabled due ptrace sandbox limitation; full CI native suite passed. Hardware not yet tested for E05C; static SRAM excludes peak stack and HMI production UI/USB.

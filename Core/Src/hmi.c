@@ -124,18 +124,20 @@ void hmi_config(void) {						// Carries out general configuration for the board
 
 static void accept_telemetry(const HmiTelemetry *t) {
     hmi_measurements_accept(&measurements, t);
-    /* On HMI-only reset, adopt main's current configuration before first TX. */
-    if(t->new_wire&&!parameters.cap_selected&&(t->payload[23]&64u)){
-        uint16_t c=sw_get16(t->payload+108);
-        if(sw_cap_valid(c)){parameters.capacitance_uF=c;parameters.cap_selected=true;}
-    }
+    /* Shadow test reports must not overwrite the operator's requested tuple. */
     hmi_link_note(&link_status, t->new_wire || measurements.valid != 0u, miliseconds);
 }
 
-/* Test-only UI feed: Main legacy telemetry validity is zero. No fake values or settings UART. */
+/* Actual UI settings carry the final shadow request. No physical output command. */
+static uint32_t e07_local_boot,e07_visible_id;
+void e07_app_settings(uint32_t out[4]){
+    for(unsigned i=0;i<3;++i)out[i]=(uint32_t)parameters.requested[i];
+    out[3]=parameters.capacitance_uF;
+}
+void e07_app_request(uint32_t boot,uint32_t id){e07_local_boot=boot;e07_visible_id=id;}
 void e06_app_telemetry(const uint8_t *payload,uint32_t boot,uint32_t uptime){
     HmiTelemetry t={0};t.size=126;t.new_wire=true;
-    memcpy(t.payload,payload,110);t.sender_boot=boot;t.sender_uptime=uptime;
+    memcpy(t.payload,payload,110);t.sender_boot=boot;t.sender_uptime=uptime;t.local_boot=e07_local_boot;
     accept_telemetry(&t);++diag_count;
 }
 void e06_app_diag(uint32_t loss){link_status.losses=loss;}
@@ -315,7 +317,7 @@ void e06_app_step(uint32_t active){
          * do not start another row DMA while it is waiting. UART/ADC continue. */
         if(!hmi_touch_due(miliseconds)){
             ++e06_ui.screen_calls;
-            screen_ready=hmi_screen_service(page,&parameters,&measurements,&link_status,hmi_touch_view(),&keypad,&encoder_diag,&link_diag,diag_tab,meas_tab,0u,miliseconds);
+            screen_ready=hmi_screen_service(page,&parameters,&measurements,&link_status,hmi_touch_view(),&keypad,&encoder_diag,&link_diag,diag_tab,meas_tab,e07_visible_id,miliseconds);
             if(screen_ready)++e06_ui.screen_ready;
         }
 }

@@ -1,3 +1,11 @@
+# E13 read-only migration hardware acceptance — 2026-12-17
+
+**PASS** (uploaded report `e13-run-20261217-202006.json`, mode read-only). E13 imported the E12 record unchanged and retained it after a confirmed both-board power cycle: generation 3, occupied slots 3, saved mask 5, saved and configured CAP 5 uF, BUS [7,0]/[218412,60500], COL [4,0]/[237061,60500] (milli-counts, mV). BUS Q20 gain 290464, COL Q20 gain 267610, both reported residuals zero as expected for exactly two points. No save or calibration capture, no candidate points. Both restart checks true; distinct HMI session IDs. Both cycles reported LAMP_EN low, zero pulses/rises/falls, zero pin errors and fault=0. Approximately 500k ADC scans/s (1,999,872 scans in ~4s); worst block 18,354 cycles, process 13,042 cycles, DMA lag 1, edge/tx/drop/rx-loss counters zero. HMI rx_bad=1 in each session (not zero; timing/cause undetermined), seq_bad=tx_bad=USB drops/fail=0. No collector errors. This validates migration/read-only retention, NOT the new 3/4-point capture/save/recovery pathway or voltage accuracy; zero residual with two points is by construction. Firmware source unchanged.
+
+Next hardware acceptance: optional `python3 scripts/e13_capture.py --calibrate --points 4` on HMI PC, using stable independently measured references and one zero per channel. Two or three points also supported. Review both residual sets before saving; new generation should be 4 and slots_used 5 if starting from this record. Follow E13_TEST.md; no reflash required. Keep new static voltage capture and current gain/zero work separate. Thereafter evaluate residuals and decide whether piecewise correction is justified, then implement current zero/optional gain and engineering-unit pulse metrics.
+
+---
+
 # E13 — multipoint voltage calibration checkpoint
 
 Status: source built by target CI; native regression and replay tests passed; hardware acceptance pending. Both repositories use branch `dev2-check/e13`. Main source commit `bc62a15ee4f7b53b431af6b1f20bd654fc41d9d3` (CI run 50146446270); HMI source commit `1bd83cff2f9aff5d72e9cca56eae27fc0b37ee35` (CI run 50146440073). Later commits on this branch add the host verifier and documentation.

@@ -60,6 +60,9 @@ jobs:
           "$RUNNER_TEMP/test-e05b"
           gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_e05c_dump.c -o "$RUNNER_TEMP/test-e05c"
           "$RUNNER_TEMP/test-e05c"
+          gcc -Og -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -I Core/Inc tests/test_e06.c -o "$RUNNER_TEMP/test-e06"
+          "$RUNNER_TEMP/test-e06"
+          python3 scripts/e06_usb_capture.py --self-test
 
       - name: Install pinned Arm GNU Toolchain
         shell: bash

@@ -10,13 +10,18 @@ A bounded 2048-byte FIFO is nonblocking and tracks offered/accepted/dropped byte
 ## Offline acceptance
 Target and native regressions PASS, zero compiler/linker warnings, [CI run 50006231740](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50006231740), job 154144298810. Arm GCC 14.3.1; FLASH 57616/63488 bytes, SRAM data+BSS 27956/32768 bytes (4812 bytes remaining before peak stack/runtime use; target linker reports 27960). Native FIFO wrap/drop/accounting, compact/full-digest receiver, and host fragmented stream/duplicate dump chunk/CRC/digest/rejection tests PASS. Hardware E06 USB throughput, redraw load, stack usage and end-to-end acceptance remain untested.
 
-## Single ST-LINK bench procedure
-1. Keep the accepted E05C Main programmed (Main v5). Switch its supply OFF. Keep HV isolated/discharged throughout.
-2. In the HMI source tree: `git fetch origin`, `git switch dev2-check/e06` (or `git switch --track origin/dev2-check/e06` if not already local), `git pull --ff-only`. Build and flash HMI with normal debug launch, then Resume (F8) past main. Leave ST-LINK connected to HMI; it supplies HMI power. Do not reset/attach to Main.
-3. Wait for HMI to initialize/show E06. Connect the normal HMI USB data connection and identify the CDC port (`ls /dev/ttyACM*`). Close other serial clients. Use ordinary Linux serial access permissions.
-4. In HMI checkout run `python3 scripts/e06_usb_capture.py --port /dev/ttyACM0 --out e06-run` (select device as needed; use a new output prefix each run).
-5. Only after the collector prints **Ready. Power Main ON now; leave HMI running.**, power Main ON. Let both run undisturbed. Optionally navigate ordinary HMI pages using touch/encoder; automatic sweep already exercises redraws. Do not enter calibration or leave a modal page open.
-6. Wait until collector exits (120 s default timeout); if it exits early with error, keep the HMI running until at least 60 s after Main power ON. Suspend only HMI. Copy its GDB output and host JSON (`e06-run.json`), keep wire and main binary files if generated. HMI remains powered; do not disconnect probe. For repeat: switch Main OFF first, terminate/relaunch HMI debug normally and resume, start new collector with a fresh prefix, then power Main ON. No independent HMI reboot while connected is needed.
+## Single ST-LINK bench procedure (complete, including USB troubleshooting)
+1. Keep the accepted E05C Main programmed (`link`, Main v5). Switch Main supply OFF. Independently isolate HV, discharge bus and verify safe condition. Leave ST-LINK connected to HMI, which supplies HMI power.
+2. In the HMI source tree (`10_Code/StrobeHMI`, not GUI): `git fetch origin`, `git switch dev2-check/e06`, `git pull --ff-only`. HMI version 3. Host-only script fixes after the E06 build do not require a new target build; otherwise clean/build HMI. With Main OFF, terminate prior HMI debug if active and start normal debug launch with firmware download/reset; F8 Resume past main. Do not move ST-LINK or launch a Main debug session. Let HMI initialize.
+3. For USB retest, disconnect and reconnect ONLY the HMI USB data cable after HMI is running (not ST-LINK); use a direct PC USB port instead of the D6000/hub if possible, retaining safe HV isolation. In a second PC terminal start `sudo journalctl -kf -n 0` to observe enumeration/reset/disconnect/errors; leave running until after the collector exits. In HMI repo terminal verify `ls -l /dev/ttyACM*` and `fuser -v /dev/ttyACM0` (adjust actual port; close any competing serial application). Confirm STM32 Virtual ComPort 0483:5740 matches.
+4. Create unique run prefix and start collector:
+   ```bash
+   RUN=e06-run-$(date +%Y%m%d-%H%M%S)
+   python3 scripts/e06_usb_capture.py --port /dev/ttyACM0 --out "$RUN" --timeout 120
+   ```
+5. Only after **Ready. Power Main ON now; leave HMI running.**, power Main ON. Keep the USB data cable and ST-LINK connected; do not pause, reset or power cycle either board while collector is running. Automatic page cycling exercises LCD; optional touch/encoder navigation on normal pages is allowed. Avoid calibration/modals.
+6. Wait for collector to exit naturally (120 s timeout is expected for a failed/no-data run). If it exits unexpectedly early, keep HMI running until at least 60 s after Main ON. Record whether disconnect occurred before any manual action or after suspend/unplug. Before suspending, note kernel messages. View `ls -lh "$RUN".*` and `cat "$RUN.json"`. Keep raw and Main binary files if generated.
+7. Suspend only HMI in debugger after collector exits. Run GDB commands below, including USB state snapshots. Send JSON, GDB output and relevant kernel messages. Then switch Main OFF. For repeat, start again at step 1; no independent HMI power cycle or probe swap needed.
 
 ## GDB commands — HMI only
 ```gdb
@@ -31,6 +36,12 @@ p hmi_main_dump_errors
 p e06_capture_match
 p e06_usb_status
 p e06_usb_stats
+p hUsbDeviceFS.dev_state
+p hUsbDeviceFS.dev_old_state
+p/x hUsbDeviceFS.pClassData
+p hpcd_USB_FS.IN_ep[1]
+p/x hpcd_USB_FS.Instance->ISTR
+p/x hpcd_USB_FS.Instance->CNTR
 p e06_ui
 set print elements 0
 p e06_profile_results
@@ -40,6 +51,8 @@ p hmi_main_example_hash
 p hmi_example_hash
 p hmi_example_anchor
 ```
+
+If pClassData is non-null, also run `p ((USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData)->TxState`. If a symbol is unavailable, continue with the other commands. These register/state snapshots are taken after halt and can reflect USB bus events near halt; correlate with live kernel timestamps.
 
 ## Hardware acceptance
 - HMI version=3, app_ready=1, done=1, fatal=0, index=5, all profile statuses=2.

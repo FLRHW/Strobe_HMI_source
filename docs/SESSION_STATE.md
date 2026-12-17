@@ -1,3 +1,7 @@
+## 2026-12-17 — E09 continuous live settings bench
+
+E08 hardware acceptance is retained. E09 uses matching dev2-check/e09 branches, one 24 s continuous acquisition session, real UI settings sent every 50 ms, rising-boundary commit using E08 timer arithmetic, PA8 dummy only and PA11 LAMP_EN held low. 500 kscan/s, 10 ksample/s wire waveform, bounded paired captures at 2 Hz with explicit busy skips. Main report 680 B; HMI forwards both directions and returns a USB-only status. Host requires an actual timing edit and confirmed applied ID, no transport loss and matched counts/hash. No auto-page cycling or GDB extraction. No HV stimulus; supply and lamp actuation excluded. No calibration or production range expansion yet. Offline native header tests and collector self-test passed; firmware build and hardware acceptance pending at this commit. See docs/E09_TEST.md for complete procedure.
+
 # Session state — Strobe HMI
 
 ## E08 hardware acceptance — 2026-12-17

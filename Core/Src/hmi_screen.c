@@ -25,6 +25,7 @@
 #define UI_SET_BUTTON 0x2a2au /* blue-grey approved mock-up */
 extern uint32_t e10_ui_state,e10_ui_raw[3],e10_ui_raw_valid;
 extern uint32_t e11_ui_cap,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
+extern uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm;
 extern uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result,e11_ui_mask;
 #define UI_ACTIVE_TAB 0x0473u
 #define UI_KEY_ALT 0x18e3u
@@ -173,23 +174,23 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     }
     if (page == HMI_CAL) {
         (void)t;
-        if(row==0)put(&r,0,"VOLTAGE CALIBRATION");
-        if(row==1){put(&r,0,e10_ui_state==1?"OUTPUT INHIBITED":"DISARM TO CALIBRATE");r.color=UI_WARN;}
+        if(row==0)put(&r,0,"VOLTAGE CAL (2-4 PT)");
+        if(row==1){put(&r,0,e10_ui_state==1?"OUTPUT DISABLED":"WAIT FOR MAIN");r.color=UI_WARN;}
         if(row==2){put(&r,0,e11_ui_mask==5?"CHANNEL: BUS + COL":e11_ui_mask==1?"CHANNEL: BUS":"CHANNEL: COL");r.color=UI_SETPOINT;}
-        if(row==3){put(&r,0,(e11_ui_zero_mask&e11_ui_mask)==e11_ui_mask?"ZERO OK - RECAPTURE":"CAPTURE ZERO");r.color=UI_SETPOINT;}
-        if(row==4){put(&r,0,"ENTER REFERENCE (V)");r.color=UI_SETPOINT;}
-        if(row==5)right_value(&r,"BUS ADC",e11_ui_cal_raw[0],7,3,"cnt",e11_ui_cal_result==1,-1);
-        if(row==6)right_value(&r,"COL ADC",e11_ui_cal_raw[1],7,3,"cnt",e11_ui_cal_result==1,-1);
+        if(row==3){put(&r,0,"RESET + CAPTURE ZERO");r.color=UI_SETPOINT;}
+        if(row==4){put(&r,0,"ADD REFERENCE (V)");r.color=UI_SETPOINT;}
+        if(row==5)right_value(&r,"BUS ERR",e13_ui_err[0],7,3,"V",(e11_ui_preview_mask&1u)!=0,-1);
+        if(row==6)right_value(&r,"COL ERR",e13_ui_err[1],7,3,"V",(e11_ui_preview_mask&4u)!=0,-1);
         if(row==7){bool ready=(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask;
-            put(&r,0,ready?"SAVE CAL + CAP":"NO VALID FIT TO SAVE");r.color=ready?UI_SETPOINT:UI_MUTED;}
-        if(row==8)right_value(&r,"REF",e11_ui_ref,7,3,"V",e11_ui_cal_result==1,-1);
-        if(row==9){put(&r,0,e11_ui_save_result==2?"SAVE FAILED":e11_ui_save_result==3?"SAVING / RESTART":e11_ui_cal_result==3?"CAPTURING":e11_ui_cal_result==2?"CAPTURE REJECTED":e11_ui_saved_mask?"CAL DATA SAVED":"NO SAVED CAL DATA");r.color=UI_WARN;}
+            put(&r,0,ready?(e13_ui_confirm==e11_ui_preview_id?"CONFIRM SAVE + RESET":"REVIEW / SAVE FIT"):"NEED VALID POINTS");r.color=ready?UI_SETPOINT:UI_MUTED;}
+        if(row==8){char msg[]="BUS 0/4   COL 0/4";msg[4]='0'+(char)e13_ui_count[0];msg[14]='0'+(char)e13_ui_count[1];put(&r,0,msg);}
+        if(row==9){put(&r,0,e11_ui_save_result==2?"SAVE FAILED":e11_ui_save_result==3?"SAVING / RESTART":e11_ui_cal_result==3?"CAPTURING":e11_ui_cal_result==2?"CAPTURE REJECTED":e11_ui_cal_result==1?((e11_ui_ref==0&&(e11_ui_zero_mask&e11_ui_mask)==e11_ui_mask)?"ZERO CAPTURED":(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask?"REFERENCE CAPTURED":"REJECTED / RETRY"):"START WITH ZERO");r.color=UI_WARN;}
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"E12 DIAG OVERVIEW","E12 UART ERRORS","E12 FRAME COUNTS","E12 MAIN COUNTS","E12 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
-        if(page==HMI_MEAS){static const char *const mt[]={"E12 PULSE MEAS","E12 PULSE / TIMING","E12 SUPPLY MEAS","E12 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
-        static const char *const titles[] = {"E12 MEASUREMENT","E12 MEASUREMENTS","E12 SETTINGS","E12 DIAGNOSTICS"};
+        if(page==HMI_DIAG){static const char *const dt[]={"E13 DIAG OVERVIEW","E13 UART ERRORS","E13 FRAME COUNTS","E13 MAIN COUNTS","E13 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"E13 PULSE MEAS","E13 PULSE / TIMING","E13 SUPPLY MEAS","E13 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
+        static const char *const titles[] = {"E13 MEASUREMENT","E13 MEASUREMENTS","E13 SETTINGS","E13 DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
         if(row==1){static const char *const states[]={"WAITING FOR MAIN","OUTPUT INHIBITED","OUTPUT ARMED","OUTPUT RUNNING","OUTPUT STOPPING","MAIN FAULT"};

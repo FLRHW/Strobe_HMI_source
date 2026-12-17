@@ -1,11 +1,11 @@
-/* E12: measurement-only calibration and saved capacitance. */
+/* E13: measurement-only calibration and saved capacitance. */
 #include "main.h"
 #include "usb_device.h"
 #include "usbd_cdc_if.h"
 #include "e06_app.h"
 #pragma GCC push_options
 #pragma GCC optimize ("O2")
-#include "e12_live.h"
+#include "e13_live.h"
 #define LINK_RX_N 4096u
 #include "e05b_dma.h"
 
@@ -24,9 +24,10 @@ static uint32_t nv_seen,cal_busy;
 uint32_t e11_ui_cap=400,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
 uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result;
 uint32_t e11_ui_mask=5;
+uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm;
 static uint32_t local_op,local_arg,local_ref;
 void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref){
-    local_op=op;local_arg=arg;local_ref=ref;
+    e13_ui_confirm=0;local_op=op;local_arg=arg;local_ref=ref;
 }
 
 static E06Fifo usbq;
@@ -39,7 +40,7 @@ static E07Tuple requested;
 static uint8_t txbuf[SW_MAX_WIRE];
 uint32_t e10_ui_state=E10_WAIT,e10_ui_raw[3],e10_ui_raw_valid,e10_ui_raw_ms,e10_ui_last_status;
 static uint32_t ctl_op,poll_last;
-void e10_app_toggle(void){/* Output intentionally disabled in E12. */}
+void e10_app_toggle(void){/* Output intentionally disabled in E13. */}
 void hmi_link_rx_irq(void){link_rx_handle_irq();}
 /* Send binary COBS packets on the real USB CDC endpoint; never block UART.
  * UserTxBufferFS is copied by CDC_Transmit_FS; count acceptance, not host delivery. */
@@ -55,11 +56,12 @@ static void usb_service(uint32_t force){
 }
 static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
 static void new_session(void){
-    session+=1u;if(!session)session=0xe1201000u;
+    session+=1u;if(!session)session=0xe1301000u;
     connected=hello_sent=0;request_id=0;command_id=1;command_op=E10_HELLO;command_arg=0;
     configured_id=requested_pending=0;next_probe=miliseconds;
     e07_app_request(0,0);e10_app_invalidate();e10_ui_raw_valid=0;
     e10_ui_state=E10_WAIT;nv_seen=cal_busy=0;e11_ui_scale_mask=e11_ui_zero_mask=e11_ui_preview_mask=e11_ui_preview_id=e11_ui_cal_result=0;
+    e13_ui_count[0]=e13_ui_count[1]=e13_ui_err[0]=e13_ui_err[1]=e13_ui_confirm=0;
 }
 static void issue_command(uint32_t op,uint32_t arg,uint32_t ref){
     if(!connected||paused||!nv_seen)return;
@@ -212,6 +214,11 @@ static void receive_frame(SWFrame *f)
             cal_busy=0;e11_ui_cal_result=sw_get32(p+16)==E10_OK?1u:2u;
             e11_ui_ref=sw_get32(p+24);e11_ui_cal_raw[0]=sw_get32(p+36);e11_ui_cal_raw[1]=sw_get32(p+40);
             e11_ui_zero_mask=sw_get32(p+52);e11_ui_preview_mask=sw_get32(p+56);e11_ui_preview_id=sw_get32(p+60);
+        }else if(op==E13_CAL_POINTS&&peer==session&&connected){
+            uint32_t flags=sw_get32(p+16),n=sw_get32(p+20),bit=flags&5u;
+            if((flags&8u)&&id==e11_ui_preview_id&&(bit==1u||bit==4u)&&n<=4u){
+                unsigned i=bit==4u;e13_ui_count[i]=n;e13_ui_err[i]=sw_get32(p+28);
+            }
         }else if(op==E10_RAW&&sw_get32(p+16)&&peer==session&&connected){
             for(unsigned i=0;i<3;++i)e10_ui_raw[i]=sw_get32(p+20+4*i);
             e10_ui_raw_ms=miliseconds;e10_ui_raw_valid=1;
@@ -249,7 +256,7 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    e06_app_init();session=0xe1201000u|(DWT->CYCCNT&0xfffu);new_session();
+    e06_app_init();session=0xe1301000u|(DWT->CYCCNT&0xfffu);new_session();
     while(!uart_open(E10_BAUD)){uart_close();e06_app_step(0);LL_mDelay(50);}
     poll_last=DWT->CYCCNT;
     for(;;){

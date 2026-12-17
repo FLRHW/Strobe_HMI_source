@@ -19,6 +19,7 @@
 #include "hmi_protocol.h"
 #include "e06_app.h"
 extern void e10_app_toggle(void);
+extern uint32_t e13_ui_confirm;
 extern uint32_t e10_ui_state,e11_ui_mask,e11_ui_preview_mask,e11_ui_preview_id;
 extern void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref);
 
@@ -220,13 +221,17 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         return;
     }
     if(page==HMI_CAL){
-        if(touch.y>=HMI_NAV_Y){change_page(HMI_SETTINGS,now);return;}
+        if(touch.y>=HMI_NAV_Y){e13_ui_confirm=0;change_page(HMI_SETTINGS,now);return;}
         if(parameters.locked||e10_ui_state!=1)return;
         uint32_t row=touch.y>=6u?(touch.y-6u)/24u:0u;
+        if(row!=7)e13_ui_confirm=0;
         if(row==2)e11_ui_mask=e11_ui_mask==5?1:e11_ui_mask==1?4:5;
         else if(row==3)e11_app_cal_request(4,e11_ui_mask,0);
         else if(row==4){keypad=(HmiKeypad){.channel=HMI_VCAL_CHANNEL,.maximum=1000000u};change_page(HMI_KEYPAD,now);}
-        else if(row==7&&(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask)e11_app_cal_request(5,e11_ui_mask,e11_ui_preview_id);
+        else if(row==7&&(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask){
+            if(e13_ui_confirm==e11_ui_preview_id)e11_app_cal_request(5,e11_ui_mask,e11_ui_preview_id);
+            else e13_ui_confirm=e11_ui_preview_id;
+        }
         return;
     }
     if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAP_Y+HMI_SET_PITCH)){change_page(HMI_CAL,now);return;}

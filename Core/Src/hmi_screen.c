@@ -201,9 +201,9 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"E06 DIAG OVERVIEW","E06 UART ERRORS","E06 FRAME COUNTS","E06 MAIN COUNTS","E06 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
-        if(page==HMI_MEAS){static const char *const mt[]={"E06 PULSE MEAS","E06 PULSE / TIMING","E06 SUPPLY MEAS","E06 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
-        static const char *const titles[] = {"E06 LINK TEST","E06 MEASUREMENTS","E06 SETTINGS","E06 DIAGNOSTICS"};
+        if(page==HMI_DIAG){static const char *const dt[]={"E07 DIAG OVERVIEW","E07 UART ERRORS","E07 FRAME COUNTS","E07 MAIN COUNTS","E07 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"E07 PULSE MEAS","E07 PULSE / TIMING","E07 SUPPLY MEAS","E07 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
+        static const char *const titles[] = {"E07 SHADOW TEST","E07 MEASUREMENTS","E07 SETTINGS","E07 DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
         if (row == 1 && p->locked) { put(&r, 0, "PARAMETERS LOCKED"); r.color = UI_WARN; }

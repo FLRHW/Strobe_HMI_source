@@ -102,9 +102,9 @@ static volatile uint8_t e10_requests;
 static char e10_line[16];static uint8_t e10_len,e10_bad;
 static void e10_feed(uint8_t c){
     if(c=='\n'){
-        static const char *const names[]={"BENCH ARM","BENCH DISARM","CAL ZERO","BENCH PAUSE","BENCH RESUME"};
+        static const char *const names[]={"BENCH ARM","BENCH DISARM","CAL ZERO","BENCH PAUSE","BENCH RESUME","CAL TEST REF","SAVE CAP","SAVE CAL"};
         uint8_t n=e10_len;if(n&&e10_line[n-1]=='\r')--n;
-        if(!e10_bad)for(unsigned i=0;i<5;++i)if(strlen(names[i])==n&&!memcmp(e10_line,names[i],n)){
+        if(!e10_bad)for(unsigned i=0;i<8;++i)if(strlen(names[i])==n&&!memcmp(e10_line,names[i],n)){
             uint8_t bit=(uint8_t)(1u<<i);
             if(bit&3u)e10_requests&=(uint8_t)~3u;
             if(bit&24u)e10_requests&=(uint8_t)~24u;

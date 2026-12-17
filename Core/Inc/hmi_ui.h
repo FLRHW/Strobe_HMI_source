@@ -226,6 +226,7 @@ static inline uint8_t hmi_digit_column(uint8_t digit, uint8_t fraction)
 #define HMI_KEYPAD_KEY_H 48u
 #define HMI_KEYPAD_KEY_W 80u
 #define HMI_KEYPAD_MAX 9u
+#define HMI_VCAL_CHANNEL (PARAMS+2u)
 #define HMI_CAP_CHANNEL (PARAMS+1u) /* separate from three physical encoders */
 #define HMI_CAP_Y (HMI_LOCK_Y+HMI_SET_PITCH)
 #define HMI_CAP_END (HMI_CAP_Y+HMI_SET_HEIGHT)
@@ -241,7 +242,7 @@ typedef struct {
 
 static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
 {
-    return k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
+    return k->channel == HMI_VCAL_CHANNEL ? 3u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
         k->channel == FREQUENCY ? 2u : 0u;
 }
 static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
@@ -314,7 +315,7 @@ static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
 }
 static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
 {
-    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
+    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL && k->channel != HMI_VCAL_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
     uint8_t frac = hmi_keypad_fraction(k), after = 0;
     uint32_t n = 0, max = k->maximum;
     bool dot = false, digits = false;
@@ -347,3 +348,4 @@ static inline bool hmi_keypad_apply(HmiKeypad *k, HmiParameters *p)
 }
 
 #endif
+

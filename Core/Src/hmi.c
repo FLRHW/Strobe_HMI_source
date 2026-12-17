@@ -19,6 +19,9 @@
 #include "hmi_protocol.h"
 #include "e06_app.h"
 extern void e10_app_toggle(void);
+extern uint32_t e10_ui_state,e11_ui_mask,e11_ui_preview_mask,e11_ui_preview_id;
+extern void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref);
+
 #include "hmi_screen.h"
 #include "hmi_status.h"
 
@@ -135,6 +138,7 @@ void e07_app_settings(uint32_t out[4]){
     for(unsigned i=0;i<3;++i)out[i]=(uint32_t)parameters.requested[i];
     out[3]=parameters.capacitance_uF;
 }
+void e11_app_adopt_cap(uint32_t cap){if(sw_cap_valid(cap)){parameters.capacitance_uF=(uint16_t)cap;parameters.cap_selected=true;}}
 void e07_app_request(uint32_t boot,uint32_t id){e07_local_boot=boot;e07_visible_id=id;}
 void e06_app_telemetry(const uint8_t *payload,uint32_t boot,uint32_t uptime){
     HmiTelemetry t={0};t.size=126;t.new_wire=true;
@@ -166,13 +170,11 @@ static void reset_ui_input(void)
 static void change_page(HmiPage next, uint32_t now)
 {
     /* Calibration saves flash and is outside the timed workload. */
-    if (next == HMI_CAL || next == page) return;
+    if (next == page) return;
     ++e06_ui.page_changes;last_activity=now;
-    if (page == HMI_CAL) hmi_touch_cancel();
     if (page == HMI_KEYPAD) keypad = (HmiKeypad){0};
     page = next;
     reset_ui_input();
-    if (page == HMI_CAL) hmi_touch_start(now);
 }
 
 static void request_lock(uint32_t now)
@@ -196,10 +198,14 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
     if (!screen_ready || touch.calibrating) return;
     if (page == HMI_KEYPAD) {
         uint8_t key = hmi_keypad_hit(touch.x, touch.y);
-        HmiPage back=keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME;
+        HmiPage back=keypad.channel==HMI_VCAL_CHANNEL?HMI_CAL:keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME;
         if (key == HMI_KEY_CANCEL) change_page(back, now);
         else if (key == HMI_KEY_APPLY) {
-            if (hmi_keypad_apply(&keypad, &parameters)) change_page(back, now);
+            if(keypad.channel==HMI_VCAL_CHANNEL){
+                int32_t mv;
+                if(hmi_keypad_value(&keypad,&mv)&&mv>=10000){e11_app_cal_request(4,e11_ui_mask,(uint32_t)mv);change_page(back,now);}
+                else {keypad.error=true;screen_ready=false;}
+            }else if (hmi_keypad_apply(&keypad, &parameters)) change_page(back, now);
             else screen_ready = false;
         } else if (key != HMI_KEY_NONE) {
             hmi_keypad_input(&keypad, key);
@@ -211,6 +217,21 @@ static void handle_touch(HmiTouchView touch, uint32_t now)
         uint8_t key = hmi_modal_footer_key(touch.x,touch.y);
         if (key == HMI_KEY_CANCEL) change_page(HMI_SETTINGS, now);
         else if (key == HMI_KEY_APPLY) confirm_unlock(now);
+        return;
+    }
+    if(page==HMI_CAL){
+        if(touch.y>=HMI_NAV_Y){change_page(HMI_SETTINGS,now);return;}
+        if(parameters.locked||e10_ui_state!=1)return;
+        uint32_t row=touch.y>=6u?(touch.y-6u)/24u:0u;
+        if(row==2)e11_ui_mask=e11_ui_mask==5?1:e11_ui_mask==1?4:5;
+        else if(row==3)e11_app_cal_request(4,e11_ui_mask,0);
+        else if(row==4){keypad=(HmiKeypad){.channel=HMI_VCAL_CHANNEL,.maximum=1000000u};change_page(HMI_KEYPAD,now);}
+        else if(row==7&&(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask)e11_app_cal_request(5,e11_ui_mask,e11_ui_preview_id);
+        return;
+    }
+    if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAP_Y+HMI_SET_PITCH)){change_page(HMI_CAL,now);return;}
+    if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAP_Y+2u*HMI_SET_PITCH)){
+        if(!parameters.locked&&e10_ui_state==1)e11_app_cal_request(6,parameters.capacitance_uF,0);
         return;
     }
     if(page==HMI_SETTINGS&&hmi_set_button_hit(touch.x,touch.y,HMI_CAL_BUTTON_Y)){e10_app_toggle();return;}
@@ -282,7 +303,7 @@ void e06_app_step(uint32_t active){
                 else if(page==HMI_MEAS){meas_tab=hmi_view_next(meas_tab);reset_ui_input();}
                 else if (page == HMI_SETTINGS) e10_app_toggle();
                 else if (page == HMI_CAL || page == HMI_UNLOCK) change_page(HMI_SETTINGS, now);
-                else if (page == HMI_KEYPAD) change_page(keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME, now);
+                else if (page == HMI_KEYPAD) change_page(keypad.channel==HMI_VCAL_CHANNEL?HMI_CAL:keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME, now);
                 else if (hmi_home_edit_allowed(page, screen_ready, parameters.locked, home_armed, SUPPLY))
                     hmi_parameter_event(&parameters, SUPPLY, HMI_ENCODER_BUTTON, now);
             }

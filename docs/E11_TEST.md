@@ -1,0 +1,31 @@
+# E11 — physical output logic-only bench, calibration and persistent capacitance
+
+Matching branches: `dev2-check/e11` on Main and HMI. E10 remains accepted and unchanged. **Unlike E10, PA11 LAMP_EN WILL pulse high on explicit ARM, including during the automatic collector test.** Disconnect/isolate the HV supply and ensure stored HV is discharged before flashing or running. Logic power only. Supply UART remains inactive. This is not a production lamp-power/energy limitation or safety validation. No automatic arming on startup/reconnect; existing timing arithmetic and natural falling-edge disarm are unchanged (an already started pulse can finish). PA8 remains low. Firmware samples PA11 input readback after each write, not an external timing/safety verification.
+
+## One-command test (one ST-LINK)
+
+1. In **both repositories**, run `git fetch origin`, `git switch dev2-check/e11`, `git pull --ff-only`. Use CubeIDE normal Debug build. Ensure HV is isolated and discharged before proceeding.
+2. Flash Main, terminate Main debug, switch Main logic power OFF.
+3. Move ST-LINK to HMI, flash HMI, resume F8, leave HMI powered and running. Connect its USB data cable.
+4. In a terminal from **StrobeHMI** repo root:
+
+   ```bash
+   python3 scripts/e11_capture.py
+   ```
+
+5. When it says Ready, power Main logic ON. No further actions. Leave HMI settings at default timing (20 us, 1 Hz); leave voltage inputs at zero. The script first checks fresh zero capture, deliberately requests a nonzero reference **without applying voltage** and verifies it cannot be saved. It arms PA11 for 35 s, pauses heartbeat, verifies no re-arm on reconnect, re-arms briefly, then disarms. Finally it saves the current capacitance on blank flash (normally 400 uF) and checks an automatic Main software reset, persisted value, and inhibited reconnect. If a record already exists, saving the unchanged capacitance is a no-op and the script verifies the existing record. `--skip-save` skips flash-write acceptance if desired. No GDB or manual reset. Expect about 50–60 s.
+6. Share the timestamped JSON; power Main off. Keep HV off throughout. If repeated, restart HMI with Main OFF, then run collector and power Main at Ready.
+
+## HMI operation (separate from logic-only test)
+
+SET: ARM/DISARM OUTPUT is explicit, and ARM pulses PA11. CAPACITANCE edits the operating tuple; after acknowledged, disarm and press SAVE CAP + RESTART to persist. Main owns the value: HMI adopts saved value on each new link ownership; unsaved edits may be discarded on reconnect. Saved capacitance survives both boards restarting (ordinary image programming should preserve the reserved page if programmer does not mass erase). Saving unchanged already-saved capacitance is a no-op. Default 400 uF when no valid record.
+
+CALIBRATE VOLTAGE: dedicated page, requires inhibited output and unlocked settings. Select BUS + COL, BUS, or COL. Capture zero reference with voltage absent. Enter externally measured nonzero reference on keypad (10–1000 V, to 0.001 V; limits are software entry limits, not test-voltage recommendations). Keypad applies a capture request only, never a power supply command. One whole post-request 50,176-scan window is returned, including raw min/max/mean. The raw zero and high-point values are independent for each selected channel. Candidate is accepted only for non-saturated, sufficiently stable and separated samples (range <=16 codes, offset <=20 codes, span >=50 codes). These are initial engineering quality criteria, not proven accuracy or protection. Preview shows raw means and reference; SAVE CAL + RESTART appears only for valid candidate on selected channels. Saving is a separate explicit action, writes selected fits only, keeps other fits and saved capacitance. Calibrating with actual nonzero external voltage is a separate later bench activity; NOT required or permitted for this automatic output test. HMI HOME displays valid scaled BUS/COL means, otherwise raw counts, current always raw. No fabricated voltage or current calibration; no energy/power validity. Touch calibration remains disabled in this experimental branch (existing touch calibration data unchanged).
+
+## Persistence implementation
+
+Last 2 KiB page of Main flash reserved by linker. Append-only 32 x 64-byte records, magic/version, generation, capacitance, per-channel zero/high/ref, CRC and final commit doubleword; no automatic erase, no option-byte or mass erase access. At full journal, changed values are rejected; deliberate maintenance/backup/erase of the reserved page will be needed. Invalid/torn records rejected; ECC NMI hook only during reserved page reads. Explicit save requires inhibited, settled settings, no pending calibration. Main stops timers/ADC, programs and verifies record, publishes status, then software-resets; link/ADC discontinuity intentional. If programming fails previous good record is retained when readable; no automatic retry. Initial generation zero = no saved record. Flash target behavior, nonzero fit accuracy and power-loss handling need hardware validation. Do not reflash with mass erase if retention is desired.
+
+Protocol same 1 Mbaud COBS/CRC, E11 control magic 0x31314c45, Main/USB tags 0xe1100001/0xe1100002, older collectors incompatible. Control 0x34 carries CAL_CAPTURE=4 mask 1/4/5 and reference mV, CAL_SAVE=5 requires candidate mask and most recent preview ID, CAP_SAVE=6 requires the current configured cap. CAL_RESULT=18 includes raw data, zero and preview masks and preview ID. NV_STATUS=20 includes saved cap, fit mask, generation, candidate state, engineering validity mask, scaled mV, slot use, last save status, PA11 readback failures. CAL_INFO=21 includes stored point pairs, pin high/low read counts and raw window serial, enabling future PC GUI scaling of raw waveform. Standard telemetry BUS valid only with a valid stored fit/non-saturated window; collector instantaneous mean is distinct from collector peak field. Existing GUI not yet converted to new E11 wire control frames. E10 acquisition/timing and waveform formats retained; no source rate increase.
+
+Native calibration math/record and HMI reference entry tests, actual work_block replay and collector self-test passed locally. Hardware acceptance pending.

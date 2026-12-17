@@ -187,51 +187,76 @@ def main():
     ap.add_argument("--out", default="e06-run")
     ap.add_argument("--timeout", type=float, default=120)
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--replay", type=Path, help="analyze a saved .wire.bin without opening USB or writing files")
     args=ap.parse_args()
     if args.self_test:
         self_test()
         return 0
+    a=Analyzer()
+    if args.replay is not None:
+        try:
+            with args.replay.open("rb") as rawfile:
+                wire_bytes=0
+                for data in iter(lambda: rawfile.read(65536), b""):
+                    wire_bytes+=len(data)
+                    a.feed(data)
+        except OSError as exc:
+            ap.error(str(exc))
+        report=a.report()
+        report.update(wire_bytes=wire_bytes, pending_bytes=len(a.pending))
+        print(json.dumps(report,indent=2))
+        return 0 if report["pass_all"] else 1
     paths=[Path(args.out+s) for s in (".wire.bin",".main.bin",".json")]
     if any(p.exists() for p in paths):
-        ap.error("output exists; choose another --out prefix")
-    a=Analyzer()
-    fd=os.open(args.port,os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
-    old=termios.tcgetattr(fd)
-    try:
-        tty.setraw(fd)
-        termios.tcflush(fd,termios.TCIFLUSH)
-        print("Ready. Power Main ON now; leave HMI running.",flush=True)
-        start=time.monotonic();done_at=None
-        with paths[0].open("xb") as rawfile:
-            try:
-                while time.monotonic()-start<args.timeout:
-                    if a.dump_valid and done_at is None:
-                        done_at=time.monotonic()
-                    if done_at is not None and time.monotonic()-done_at>=3:
-                        break
-                    if select.select([fd],[],[],0.25)[0]:
-                        try:
-                            data=os.read(fd,65536)
-                        except BlockingIOError:
-                            continue
-                        if not data:
-                            a.errors.append("USB disconnected")
-                            break
-                        rawfile.write(data)
-                        a.feed(data)
-            except KeyboardInterrupt:
-                a.errors.append("stopped by operator")
-            except OSError as exc:
-                a.errors.append("USB I/O: "+str(exc))
-    finally:
+        ap.error("output exists; choose another --out prefix (previous capture preserved)")
+    fd=None
+    old=None
+    wire_bytes=0
+    cleanup_warnings=[]
+    with paths[0].open("xb") as rawfile:
         try:
-            termios.tcsetattr(fd,termios.TCSANOW,old)
-        except OSError:
-            pass
-        os.close(fd)
+            fd=os.open(args.port,os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
+            old=termios.tcgetattr(fd)
+            tty.setraw(fd)
+            termios.tcflush(fd,termios.TCIFLUSH)
+            print("Ready. Power Main ON now; leave HMI running.",flush=True)
+            start=time.monotonic();done_at=None
+            while time.monotonic()-start<args.timeout:
+                if a.dump_valid and done_at is None:
+                    done_at=time.monotonic()
+                if done_at is not None and time.monotonic()-done_at>=3:
+                    break
+                if select.select([fd],[],[],0.25)[0]:
+                    try:
+                        data=os.read(fd,65536)
+                    except BlockingIOError:
+                        continue
+                    if not data:
+                        a.errors.append("USB disconnected (EOF)")
+                        break
+                    rawfile.write(data)
+                    wire_bytes+=len(data)
+                    a.feed(data)
+            if not a.dump_valid and not a.errors:
+                a.errors.append("timeout before complete Main dump")
+        except KeyboardInterrupt:
+            a.errors.append("stopped by operator")
+        except (OSError, termios.error) as exc:
+            a.errors.append("USB I/O: "+str(exc))
+        finally:
+            if fd is not None:
+                try:
+                    if old is not None:
+                        termios.tcsetattr(fd,termios.TCSANOW,old)
+                except (OSError, termios.error) as exc:
+                    cleanup_warnings.append("restore tty: "+str(exc))
+                finally:
+                    os.close(fd)
     if a.dump_valid:
         paths[1].write_bytes(a.dump)
     report=a.report()
+    report.update(port=args.port, wire_bytes=wire_bytes, pending_bytes=len(a.pending),
+                  cleanup_warnings=cleanup_warnings)
     paths[2].write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
     return 0 if report["pass_all"] else 1

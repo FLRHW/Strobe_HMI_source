@@ -1,14 +1,16 @@
-/* E05B standalone HMI physical link receiver. No UI, USB or normal control. */
+/* E05C standalone HMI physical link receiver. No UI, USB or normal control. */
 #include "main.h"
 #pragma GCC push_options
 #pragma GCC optimize ("O2")
 #include "e05b_link.h"
+#include "e05c_results.h"
 #define LINK_RX_N 2048u
 #include "e05b_dma.h"
+#include "e05c_transport.h"
 #pragma GCC pop_options
 
 void SystemClock_Config(void);
-enum {H_WAIT=0,H_ACTIVE=1,H_PASS=2,H_INIT=3,H_TIMEOUT=4,H_RX=5,H_REPORT=6,H_TX=7};
+enum {H_WAIT=0,H_ACTIVE=1,H_PASS=2,H_INIT=3,H_TIMEOUT=4,H_RX=5,H_REPORT=6,H_TX=7,H_ABORT=8};
 typedef struct {
     uint32_t status,baud,frames[4],bytes,pulses,wave_samples,wave_gaps,captures,capture_samples,hash;
     uint32_t parse_bad,seq_bad,bad_payload,bad_pulse,bad_wave,bad_capture,report_mismatch;
@@ -18,6 +20,8 @@ typedef struct {
 volatile uint32_t hmi_link_version,hmi_link_done,hmi_link_fatal,hmi_link_index,hmi_link_waiting,hmi_link_pre_errors;
 volatile HmiLinkResult hmi_link_results[LINK_PROFILES];
 volatile uint32_t hmi_example_anchor[2];
+volatile MainDump hmi_main_results;
+volatile uint32_t hmi_main_dump_status,hmi_main_dump_bytes,hmi_main_dump_hash,hmi_main_dump_errors,hmi_sync_requests;
 volatile uint16_t hmi_example[2][E05_CAP_N][3];
 static LinkReceive recv;
 static SWParser parser;
@@ -136,6 +140,18 @@ static void phase_reset(void)
 }
 static __attribute__((optimize("O2"))) void receive_frame(SWFrame *f)
 {
+    /* Presence exchange does not activate a profile. Retried SYNC is idempotent. */
+    if(!profile&&!active&&dump_simple(f,DUMP_FORWARD,D_SYNC,0,0,0)){
+        uint8_t p[DUMP_PAYLOAD];dump_packet(p,D_SYNC_ACK,0,0,0);
+        ++hmi_sync_requests;
+        if(!diag_tx(p,DUMP_REVERSE)){hmi_link_fatal=H_TX;phase_done=1;}
+        return;
+    }
+    /* Main may fail before BEGIN or during profile zero. Move directly to
+       post-test receiver; the Main retries START after the UART reopens. */
+    if(!profile&&dump_simple(f,DUMP_FORWARD,D_START,0,sizeof(MainDump),sw_get32(f->p+16))){
+        active=0;hmi_link_fatal=H_ABORT;phase_done=1;return;
+    }
     if(!active){
         if(f->type!=SW_LINK_MARK||f->seq!=0||f->boot!=link_boot(profile,0)||
            !link_marker_valid(f->p,LINK_BEGIN,profile)||f->p[6]||!e05_zero(f->p+32,48)){
@@ -187,6 +203,38 @@ static __attribute__((optimize("O2"))) void service(void)
     uint32_t dt=DWT->CYCCNT-t;
     if(was_active&&active&&dt>result.max_service_cycles)result.max_service_cycles=dt;
 }
+/* Reopen at a known baud after all acquisition/validation, even on failure.
+ * HMI owns the durable snapshot; Main retries START if we timed out at 1 Mbaud. */
+static void get_main_results(void){
+    DumpRx rx={0};SWParser dp={0};uint8_t p[DUMP_PAYLOAD];
+    hmi_main_dump_status=1;
+    if(!uart_open(115200u)){hmi_main_dump_status=3;return;}
+    uint32_t last=HAL_GetTick(),done_at=0;
+    for(;;){
+        uint32_t n=link_rx_available();
+        if(link_rx_dma_bad||link_rx_overruns||link_rx_snap_bad){hmi_main_dump_status=4;break;}
+        while(n--){
+            SWFrame f;
+            if(sw_byte(&dp,link_rx_byte(),(uint16_t)HAL_GetTick(),&f)!=SW_OK)continue;
+            uint32_t ackop=dump_accept(&rx,(volatile uint8_t *)&hmi_main_results,&f);
+            hmi_main_dump_bytes=rx.offset;hmi_main_dump_hash=rx.hash;hmi_main_dump_errors=rx.errors;
+            if(!ackop)continue;
+            last=HAL_GetTick();
+            dump_packet(p,ackop,rx.offset,0,rx.want);
+            if(!diag_tx(p,DUMP_REVERSE)){hmi_main_dump_status=4;goto end;}
+            if(rx.done&&!done_at){
+                if(hmi_main_results.version!=E05C_MAIN_VERSION||hmi_main_results.done!=1u||
+                   hmi_main_results.index>LINK_PROFILES){hmi_main_dump_status=4;goto end;}
+                hmi_main_dump_status=2;done_at=HAL_GetTick();
+            }
+        }
+        if(done_at){if((uint32_t)(HAL_GetTick()-done_at)>=2500u)break;}
+        else if((uint32_t)(HAL_GetTick()-last)>=22000u){hmi_main_dump_status=3;break;}
+    }
+end:
+    uart_close();
+}
+
 int main(void)
 {
     HAL_Init();SystemClock_Config();
@@ -196,7 +244,7 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    hmi_link_version=1;
+    hmi_link_version=E05C_HMI_VERSION;
     LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOA);
     LL_GPIO_ResetOutputPin(ST_LED_GPIO_Port,ST_LED_Pin);LL_GPIO_SetPinMode(ST_LED_GPIO_Port,ST_LED_Pin,LL_GPIO_MODE_OUTPUT);
     for(profile=0;profile<LINK_PROFILES;++profile){
@@ -215,7 +263,8 @@ int main(void)
         hmi_link_index=profile+1u;
     }
     hmi_link_done=1;
-    if(!hmi_link_fatal)LL_GPIO_SetOutputPin(ST_LED_GPIO_Port,ST_LED_Pin);
+    get_main_results();
+    if(!hmi_link_fatal&&hmi_main_dump_status==2u&&hmi_main_results.fatal==0u)LL_GPIO_SetOutputPin(ST_LED_GPIO_Port,ST_LED_Pin);
     while(1){}
 }
 void SystemClock_Config(void)

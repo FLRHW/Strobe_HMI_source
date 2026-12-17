@@ -1,6 +1,8 @@
+E14 target build PASS (source commit `8ac122accf2befdcf470361cf1500e185c9b35d1`, push CI run 50159834853); Main and HMI source builds both succeeded. Hardware acceptance still pending.
+
 # E14 piecewise and ten-point voltage calibration — pending hardware acceptance
 
-Branch `dev2-check/e14`, based on accepted E13 gen4 four-point test. Up to ten points/channel (minimum two including zero); piecewise conversion, explicit extrapolation estimate flag, 256-byte CRC/commit record imports E12/E13 without write; nominal current diagnostic remains uncalibrated. Main output permanently inhibited; no pulse generation changes. Native maths/journal/replay and host synthetic tests PASS. Target CI to verify. First test read-only migration and piecewise readback, no HV. See [E14_TEST.md](E14_TEST.md). Current zero/optional gain, deliberate re-arm with COL stimulus removal warning, full operating pulse engineering metrics and guided calibration wizard remain follow-up stages; safety requirements unchanged.
+Branch `dev2-check/e14`, based on accepted E13 gen4 four-point test. Up to ten points/channel (minimum two including zero); piecewise conversion, explicit extrapolation estimate flag, 256-byte CRC/commit record imports E12/E13 without write; nominal current diagnostic remains uncalibrated. Main output permanently inhibited; no pulse generation changes. Native maths/journal/replay and host synthetic tests PASS. Target CI passed. First test read-only migration and piecewise readback, no HV. See [E14_TEST.md](E14_TEST.md). Current zero/optional gain, deliberate re-arm with COL stimulus removal warning, full operating pulse engineering metrics and guided calibration wizard remain follow-up stages; safety requirements unchanged.
 
 ---
 

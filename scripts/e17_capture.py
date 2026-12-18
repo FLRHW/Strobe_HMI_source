@@ -6,13 +6,14 @@ from datetime import datetime
 from pathlib import Path
 from e09_capture import decode, LENS
 LENS[0x34]=64
-MAIN=0xe1700001; USB=0xe1700002; MAGIC=0x37314c45
+MAIN=0xe1710001; USB=0xe1710002; MAGIC=0x38314c45
 WAIT,INHIBITED,ARMED,RUNNING,STOPPING,FAULT=range(6)
 STATUS,RAW,CAL,METRICS,NV,CAL_INFO,USB_STATUS=16,17,18,19,20,21,32
 POINTS=22
 PRE,POST,I,ENERGY,CAP,PRE_EST,POST_EST,I_GAIN,RISING_V,SHORT=(1<<k for k in range(10))
 MEASURE=25
 E17=26
+FAULT_DETAIL=27
 IV,PRED,IV_SHORT,NEG,POWER,READY,NOMINAL,NEXT=(1<<k for k in range(8))
 WINDOW_SCANS=500000
 
@@ -23,7 +24,7 @@ class BaseAnalyzer:
         self.main_seq=None;self.last_uptime=None;self.wave_next=None;self.wave_gap_allowed=False
         self.wave_gaps=0;self.wave_samples=0;self.pulses=0;self.last_pulse=None
         self.captures=0;self.cap_offset=0;self.cap_id=None;self.cap_meta=None
-        self.estimates=[];self.engineering=[];self.windows={};self.eng_latest=None;self.frames=0;self.reverse=0;self.events=[];self.prev_state=None;self.max_backlog=0
+        self.main_fault=None;self.fault_detail=None;self.estimates=[];self.engineering=[];self.windows={};self.eng_latest=None;self.frames=0;self.reverse=0;self.events=[];self.prev_state=None;self.max_backlog=0
         self.metrics_worst={};self.status_count=0;self.points={};self.chunks={};self.scale=None;self.scales_checked=0
     def feed(self,data):
         for b in data:
@@ -67,7 +68,7 @@ class BaseAnalyzer:
                 d=dict(zip("peer cmd_id state cmd_result cmd_op configured pending fault scans pulses rises falls pin_low epoch".split(),v[2:]))
                 d["cal_mode"]=bool(d["epoch"]&0x40000000);d["arm_ready"]=bool(d["epoch"]&0x80000000);d["uptime"]=uptime;self.status_count+=1
                 if d["state"] in (WAIT,INHIBITED,FAULT) and d["pin_low"]!=1:raise ValueError("PA11 high while inhibited")
-                if d["fault"]:raise ValueError("Main fault "+str(d["fault"]))
+                if d["fault"]:self.main_fault=d["fault"]
                 state=(d["peer"],d["state"])
                 if state!=self.prev_state:
                     if self.prev_state is not None and d["peer"]!=self.prev_state[0] and self.wave_next is not None:self.wave_gap_allowed=True
@@ -132,6 +133,9 @@ class BaseAnalyzer:
                     check(d["flags"]&flag or d[key]==0,"invalid E17 value: "+key)
                 check(not d["flags"]&POWER or d["flags"]&READY and not d["bad"],"E17 power validity")
                 self.estimates.append(d)
+            elif op==FAULT_DETAIL:
+                self.fault_detail=dict(zip("peer fault capture_bad edge_overflow edge_order_bad dropped_high dropped_pulse dropped_wave dropped_capture high_peak wave_peak cap_peak block_cycles load_cycles".split(),v[2:]))
+                check(self.fault_detail["fault"]>0,"unexpected zero fault detail")
             elif op==METRICS:
                 self.metrics=dict(zip("peer serial adc_status block_cycles process_cycles dma_lag edge_errors rx_losses tx_errors dropped wave_samples capture_edges commits changes".split(),v[2:]))
                 for k in ("block_cycles","process_cycles","dma_lag","edge_errors","tx_errors","dropped","rx_losses"):
@@ -174,7 +178,7 @@ class BaseAnalyzer:
         return dict(errors=self.errors,status=self.status,raw=self.raw,calibration=self.cal,metrics=self.metrics,
                     metrics_worst=self.metrics_worst,hmi=self.usb,max_hmi_backlog=self.max_backlog,nv=self.nv,cal_info=self.cal_info,reboots=self.reboots,pre_save=self.pre_save,
                     frames=self.frames,reverse_frames=self.reverse,wave_samples=self.wave_samples,
-                    intentional_wave_gaps=self.wave_gaps,pulse_records=self.pulses,captures=self.captures,events=self.events,engineering=self.engineering,windows=list(self.windows.values()),latest_engineering=self.eng_latest,estimates=self.estimates)
+                    intentional_wave_gaps=self.wave_gaps,pulse_records=self.pulses,captures=self.captures,events=self.events,engineering=self.engineering,windows=list(self.windows.values()),latest_engineering=self.eng_latest,estimates=self.estimates,main_fault=self.main_fault,fault_detail=self.fault_detail)
 
 
 def check(condition, message):
@@ -455,6 +459,7 @@ def collect(args, raw, report, cycle, expected=None, after_hold=None):
         while time.monotonic()-start<args.timeout:
             now=time.monotonic()
             check(not a.errors,"frame validation failed")
+            check(not a.main_fault,"Main fault before stress: "+str(a.main_fault))
             if phase=="USB preflight":
                 if now-last_start>=1:
                     port.send("STREAM START");last_start=now
@@ -628,6 +633,12 @@ def long_pulse_test(args,raw,report,a,port):
     def pump():
         data=port.read()
         if data:raw.write(data);a.feed(data)
+        if a.main_fault or a.fault_detail:
+            deadline=time.monotonic()+1.5
+            while not a.fault_detail and time.monotonic()<deadline:
+                data=port.read()
+                if data:raw.write(data);a.feed(data)
+            raise ValueError("Main fault: "+str(a.main_fault)+" detail: "+str(a.fault_detail))
         check(not a.errors,"frame validation: "+str(a.errors[:3]))
     def wait(pred,label,timeout=90):
         end=time.monotonic()+timeout
@@ -669,7 +680,7 @@ def main():
     if any(p.exists() for p in paths):ap.error("output exists; choose another --out")
     report=dict(pass_all=False,errors=[])
     try:
-        print("E17AB measurements only. Physical PA11 enabled only after confirmation. HV OFF, external calibration source disconnected.",flush=True)
+        print("E17AB2 measurements only. Physical PA11 enabled only after confirmation. HV OFF, external calibration source disconnected.",flush=True)
         def after(a,port):
             with paths[2].open("xb") as raw:long_pulse_test(args,raw,report,a,port)
         with paths[1].open("xb") as raw:collect(args,raw,report,1,after_hold=after)

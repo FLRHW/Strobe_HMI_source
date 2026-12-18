@@ -228,6 +228,14 @@ class EngineeringTest(unittest.TestCase):
 
 
 class E17Test(unittest.TestCase):
+    def test_fault_detail(self):
+        a=e.Analyzer();a.allow_output=True
+        vals=[0,0,0,0,0,1,0,4,16,8,59920,46000]
+        a.feed(encode(0x34,0,30,e.MAIN,struct.pack("<16I",e.MAGIC,e.FAULT_DETAIL,7,14,*vals)))
+        self.assertEqual(a.errors,[])
+        self.assertEqual(a.fault_detail["fault"],14)
+        self.assertEqual(a.fault_detail["dropped_wave"],1)
+
     def test_decode(self):
         a=e.Analyzer()
         p=struct.pack("<16I",e.MAGIC,e.E17,7,1,2,e.IV|e.READY|e.POWER,120,0,0,0,1000000,1000000,1,0,5,0)

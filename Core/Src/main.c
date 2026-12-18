@@ -66,7 +66,7 @@ static void usb_service(uint32_t force){
 }
 static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
 static void new_session(void){
-    session+=1u;if(!session)session=0xe1701000u;
+    session+=1u;if(!session)session=0xe1711000u;
     local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
     connected=hello_sent=0;request_id=0;command_id=1;command_op=E10_HELLO;command_arg=0;
     configured_id=requested_pending=0;next_probe=miliseconds;
@@ -284,7 +284,7 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    e06_app_init();session=0xe1701000u|(DWT->CYCCNT&0xfffu);new_session();
+    e06_app_init();session=0xe1711000u|(DWT->CYCCNT&0xfffu);new_session();
     while(!uart_open(E10_BAUD)){uart_close();e06_app_step(0);LL_mDelay(50);}
     poll_last=DWT->CYCCNT;
     for(;;){

@@ -27,6 +27,7 @@ uint32_t e11_ui_mask=5;
 uint32_t e15_ui_arm_token,e15_ui_cal_open,e15_ui_current_ma,e15_ui_izero,e15_ui_ihigh,e15_ui_iref;
 uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm,e14_ui_extrap;
 uint32_t e16_ui[12],e16_ui_id,e16_ui_ms;
+uint32_t e17_ui[12],e17_ui_id,e17_ui_ms;
 static uint32_t local_op,local_arg,local_ref;
 void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref){
     e13_ui_confirm=0;local_op=op;local_arg=arg;local_ref=ref;
@@ -65,13 +66,13 @@ static void usb_service(uint32_t force){
 }
 static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
 static void new_session(void){
-    session+=1u;if(!session)session=0xe1601000u;
+    session+=1u;if(!session)session=0xe1701000u;
     local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
     connected=hello_sent=0;request_id=0;command_id=1;command_op=E10_HELLO;command_arg=0;
     configured_id=requested_pending=0;next_probe=miliseconds;
     e07_app_request(0,0);e10_app_invalidate();e10_ui_raw_valid=0;
     e10_ui_state=E10_WAIT;nv_seen=cal_busy=0;e11_ui_scale_mask=e11_ui_zero_mask=e11_ui_preview_mask=e11_ui_preview_id=e11_ui_cal_result=0;
-    e16_ui_id=0;memset(e16_ui,0,sizeof e16_ui);e14_ui_extrap=0;e13_ui_count[0]=e13_ui_count[1]=e13_ui_err[0]=e13_ui_err[1]=e13_ui_confirm=0;
+    e16_ui_id=e17_ui_id=0;memset(e17_ui,0,sizeof e17_ui);memset(e16_ui,0,sizeof e16_ui);e14_ui_extrap=0;e13_ui_count[0]=e13_ui_count[1]=e13_ui_err[0]=e13_ui_err[1]=e13_ui_confirm=0;
 }
 static bool issue_command(uint32_t op,uint32_t arg,uint32_t ref){
     if(!connected||paused||!nv_seen)return false;
@@ -241,6 +242,9 @@ static void receive_frame(SWFrame *f)
         }else if(op==E16_MEASURE&&peer==session&&connected){
             for(unsigned j=0;j<12;++j)e16_ui[j]=sw_get32(p+16+4*j);
             e16_ui_id=id;e16_ui_ms=miliseconds;
+        }else if(op==E17_MEASURE&&peer==session&&connected){
+            for(unsigned j=0;j<12;++j)e17_ui[j]=sw_get32(p+16+4*j);
+            e17_ui_id=id;e17_ui_ms=miliseconds;
         }else if(op==E14_SCALE&&peer==session&&connected){
             e14_ui_extrap=sw_get32(p+40);e15_ui_current_ma=sw_get32(p+48);e15_ui_izero=sw_get32(p+52);e15_ui_ihigh=sw_get32(p+56);e15_ui_iref=sw_get32(p+60);
         }else if(op==E10_RAW&&sw_get32(p+16)&&peer==session&&connected){
@@ -280,7 +284,7 @@ int main(void)
     NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
     NVIC_SetPriority(DMA1_Channel4_IRQn,1);
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;DWT->CYCCNT=0;DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
-    e06_app_init();session=0xe1601000u|(DWT->CYCCNT&0xfffu);new_session();
+    e06_app_init();session=0xe1701000u|(DWT->CYCCNT&0xfffu);new_session();
     while(!uart_open(E10_BAUD)){uart_close();e06_app_step(0);LL_mDelay(50);}
     poll_last=DWT->CYCCNT;
     for(;;){

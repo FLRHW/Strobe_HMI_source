@@ -270,7 +270,7 @@ static void test_stage4a_view(void){
     hmi_measurements_accept(&m,&t);hmi_link_note(&l,true,UINT32_MAX-50u);
     m.sender_uptime=10;sw_put32(m.wire_payload+36,UINT32_MAX-89u);
     assert(hmi_view_age(&m,&l,49,false,&age)&&age==200);
-    assert(hmi_view_next(HV_CONFIG)==HV_PULSE);
+    assert(hmi_view_next(HV_SUPPLY)==HV_PULSE);
 }
 
 static void test_stage4a_refinements(void){
@@ -708,11 +708,11 @@ static void test_ui_navigation(void)
     assert(hmi_page_tap(HMI_HOME,120,275) == HMI_HOME);
     assert(hmi_page_tap(HMI_HOME,239,319) == HMI_DIAG);
     assert(hmi_page_tap(HMI_SETTINGS,10,37) == HMI_SETTINGS);
-    assert(hmi_page_tap(HMI_SETTINGS,10,38) == HMI_CAL);
-    assert(hmi_page_tap(HMI_SETTINGS,235,75) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,10,122) == HMI_CAL);
+    assert(hmi_page_tap(HMI_SETTINGS,235,159) == HMI_CAL);
     assert(hmi_page_tap(HMI_SETTINGS,236,75) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_SETTINGS,10,76) == HMI_SETTINGS);
-    assert(hmi_page_tap(HMI_SETTINGS,10,126) == HMI_SETTINGS);
+    assert(hmi_page_tap(HMI_SETTINGS,10,162) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_CAL,10,300) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,240,300) == HMI_HOME);
     assert(hmi_page_tap(HMI_HOME,50,100) == HMI_HOME);
@@ -830,3 +830,4 @@ int main(void)
     test_ui_navigation();
     puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");
 }
+

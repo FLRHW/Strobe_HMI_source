@@ -3,7 +3,7 @@
 
 #include "hmi_parameters.h"
 
-typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM } HmiPage;
+typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM, HMI_VCAL, HMI_ICAL, HMI_REVIEW, HMI_LIMITS, HMI_TOUCH_CAL } HmiPage;
 typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HOLD_MS 1000u
 #define HMI_BUTTON_DEBOUNCE_MS 30u
@@ -83,7 +83,7 @@ static inline HmiPage hmi_page_tap(HmiPage page, uint16_t x, uint16_t y)
 {
     if (x >= 240u || y >= 320u || page == HMI_KEYPAD || page == HMI_UNLOCK || page == HMI_ARM_CONFIRM) return page;
     if (y >= HMI_NAV_Y) return page == HMI_CAL ? HMI_SETTINGS : (HmiPage)(x / 60u);
-    if (page == HMI_SETTINGS && hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y))
+    if (page == HMI_SETTINGS && hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y+2u*HMI_SET_PITCH))
         return HMI_CAL;
     return page;
 }
@@ -239,6 +239,7 @@ typedef struct {
     uint8_t channel, length;
     uint32_t maximum; /* dynamic width limit captured when modal opens */
     bool replace_first, error, width_ms;
+    uint8_t focus; /* 0..11, 12 means touch-only */
 } HmiKeypad;
 
 static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
@@ -273,7 +274,7 @@ static inline uint8_t hmi_keypad_hit(uint16_t x, uint16_t y)
 static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t ch, uint32_t now)
 {
     if (p->locked || (ch >= PARAMS && ch != HMI_CAP_CHANNEL)) return false;
-    *k = (HmiKeypad){.channel = ch, .replace_first = true,
+    *k = (HmiKeypad){.channel = ch, .replace_first = true, .focus=12,
         .maximum=ch==HMI_CAP_CHANNEL?SW_CAP_MAX:(uint32_t)hmi_parameter_edit_max(p,ch),
         .width_ms = ch == PERIOD && hmi_parameter_width_ms(p, now)};
     char field[13];
@@ -349,4 +350,5 @@ static inline bool hmi_keypad_apply(HmiKeypad *k, HmiParameters *p)
 }
 
 #endif
+
 

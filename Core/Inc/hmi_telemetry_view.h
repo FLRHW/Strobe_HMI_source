@@ -5,7 +5,7 @@
 #include "hmi_ui.h"
 
 enum { HV_OFF=6,HV_VIN,HV_IIN,HV_VOUT,HV_IOUT,HV_WIDTH,HV_FREQ,HV_COUNT };
-enum { HV_PULSE,HV_TIMING,HV_SUPPLY,HV_CONFIG,HV_PAGE_COUNT };
+enum { HV_PULSE,HV_ENERGY,HV_SUPPLY,HV_PAGE_COUNT };
 enum { HA_UNKNOWN,HA_WAIT,HA_PENDING,HA_CONFIGURED,HA_LIMITED,HA_REJECTED,HA_MISMATCH };
 typedef struct {uint32_t id,boot,since;uint8_t state;} HmiAckNotice;
 static inline bool hmi_ack_home_visible(HmiAckNotice *n,uint8_t state,uint32_t id,uint32_t boot,uint32_t now){
@@ -97,3 +97,4 @@ static inline bool hmi_view_config(const HmiMeasurements *m,const HmiLinkStatus 
     return true;
 }
 #endif
+

@@ -1,3 +1,7 @@
+# UI review revision 4 — 2026-12-18
+
+Interactive HMI proposal recorded in [UI_REVIEW_V4.md](UI_REVIEW_V4.md) and [standalone mock-up](ui/strobe-hmi-review-v4.html). Incorporates the full latest review including three MEAS subpages, simplified output confirmation and calibration hierarchy. No embedded firmware changes; awaiting further UI review/approval. E17AB2 hardware report e17-run-20261218-184606.json PASS (6 completed pulses, 59,774/76,800 cycles maximum block, no drops, edge/RX/TX errors); HV-off workload only, not energy accuracy or new protective limit validation. See linked review for design decisions and remaining implementation work.
+
 # E17AB2 — first hardware attempt, targeted optimization
 
 2026-12-18 report e17-run-20261218-154516.json: FAIL Main fault 14 (S_WORK, multiple possible causes). Existing calibration generation 2, mask 7, cap 5 uF retained; accepted 1 Hz/400 ms. First pulse started (one rising edge, no completed pulse). Last good metrics block 59,920/76,800 cycles (78.02%), ADC copy 13,510 cycles, DMA lag 1, no dropped/edge/tx errors **as of last good report**. One rising capture delivered, 468080 wave samples; HMI max backlog 1249, no USB drops/fail. Actual fault cause unknown since collector stopped at first fault status before detailed counters. Suspect expensive continuous integration delays UART scheduling and causes queue loss; not an ADC overrun diagnosis.

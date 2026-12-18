@@ -321,7 +321,7 @@ static bool draw_nav(HmiPage page, HmiTouchView t)
 {
     static const char *const names[] = {"HOME","MEAS","SET","DIAG"};
     if (page == HMI_ARM_CONFIRM) {
-        ILI9341_DrawCenteredD((uint16_t)(nav_segment*120u), HMI_NAV_Y, 120u,HMI_NAV_HEIGHT,nav_segment?"ARM OUTPUT":"KEEP DISABLED",UI_TITLE,nav_segment?UI_KEY_CONFIRM:UI_TAB);
+        ILI9341_DrawCenteredD((uint16_t)(nav_segment*120u), HMI_NAV_Y, 120u,HMI_NAV_HEIGHT,nav_segment?"ARM OUTPUT":"KEEP OFF",UI_TITLE,nav_segment?UI_KEY_CONFIRM:UI_TAB);
         return ++nav_segment==2;
     }
     if (page == HMI_UNLOCK) {

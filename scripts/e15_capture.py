@@ -526,7 +526,7 @@ def interlock(args,raw,report):
         quiet(0,"tokenless_no_pulses")
         print("SET > ARM OUTPUT. Do not confirm yet.",flush=True)
         prep=wait(lambda s:s["cmd_op"]==9 and s["cmd_result"]==0 and s["arm_ready"],"warning_prepared")
-        print("Tap KEEP DISABLED now.",flush=True)
+        print("Tap KEEP OFF now.",flush=True)
         cancelled=wait(lambda s:command(3,prep["cmd_id"])(s) and s["state"]==INHIBITED and not s["arm_ready"],"warning_cancelled")
         quiet(0,"cancel_no_pulses")
         print("Now SET > ARM OUTPUT. Do not confirm yet; HV must remain OFF.",flush=True)

@@ -152,6 +152,26 @@ class ReadOnlyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frame validation"):
             self.collect(1, pin_low=0)
 
+class InterlockStatusTest(unittest.TestCase):
+    def status(self, a, seq, state, op, result, flags=0, pin_low=1):
+        p=struct.pack("<16I",e.MAGIC,e.STATUS,1,seq+1,state,result,op,1,0,0,1000,0,0,0,pin_low,flags)
+        a.feed(encode(0x34,seq,seq*50,e.MAIN,p))
+    def test_explicit_arm_and_calibration(self):
+        a=e.Analyzer();a.allow_output=True
+        self.status(a,0,e.INHIBITED,9,0,0x80000000)
+        self.assertTrue(a.status["arm_ready"])
+        self.status(a,1,e.RUNNING,2,0)
+        self.assertFalse(a.errors)
+        self.status(a,2,e.STOPPING,7,0,0x40000000)
+        self.status(a,3,e.INHIBITED,7,0,0x40000000)
+        self.assertTrue(a.status["cal_mode"])
+        self.status(a,4,e.RUNNING,2,0,0x40000000)
+        self.assertIn("output without explicit ARM",a.errors)
+    def test_unconfirmed_output(self):
+        a=e.Analyzer();a.allow_output=True
+        self.status(a,0,e.RUNNING,2,1)
+        self.assertIn("output without explicit ARM",a.errors)
+
 
 if __name__ == "__main__":
     unittest.main()

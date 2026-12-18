@@ -1,3 +1,7 @@
+# UI review revision 5 — 2026-12-18
+
+[UI_REVIEW_V5.md](UI_REVIEW_V5.md) and [interactive mock-up](ui/strobe-hmi-review-v5.html) supersede v4. Encoder menu navigation and HOME 1-second shortcuts, saved calibration review accessibility, mock capture workflow and numeric alignment revised. JS state tests passed; no firmware changes or hardware validation. Awaiting user review. Prior v4 and E17 hardware results remain below.
+
 # UI review revision 4 — 2026-12-18
 
 Interactive HMI proposal recorded in [UI_REVIEW_V4.md](UI_REVIEW_V4.md) and [standalone mock-up](ui/strobe-hmi-review-v4.html). Incorporates the full latest review including three MEAS subpages, simplified output confirmation and calibration hierarchy. No embedded firmware changes; awaiting further UI review/approval. E17AB2 hardware report e17-run-20261218-184606.json PASS (6 completed pulses, 59,774/76,800 cycles maximum block, no drops, edge/RX/TX errors); HV-off workload only, not energy accuracy or new protective limit validation. See linked review for design decisions and remaining implementation work.

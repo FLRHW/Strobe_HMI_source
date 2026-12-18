@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Strobe HMI review v5</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#f5f5f5;color:#222}</style></head><body>
+<div id="strobe-v5" class="viz-dotted-background">
+<div class="layout">
+ <div class="device">
+  <div class="screen-wrap"><div class="screen" id="strobe-screen" aria-label="240 by 320 pixel strobe HMI"></div></div>
+  <div class="encoders">
+   <div><span>WIDTH</span><div><button data-enc="width:-1" aria-label="Decrease width">−</button><button data-press="width" aria-label="Press width encoder">●</button><button data-enc="width:1" aria-label="Increase width">+</button></div></div>
+   <div><span>FREQ</span><div><button data-enc="freq:-1" aria-label="Decrease frequency">−</button><button data-press="freq" aria-label="Press frequency encoder">●</button><button data-enc="freq:1" aria-label="Increase frequency">+</button></div></div>
+   <div><span>SUP</span><div><button data-enc="sup:-1" aria-label="Decrease supply">−</button><button data-press="sup" aria-label="Press supply encoder">●</button><button data-enc="sup:1" aria-label="Increase supply">+</button></div></div>
+  </div>
+ </div>
+ <div class="sim">
+  <strong>Simulation controls</strong><p>Mock values only. No connection to hardware.</p>
+  <label>Condition<select id="condition"><option value="energy">Discharge energy exceeded</option><option value="power">Average power exceeded</option><option value="col">Collector voltage exceeded</option><option value="link">Communication lost</option></select></label>
+  <button id="trigger">Simulate condition</button><button id="clear">Condition clears</button>
+  <label class="check"><input type="checkbox" id="hold"> Hold acknowledgements</label><button id="ack">Acknowledge settings</button>
+  <button id="reset">Reset mockup</button>
+  <div id="feedback" aria-live="polite">Select ENABLE OUTPUT on HOME or configure in SET.</div>
+  <p>HOME: hold WIDTH for output, FREQ for limits. Menus: WIDTH −/+ selects, press WIDTH to activate. SUP: back or page navigation. Keypad: WIDTH across, FREQ down/up; hold WIDTH to apply.</p>
+ </div>
+</div>
+</div>
+<style>
+#strobe-v5{padding:14px 8px;box-sizing:border-box}#strobe-v5 *{box-sizing:border-box}
+#strobe-v5 .layout{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;gap:18px}
+#strobe-v5 .device{width:min(100%,374px);background:#202325;border:1px solid #454b50;border-radius:12px;padding:10px;box-shadow:0 8px 16px #0003}
+#strobe-v5 .screen-wrap{width:100%;aspect-ratio:3/4;position:relative;background:#000;overflow:hidden}
+#strobe-v5 .screen{background:#000;color:#fff;width:240px;height:320px;position:absolute;top:0;left:0;transform-origin:top left;font:600 17px/1.15 "Courier New",monospace;-webkit-font-smoothing:none;overflow:hidden}
+#strobe-v5 .screen button{font:inherit;color:inherit;background:none;border:0;border-radius:0;padding:0;line-height:1.15}
+#strobe-v5 .row{position:absolute;left:4px;right:4px;height:24px;display:flex;align-items:center;white-space:pre;justify-content:space-between}
+#strobe-v5 .title{justify-content:center;color:#fff}#strobe-v5 .cyan{color:#40e0d0!important}#strobe-v5 .green{color:#00ff00!important}#strobe-v5 .yellow{color:#ffff00!important}#strobe-v5 .grey{color:#9c9c9c!important}#strobe-v5 .red{background:#b10000!important;color:#fff!important}
+#strobe-v5 .row button{width:100%;height:100%;display:flex;justify-content:space-between;align-items:center;text-align:left}
+#strobe-v5 .val{margin-left:auto;text-align:right;white-space:pre}
+#strobe-v5 .unit{display:inline-block;width:32px;text-align:left;margin-left:5px}
+#strobe-v5 .digit{text-decoration:underline;text-decoration-color:white;text-underline-offset:3px}
+#strobe-v5 .nav{position:absolute;display:flex;left:0;right:0;bottom:0;height:44px;min-height:44px;align-items:stretch;gap:0;padding:0;margin:0}
+#strobe-v5 .nav button{flex:1;min-width:0;height:44px;align-self:stretch;display:flex;align-items:center;justify-content:center;background:#292829;color:#fff;border-right:1px solid #000;text-align:center}
+#strobe-v5 .nav .active{background:#008e9c}#strobe-v5 .nav .danger{background:#a60000}
+#strobe-v5 .screen .big{position:absolute;left:4px;right:4px;background:#294552;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap}
+#strobe-v5 .screen .big.red{background:#b10000!important}
+#strobe-v5 .screen button.selected{outline:1.5px solid white;outline-offset:-2px}
+#strobe-v5 .encoders [data-press].holding{background:#008e9c}
+#strobe-v5 .keys{position:absolute;top:78px;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,48px)}
+#strobe-v5 .keys button{background:#292829;border:1px solid #000;font-size:16px}
+#strobe-v5 .keys button:nth-child(even){background:#18381b}
+#strobe-v5 .keys button:disabled{color:#777}
+#strobe-v5 .encoders{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;color:#cfd4d8;text-align:center;font:11px/1.1 system-ui,sans-serif}
+#strobe-v5 .encoders span{display:block;margin-bottom:5px}
+#strobe-v5 .encoders div div{display:flex;gap:3px;justify-content:center}
+#strobe-v5 .encoders button{background:#393f43;color:white;border:1px solid #555;border-radius:4px;font-size:15px;min-width:26px;min-height:32px;padding:2px}
+#strobe-v5 .sim{width:232px;max-width:100%;color:light-dark(#252525,#f0f0f0);font:13px/1.4 system-ui,sans-serif;display:grid;gap:8px}
+#strobe-v5 .sim strong{font-size:15px}#strobe-v5 .sim p{margin:0;color:light-dark(#555,#aaa)}
+#strobe-v5 .sim label{display:grid;gap:4px;font-size:12px}#strobe-v5 .sim .check{display:flex;align-items:center;gap:7px}
+#strobe-v5 .sim select,#strobe-v5 .sim input,#strobe-v5 .sim button{font:inherit;padding:9px 10px;max-width:100%;border:1px solid light-dark(#c8c8c8,#626262);border-radius:6px;background:light-dark(#fff,#252525);color:inherit}
+#strobe-v5 .sim button{text-align:left}#strobe-v5 #feedback{padding:9px;border-left:3px solid light-dark(#737373,#a0a0a0);background:light-dark(#ededed,#333);min-height:45px}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('strobe-v5'),q=id=>root.querySelector('#'+id),screen=q('strobe-screen'),wrap=root.querySelector('.screen-wrap');
+const init=()=>({page:'HOME',meas:0,diag:0,set:0,armed:false,online:true,locked:false,sup:600,freq:1,width:50,cap:400,savedCap:400,energy:20,power:50,col:30,blank:20,policy:{energy:'WARN',power:'WARN',col:'DISARM'},on:{energy:true,power:true,col:true},alarms:{},active:{},pending:{},digit:{width:0,freq:0,sup:0},selected:null,edit:null,focus:null,keyFocus:0,keyUsing:false,pulseCount:0,pulseFraction:0,lastPulse:null,events:[],channel:'BUS + COL',draft:{BUS:[],COL:[],CURRENT:[]},points:{BUS:[0,200,400,600,800],COL:[0,200,400,600,800],CURRENT:[0]},touch:0,calStatus:''});
+let s=init(),ackTimer=0,lastTick=Date.now(),pressed=false,menuActions=[];
+const names={energy:'DISCHARGE ENERGY',power:'AVERAGE POWER',col:'COLLECTOR VOLTAGE',link:'COMMUNICATION LOST'},short={energy:'ENERGY LIMIT',power:'POWER LIMIT',col:'COL ON LIMIT',link:'LINK LOST'};
+const fmt=(v,d=0)=>Number(v).toFixed(d),say=t=>q('feedback').textContent=t;
+const e=(tag,cls,txt)=>{let x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x;};
+const btn=(t,fn,c='')=>{let b=e('button',c,t);b.type='button';b.addEventListener('click',fn);return b;};
+const alerts=()=>Object.keys(s.alarms).filter(k=>s.alarms[k]);
+function go(p){if(s.page!==p){s.focus=null;s.keyUsing=false;}s.page=p;render();}
+function row(i,l,v='',u='',c='',fn=null){let r=e('div','row '+c);r.style.top=(6+i*24)+'px';let t=fn?btn('',fn):r;if(fn)r.append(t);t.append(e('span','',l));if(v!==''){t.append(e('span','val',v));if(u||(['DIAG','REVIEW'].includes(s.page)&&i>=2))t.append(e('span','unit',u||' '));}screen.append(r);return r;}
+function title(t){row(0,t,'','','title'+(alerts().length&&['KEY','ARM','UNLOCK','CAL','VCAL','ICAL','REVIEW','TOUCH'].includes(s.page)?' red':''));}
+function register(b,fn){let i=menuActions.length;menuActions.push(fn);if(s.focus===i)b.classList.add('selected');}
+function big(y,h,t,fn,c=''){let b=btn(t,fn,'big '+c);b.style.top=y+'px';b.style.height=h+'px';screen.append(b);if(['SET','CAL','VCAL','ICAL'].includes(s.page))register(b,fn);return b;}
+function nav(a){let n=e('div','nav');a.forEach(([t,f,c])=>{let b=btn(t,f,c||'');n.append(b);if(s.page==='ALERT')register(b,f);});screen.append(n);}
+function advance(p=s.page,draw=true){if(p==='MEAS')s.meas=(s.meas+1)%3;else if(p==='SET')s.set=(s.set+1)%3;else if(p==='DIAG')s.diag=(s.diag+1)%5;s.focus=null;if(draw)render();}
+function footer(){nav(['HOME','MEAS','SET','DIAG'].map(p=>[p,()=>{if(p===s.page)advance(p,false);go(p)},(p===s.page?'active ':'')+(alerts().length&&p==='HOME'?'danger':'')]));}
+function counter(n,total,rx=false){let r=row(1,rx?(s.online?'RX':'RX RECOVERING'):'',n+'/'+total,'','cyan',()=>advance());if(rx)r.querySelector('button span').className=s.online?'green':'yellow';}
+function back(p='SET'){nav([['BACK',()=>go(p),'active']]);}
+function color(k){return !s.online?'grey':s.pending[k]?'yellow':'green';}
+function ackAll(){if(!s.online){say('Main offline.');return;}clearTimeout(ackTimer);s.pending={};say('Main acknowledged current settings.');render();}
+function requestAck(k){s.pending[k]=true;clearTimeout(ackTimer);if(s.online&&!q('hold').checked)ackTimer=setTimeout(ackAll,1000);}
+function calColor(){return !s.online?'grey':s.points.BUS.length>=2&&s.points.COL.length>=2&&s.points.CURRENT.includes(0)?'green':'yellow';}
+function alarmLabel(){let a=alerts();return a.length>1?a.length+' LIMITS / FAULTS':a.length?short[a[0]]:'LIMITS OK';}
+function home(){title('1 kV STROBE');if(s.locked)row(1,'PARAMETERS LOCKED','','','yellow');
+ const vals=[['SUPPLY','sup',0,'V'],['FREQUENCY','freq',2,'Hz'],['WIDTH','width',s.width>=1000?3:0,s.width>=1000?'ms':'µs']];
+ vals.forEach(([l,k,d,u],i)=>{let v=fmt(k==='width'&&u==='ms'?s.width/1000:s[k],d),r=row(i+2,l,v,u,color(k),()=>openKey(k));if(s.selected===k){let a=v.split(''),ix=a.map((ch,i)=>ch==='.'?-1:i).filter(i=>i>=0),j=ix[ix.length-1-s.digit[k]],el=r.querySelector('.val');if(j!==undefined){el.textContent='';a.forEach((ch,i)=>el.append(e('span',i===j?'digit':'',ch)));}}});
+ row(6,'BUS',s.online?fmt(s.sup-.2,1):'--','V',s.online?'green':'grey');row(7,'IPEAK',s.online&&s.lastPulse?'18.7':'--','A',s.online&&s.lastPulse?'green':'grey');
+ big(198,34,alarmLabel(),()=>go('ALERT'),alerts().length?'red':'grey');big(236,34,s.armed?'DISABLE OUTPUT':'ENABLE OUTPUT',toggleOutput,s.armed?'yellow':!s.online?'grey':'');footer();}
+const avgWindow=()=>Math.max(1,2/s.freq);
+function averagePower(now=Date.now()){let events=s.events.filter(p=>p.t>now-avgWindow()*1000&&p.t<=now);return {cap:events.reduce((a,p)=>a+p.cap,0)/avgWindow(),lamp:events.reduce((a,p)=>a+p.lamp,0)/avgWindow()};}
+function meas(){title(['PULSE MEASUREMENTS','ENERGY ESTIMATES','SUPPLY MEASUREMENTS'][s.meas]);counter(s.meas+1,3);let p=s.lastPulse,pulse=!!p&&s.online,now=Date.now(),age=pulse?fmt(Math.max(0,(now-p.t)/1000),1):'--';
+ const val=(i,l,v,u,c='green')=>row(i,l,s.online?v:'--',u,s.online?c:'grey'),pre=pulse?fmt(p.pre,1):'--',post=pulse?fmt(p.post,1):'--';
+ if(s.meas===0){val(2,'BUS PRE',pre,'V');val(3,'BUS POST',post,'V');val(4,'IPEAK',pulse?'18.7':'--','A');val(5,'VCOL ON',s.active.col?fmt(s.col+.1,1):pulse?'14.2':'--','V',s.active.col?'red':'green');val(6,'VCOL OFF',pulse?fmt(p.pre-1.8,1):'--','V');val(7,'WIDTH',pulse?fmt(p.width>=1000?p.width/1000:p.width,p.width>=1000?3:0):'--',pulse&&p.width>=1000?'ms':'µs');val(8,'FREQ',pulse?fmt(p.freq,2):'--','Hz');val(10,'LAST PULSE',age,'s','grey');}
+ else if(s.meas===1){let a=averagePower(now);val(2,'BUS PRE',pre,'V');val(3,'BUS POST',post,'V');val(4,'CAP ΔE',s.active.energy?fmt(s.energy+.1,1):pulse?fmt(p.cap,1):'--','J',s.active.energy?'red':'green');val(5,'LAMP E',pulse?fmt(p.lamp,1):'--','J');val(6,'NEXT E',s.armed&&pulse&&p.freq===s.freq&&p.width===s.width&&p.sup===s.sup&&p.capacitance===s.cap?fmt(p.cap,1):'--','J');val(7,'CAP POWER',s.active.power?fmt(s.power+.1,1):pulse?fmt(a.cap,1):'--','W',s.active.power?'red':'green');val(8,'LAMP POWER',pulse?fmt(a.lamp,1):'--','W');val(10,'AVG WINDOW',fmt(avgWindow(),1),'s','grey');}
+ else {val(2,'VIN SIM','230','V','yellow');val(3,'IIN SIM','0.5','A','yellow');val(4,'VOUT SIM',fmt(s.sup),'V','yellow');val(5,'IOUT SIM','0.1','A','yellow');row(8,'SIM = synthetic','','','yellow');val(10,'SUP AGE','0.1','s','grey');}footer();}
+function diag(){title(['DIAG OVERVIEW','HMI UART ERRORS','HMI FRAME COUNTS','MAIN LINK COUNTS','FIRMWARE / LINK'][s.diag]);counter(s.diag+1,5,true);let a;
+ if(s.diag===0)a=[['HMI uptime:','126','s'],['MAIN up:',s.online?'124':'--','s'],['RX errors:','0'],['RX timeout:',s.active.link?'1':'0'],['Peer change:','1'],['Invalid B/I:','0'],['ADC W/F/S:','OK'],[' 985/7  985/7  985/7','']];
+ else if(s.diag===1)a=['UART ORE:','UART FE:','UART NE:','UART PE:','RX DMA TE:','TX DMA TE:','Ring full:','Loss events:'].map(x=>[x,'0']);
+ else if(s.diag===4)a=[['HMI FW:','2.1.3'],['MAIN FW:','2.0.0'],['HMI RESET:','0000','H'],['MAIN RESET:','0000','H'],['MAIN CAPS:','000F','H'],['TEL RATE:','20','Hz'],['FAULT CODE:',s.online?(alerts().some(k=>s.active[k]&&s.policy[k]==='DISARM')?'1':'0'):'--'],['PULSE COUNT:',s.online?String(s.pulseCount):'--'],['RX AGE:',s.online?'0.0':'--','s']];
+ else a=['Valid RX:','CRC errors:','Frame errors:','Type/len:','Loss events:','Seq gaps:','Dup/order:','Timeouts:'].map((x,i)=>[x,i===0?'3912':'0']);
+ a.forEach(([l,v,u],i)=>row(i+2,l,v,u,'grey'));footer();}
+function settings(){title(['SETTINGS','LIMIT SETTINGS','LIMIT REACTIONS'][s.set]);counter(s.set+1,3);let b=(i,t,f,c)=>big(54+i*42,38,t,f,c);
+ if(s.set===0){b(0,s.locked?'UNLOCK PARAM':'LOCK PARAM',()=>s.locked?go('UNLOCK'):(s.locked=true,s.selected=null,render()),s.locked?'yellow':'');b(1,'CAPACITANCE: '+s.cap+' µF',()=>openKey('cap'),color('cap'));b(2,'CALIBRATE V / I',()=>{s.armed=false;s.draft={BUS:[],COL:[],CURRENT:[]};s.channel='BUS + COL';s.calStatus='';go('CAL');say('Output inhibited for calibration.');},calColor());b(3,'CALIBRATE TOUCH',()=>{s.armed=false;s.touch=0;go('TOUCH')},'green');}
+ else if(s.set===1){b(0,'MAX ENERGY: '+(s.on.energy?s.energy+' J':'OFF'),()=>openKey('energy'),alerts().includes('energy')?'red':'');b(1,'MAX POWER: '+(s.on.power?s.power+' W':'OFF'),()=>openKey('power'),alerts().includes('power')?'red':'');b(2,'MAX COL ON: '+(s.on.col?s.col+' V':'OFF'),()=>openKey('col'),alerts().includes('col')?'red':'');b(3,'COL BLANK: '+s.blank+' µs',()=>openKey('blank'));b(4,'LIMIT REACTIONS',()=>{s.set=2;render()});}
+ else{['energy','power','col'].forEach((k,i)=>b(i,short[k]+': '+s.policy[k],()=>{s.policy[k]=s.policy[k]==='WARN'?'DISARM':'WARN';render()},alerts().includes(k)?'red':''));row(8,'WARN: continue','','','grey');row(9,'DISARM: stop output','','','grey');row(10,'COL: cut active pulse','','','yellow');}footer();}
+const configs={width:['WIDTH',0,'µs',1,999999],freq:['FREQUENCY',2,'Hz',.05,299.99],sup:['SUPPLY',0,'V',400,1000],cap:['CAP',0,'µF',1,60000],energy:['MAX ENERGY',1,'J',0,9999],power:['MAX POWER',1,'W',0,9999],col:['MAX COL ON',1,'V',0,1000],blank:['COL BLANK',0,'µs',0,999999],ref:['REFERENCE',1,'V',0,1000],gain:['REFERENCE',1,'A',0,660]};
+const maxWidth=(f=s.freq)=>Math.min(999999,Math.floor(500000/f));
+function openKey(k){if(s.locked&&['width','freq','sup','cap'].includes(k)){say('Parameters locked. Unlock in SET.');return;}let c=[...configs[k]];if(k==='width'){c[4]=maxWidth();if(s.width>=1000){c[1]=3;c[2]='ms';c[3]=.001;c[4]/=1000;}}let v=k==='ref'||k==='gain'?'0':k==='width'&&c[2]==='ms'?fmt(s.width/1000,3):String(['energy','power','col'].includes(k)&&!s.on[k]?0:s[k]);s.edit={k,c,draft:v,first:true,error:false,return:s.page};s.keyFocus=0;go('KEY');}
+function applyValue(k,n){if(k==='freq'){if(s.freq!==n){s.freq=n;requestAck('freq');}if(s.width>maxWidth()){s.width=maxWidth();requestAck('width');}}else if(k==='width'){n=Math.round(n);if(s.width!==n){s.width=n;requestAck(k);}}else if(['energy','power','col'].includes(k)){s.on[k]=n>0;if(n>0)s[k]=n;}else if(s[k]!==n){s[k]=n;if(k==='sup'||k==='cap')requestAck(k);if(k==='cap'){s.savedCap=n;say('Capacitance stored on HMI; awaiting Main acknowledgement.');}}}
+function keyInput(x){let d=s.edit;if(x==='DEL'){d.draft=d.first?'':d.draft.slice(0,-1);d.first=false;}else{if(x==='.'&&(!d.c[1]||(!d.first&&d.draft.includes('.'))))return;if(d.first)d.draft='';d.first=false;if(d.draft.length<9)d.draft+=x==='.'&&!d.draft?'0.':x;}d.error=false;render();}
+function keyApply(){let d=s.edit,n=Number(d.draft),frac=d.draft.includes('.')?d.draft.split('.')[1].length:0;if(!d.draft||d.draft.endsWith('.')||!Number.isFinite(n)||frac>d.c[1]||n<d.c[3]||n>d.c[4]){d.error=true;render();return;}if(d.k==='ref'||d.k==='gain')capture(n,d.k==='gain');else applyValue(d.k,d.k==='width'&&d.c[2]==='ms'?n*1000:n);s.edit=null;go(d.return);}
+const keys='789456123.0'.split('').concat('DEL');
+function keypad(){let d=s.edit;title('EDIT '+d.c[0]+' ('+d.c[2]+')');row(1,'NEW: '+(d.draft||'_'),'','','cyan');row(2,d.error?'INVALID / RANGE':d.k==='width'?'MAX '+d.c[4]+' '+d.c[2]:d.c[3]+' - '+d.c[4]+' '+d.c[2],'','',d.error?'yellow':'grey');let grid=e('div','keys');keys.forEach((k,i)=>{let b=btn(k,()=>{s.keyFocus=i;keyInput(k)});if(k==='.'&&!d.c[1])b.disabled=true;if(s.keyUsing&&s.keyFocus===i)b.classList.add('selected');grid.append(b)});screen.append(grid);nav([['CANCEL',()=>{let p=d.return;s.edit=null;go(p)}],['APPLY',keyApply,'active']]);}
+const armBlocked=()=>!s.online||Object.keys(s.pending).length||alerts().some(k=>s.active[k]&&(k==='link'||s.policy[k]==='DISARM'));
+function confirmEnable(){if(armBlocked()){say('Cannot enable: Main offline, settings pending or fault active.');return;}s.armed=true;s.pulseFraction=0;lastTick=Date.now();say('Output enabled (simulation).');go('HOME');}
+function toggleOutput(){if(s.armed){s.armed=false;say('Output disabled.');render();}else go('ARM');}
+function arm(){title('CONFIRM OUTPUT ENABLE');['Ensure the calibration','source is disconnected','and the lamp circuit','is restored before','continuing.'].forEach((t,i)=>row(i+2,t));row(9,!s.online?'MAIN OFFLINE':Object.keys(s.pending).length?'SETTINGS PENDING':armBlocked()?'FAULT - KEEP OFF':'Ready - confirm below','','','yellow');nav([['KEEP OFF',()=>go('HOME')],['ENABLE OUTPUT',confirmEnable,'active']]);}
+function unlock(){title('UNLOCK PARAMETERS');row(3,'Allow setpoint edits?');row(5,'Tap WIDTH to confirm','','','grey');row(6,'Tap SUPPLY to cancel','','','grey');nav([['CANCEL',()=>go('SET')],['UNLOCK',()=>{s.locked=false;go('SET')},'active']]);}
+const selectedChannels=()=>s.page==='ICAL'||s.edit?.k==='gain'?['CURRENT']:s.channel==='BUS + COL'?['BUS','COL']:[s.channel];
+const validDraft=k=>k==='CURRENT'?s.draft[k].includes(0):s.draft[k].length>=2&&s.draft[k].includes(0);
+function capStatus(t){s.calStatus=t;say(t);}
+function capture(v,current){let channels=current?['CURRENT']:selectedChannels();if(!s.online){capStatus('MAIN OFFLINE');return;}
+ if(channels.some(k=>s.draft[k].includes(v)||s.draft[k].length>=(current?2:10))){capStatus('DUPLICATE / FULL');return;}
+ if(v!==0&&channels.some(k=>!s.draft[k].includes(0))){capStatus('CAPTURE ZERO FIRST');return;}
+ if(!current&&v>0&&v<10){capStatus('REFERENCE TOO LOW');return;}
+ channels.forEach(k=>s.draft[k].push(v));capStatus(v===0?'ZERO CAPTURED':'REFERENCE CAPTURED');}
+function cal(){title('V/I CALIBRATION');big(54,38,'VOLTAGE',()=>{s.calStatus='';go('VCAL')},'cyan');big(96,38,'CURRENT',()=>{s.calStatus='';go('ICAL')},'cyan');back();}
+const validSaved=k=>k==='CURRENT'?s.points[k].includes(0):s.points[k].length>=2&&s.points[k].includes(0);
+function subCal(current){title(current?'CURRENT CALIBRATION':'VOLT CAL (2-10 PT)');let channels=current?['CURRENT']:selectedChannels(),n=channels.map(k=>s.draft[k].length),i=0;
+ if(!current){big(54,38,'CHANNEL: '+s.channel,()=>{let a=['BUS + COL','BUS','COL'];s.channel=a[(a.indexOf(s.channel)+1)%3];s.calStatus='';render()},'cyan');i++;}
+ let label=current?'ADD REFERENCE':n.length===1||n[0]===n[1]?'ADD REFERENCE '+String(n[0]).padStart(2,'0')+'/10':'ADD REF B'+String(n[0]).padStart(2,'0')+' C'+String(n[1]).padStart(2,'0');
+ big(54+i*42,38,label,()=>openKey(current?'gain':'ref'),'cyan');
+ const ready=channels.every(validDraft),saved=channels.some(validSaved);
+ big(96+i*42,38,'REVIEW / SAVE FIT',()=>{if(!ready&&!saved){capStatus('NEED VALID POINTS');render();return;}s.reviewChannels=channels.slice();s.reviewReturn=current?'ICAL':'VCAL';s.reviewNew=ready;go('REVIEW')},ready||saved?'green':'grey');
+ if(s.calStatus)row(8,s.calStatus,'','','yellow');back('CAL');}
+function saveReview(){if(!s.reviewNew||!s.online||!s.reviewChannels.every(validDraft)){say('Nothing ready to save.');return;}s.reviewChannels.forEach(k=>{s.points[k]=[...s.draft[k]];s.draft[k]=[]});s.armed=false;s.lastPulse=null;s.events=[];s.pulseCount=0;s.calStatus='CALIBRATION SAVED';say('Simulation: calibration saved; Main restarted, output remains disabled.');go(s.reviewReturn);}
+function review(){title(s.reviewNew?'REVIEW CALIBRATION':'STORED CALIBRATION');let ch=s.reviewChannels||['BUS','COL'],r=2;
+ ch.forEach(k=>{let p=[...(s.reviewNew?s.draft[k]:s.points[k])].sort((a,b)=>a-b);row(r++,k+' POINTS',String(p.length));row(r++,k+' MAX',p.length?fmt(p[p.length-1],1):'--',k==='CURRENT'?'A':'V');});
+ if(s.reviewNew){row(7,'Save and restart Main?');nav([['BACK',()=>go(s.reviewReturn||'CAL')],['SAVE + RESET',saveReview,'active']]);}
+ else back(s.reviewReturn||'CAL');}
+function touch(){title('TOUCH CALIBRATION');if(s.touch<3){let pos=[[15,38],[215,38],[215,220]][s.touch],b=btn('+',()=>{s.touch++;render()},'yellow');b.style.cssText='position:absolute;left:'+pos[0]+'px;top:'+pos[1]+'px;width:20px;height:24px';screen.append(b);row(3,'TAP + THEN RELEASE');row(5,'Tap SUPPLY to cancel');row(7,'Isolate HV for cal','','','grey');}else{row(3,'TOUCH CAL OK','','','green');row(7,'Tap SUPPLY to return');row(8,'Saved to flash','','','grey');}back();}
+function alertPage(){title('LIMIT STATUS');let a=alerts();if(!a.length)row(3,'NO ACTIVE WARNINGS','','','green');else a.forEach((k,i)=>{row(2+i*2,names[k],'','','red');row(3+i*2,s.active[k]?'ACTIVE / '+(k==='link'?'DISARM':s.policy[k]):'CLEARED / LATCHED','','','yellow');});nav([['BACK',()=>go('HOME')],['ACK CLEAR',()=>{Object.keys(s.alarms).forEach(k=>{if(!s.active[k])delete s.alarms[k]});render()},'active']]);}
+function render(){menuActions=[];screen.replaceChildren();({HOME:home,MEAS:meas,SET:settings,DIAG:diag,ARM:arm,UNLOCK:unlock,KEY:keypad,CAL:cal,VCAL:()=>subCal(false),ICAL:()=>subCal(true),REVIEW:review,TOUCH:touch,ALERT:alertPage}[s.page]||home)();}
+q('trigger').onclick=()=>{let k=q('condition').value;if(k!=='link'&&!s.on[k]){say('Limit disabled.');return;}s.alarms[k]=s.active[k]=true;if(k==='link'){s.online=false;clearTimeout(ackTimer);}if(k==='link'||s.policy[k]==='DISARM'){s.armed=false;say(names[k]+': output inhibited. Current page and edit preserved.');}else say(names[k]+': warning only. '+(k==='col'?'Active pulse interrupted. ':'')+'Current page and edit preserved.');render();};
+q('clear').onclick=()=>{let k=q('condition').value;s.active[k]=false;if(k==='link'){s.online=true;['sup','freq','width','cap'].forEach(requestAck);}say('Condition cleared. Warning stays latched until acknowledged; no automatic re-enable.');render();};
+q('reset').onclick=()=>{clearTimeout(ackTimer);s=init();lastTick=Date.now();q('hold').checked=false;say('Output disabled. Select ENABLE OUTPUT on HOME.');render();};q('ack').onclick=ackAll;
+q('hold').onchange=()=>{clearTimeout(ackTimer);if(!q('hold').checked&&Object.keys(s.pending).length&&s.online)ackTimer=setTimeout(ackAll,1000);};
+screen.addEventListener('click',ev=>{if(['MEAS','DIAG','SET'].includes(s.page)&&!ev.target.closest('button'))advance();});
+screen.addEventListener('pointerdown',()=>pressed=true);root.addEventListener('pointerup',()=>pressed=false);root.addEventListener('pointercancel',()=>pressed=false);
+function tick(now=Date.now()){let dt=Math.max(0,(now-lastTick)/1000),first=!s.lastPulse;lastTick=now;if(s.armed&&s.online){s.pulseFraction+=dt*s.freq;let n=Math.floor(s.pulseFraction);s.pulseFraction-=n;if(n){s.pulseCount+=n;let pre=s.sup-.2,post=Math.max(0,pre-10.1),cap=s.cap/2e6*(pre*pre-post*post),lastTime=now-s.pulseFraction*1000/s.freq,from=Math.max(0,n-Math.ceil(40*s.freq)-2);
+ for(let j=from;j<n;j++){let p={t:lastTime-(n-1-j)*1000/s.freq,cap,lamp:cap*1.04,pre,post,width:s.width,freq:s.freq,sup:s.sup,capacitance:s.cap};s.events.push(p);s.lastPulse=p;}}}s.events=s.events.filter(p=>p.t>now-41000);if(!pressed&&(s.page==='MEAS'||(s.page==='DIAG'&&s.diag===4)||(s.page==='HOME'&&first&&s.lastPulse)))render();}
+setInterval(tick,250);
+function rotate(k,d){
+ if(s.page==='HOME'){if(s.locked)return;s.selected=k;let step=k==='freq'?Math.pow(10,s.digit[k])/100:Math.pow(10,s.digit[k]),n=Math.round((s[k]+d*step)*100)/100,c=configs[k],max=k==='width'?maxWidth():c[4];if(n>=c[3]&&n<=max)applyValue(k,n);render();return;}
+ if(s.page==='KEY'&&['width','freq'].includes(k)){s.keyUsing=true;let x=s.keyFocus%3,y=Math.floor(s.keyFocus/3);if(k==='width')x=(x+d+3)%3;else y=(y+d+4)%4;s.keyFocus=3*y+x;render();return;}
+ if(k==='width'&&menuActions.length){s.focus=s.focus===null?(d>0?0:menuActions.length-1):(s.focus+d+menuActions.length)%menuActions.length;render();}
+}
+function press(k,long=false){
+ if(long){if(s.page==='HOME'&&k==='width')toggleOutput();else if(s.page==='HOME'&&k==='freq')go('ALERT');else if(s.page==='KEY'&&k==='width')keyApply();else if(k==='sup'&&['MEAS','SET','DIAG'].includes(s.page))advance();return;}
+ if(s.page==='HOME'){if(k==='sup'){go('MEAS');return;}if(!s.locked){s.selected=k;s.digit[k]=(s.digit[k]+1)%(k==='width'?6:5);render();}return;}
+ if(s.page==='KEY'){if(k==='sup'){let p=s.edit.return;s.edit=null;go(p);}else if(k==='width'){s.keyUsing=true;let key=keys[s.keyFocus];if(key!=='.'||s.edit.c[1])keyInput(key);}return;}
+ if(k==='width'&&s.page==='ARM'){confirmEnable();return;}
+ if(k==='width'&&s.page==='UNLOCK'){s.locked=false;go('SET');return;}
+ if(k==='width'&&s.page==='REVIEW'){if(s.reviewNew)saveReview();else go(s.reviewReturn||'CAL');return;}
+ if(k==='sup'){
+  if(['CAL','VCAL','ICAL','REVIEW','TOUCH','UNLOCK','ARM','ALERT'].includes(s.page)){go(s.page==='ARM'||s.page==='ALERT'?'HOME':['VCAL','ICAL'].includes(s.page)?'CAL':s.page==='REVIEW'?s.reviewReturn:'SET');return;}
+  let p=['HOME','MEAS','SET','DIAG'];go(p[(p.indexOf(s.page)+1)%4]);return;
+ }
+ if(k==='width'&&menuActions.length){if(s.focus===null){s.focus=0;render();}else menuActions[s.focus]?.();}
+}
+root.querySelectorAll('[data-enc]').forEach(b=>b.onclick=()=>{let [k,d]=b.dataset.enc.split(':');rotate(k,Number(d));});
+root.querySelectorAll('[data-press]').forEach(b=>{
+ const k=b.dataset.press;let timer=0,startPage='',down=false,fired=false;
+ b.addEventListener('pointerdown',ev=>{if(down)return;down=true;fired=false;startPage=s.page;b.classList.add('holding');if(b.setPointerCapture)b.setPointerCapture(ev.pointerId);timer=setTimeout(()=>{fired=true;if(s.page===startPage)press(k,true);},1000);});
+ const release=cancel=>{if(!down)return;down=false;clearTimeout(timer);b.classList.remove('holding');if(!cancel&&!fired&&s.page===startPage)press(k);};
+ b.addEventListener('pointerup',()=>release(false));b.addEventListener('pointercancel',()=>release(true));b.addEventListener('lostpointercapture',()=>release(true));
+ b.addEventListener('click',ev=>{if(ev.detail===0&&!down)press(k);});
+});
+const scale=()=>{screen.style.transform='scale('+wrap.clientWidth/240+')'};scale();new ResizeObserver(scale).observe(wrap);render();
+})();
+</script>
+
+</body></html>

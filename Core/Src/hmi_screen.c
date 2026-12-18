@@ -23,6 +23,7 @@
 #define UI_RX_STALE YELLOW
 #define UI_TAB 0x2945u
 #define UI_SET_BUTTON 0x2a2au /* blue-grey approved mock-up */
+extern uint32_t e16_ui[12],e16_ui_id,e16_ui_ms;
 extern uint32_t e10_ui_state,e10_ui_raw[3],e10_ui_raw_valid;
 extern uint32_t e11_ui_cap,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
 extern uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm;
@@ -203,9 +204,9 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         return r;
     }
     if (row == 0) {
-        if(page==HMI_DIAG){static const char *const dt[]={"E15 DIAG OVERVIEW","E15 UART ERRORS","E15 FRAME COUNTS","E15 MAIN COUNTS","E15 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
-        if(page==HMI_MEAS){static const char *const mt[]={"E15 PULSE MEAS","E15 PULSE / TIMING","E15 SUPPLY MEAS","E15 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
-        static const char *const titles[] = {"E15 MEASUREMENT","E15 MEASUREMENTS","E15 SETTINGS","E15 DIAGNOSTICS"};
+        if(page==HMI_DIAG){static const char *const dt[]={"E16 DIAG OVERVIEW","E16 UART ERRORS","E16 FRAME COUNTS","E16 MAIN COUNTS","E16 FIRMWARE / LINK"};put(&r,(uint8_t)((UI_COLS-strlen(dt[diag_tab]))/2u),dt[diag_tab]);return r;}
+        if(page==HMI_MEAS){static const char *const mt[]={"E16 PULSE MEAS","E16 PULSE / TIMING","E16 SUPPLY MEAS","E16 MAIN CONFIG"};put(&r,(uint8_t)((UI_COLS-strlen(mt[meas_tab]))/2u),mt[meas_tab]);return r;}
+        static const char *const titles[] = {"E16 MEASUREMENT","E16 MEASUREMENTS","E16 SETTINGS","E16 DIAGNOSTICS"};
         put(&r, (uint8_t)((UI_COLS-strlen(titles[page]))/2), titles[page]);
     } else if (page == HMI_HOME) {
         if(row==1){static const char *const states[]={"WAITING FOR MAIN","OUTPUT INHIBITED","OUTPUT ARMED","OUTPUT RUNNING","OUTPUT STOPPING","MAIN FAULT"};
@@ -223,8 +224,16 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         static const char *const tabs[]={"Next: timing     1/4","Next: supply     2/4","Next: config     3/4","Next: pulse      4/4"};
         if(row==1){put(&r,0,tabs[meas_tab]);r.color=UI_SETPOINT;}
         else if(meas_tab==HV_PULSE){
-            if(row==2)sample_age(&r,m,link,now,false);
-            if(row>=4&&row<=9)measured(&r,m,link,(uint8_t)(row-4u));
+            bool fresh=(uint32_t)(now-e16_ui_ms)<1000u&&hmi_view_fresh(m,link)&&e10_ui_state!=5;
+            uint32_t f=fresh&&e16_ui_id?e16_ui[1]:0u;
+            if(row==2){put(&r,0,"CAP LOSS ESTIMATE");r.color=UI_WARN;}
+            if(row==3)right_value(&r,(f&32u)?"PRE EST":"BUS PRE",e16_ui[2],7,1,"V",f&1u,-1);
+            if(row==4)right_value(&r,(f&64u)?"POST EST":"BUS POST",e16_ui[3],7,1,"V",f&2u,-1);
+            if(row==5)right_value(&r,(f&128u)&&!(f&512u)?"IPEAK":"IPEAK EST",e16_ui[4],7,1,"A",f&4u,-1);
+            if(row==6)right_value(&r,"CAP E EST",(e16_ui[5]+50u)/100u,8,1,"J",f&8u,-1);
+            if(row==7)right_value(&r,"CAP P 1s",e16_ui[8],9,1,"W",fresh&&e16_ui[11],-1);
+            if(row==8)right_value(&r,"PULSE ID",e16_ui_id,9,0,"",fresh&&e16_ui_id,-1);
+            if(row==9){put(&r,0,(f&512u)?"SHORT: SAMPLED PEAK":!(e11_ui_saved_mask&1u)?"BUS CAL REQUIRED":(f&256u)?"BUS VOLTAGE ROSE":"EDGE SAMPLE EST");r.color=UI_WARN;}
         }else if(meas_tab==HV_TIMING){
             if(row>=2&&row<=4){static const uint8_t ids[]={HV_OFF,HV_WIDTH,HV_FREQ};measured(&r,m,link,ids[row-2u]);}
             if(row==5)sample_age(&r,m,link,now,false);

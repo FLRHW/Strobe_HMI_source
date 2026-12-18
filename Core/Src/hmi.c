@@ -26,7 +26,7 @@ static bool arm_committed;
 uint8_t e18_focus=255; /* no encoder selection */
 uint32_t e18_review_token;
 extern uint32_t e11_ui_saved_mask,e11_ui_cap,e11_ui_generation,e11_ui_save_result,e11_ui_zero_mask,e11_ui_cal_result;
-extern uint32_t e10_ui_last_status;
+extern uint32_t e10_ui_last_status,e18_ui_draft_id[2];
 
 extern uint32_t e13_ui_confirm;
 extern uint32_t e10_ui_state,e11_ui_mask,e11_ui_preview_mask,e11_ui_preview_id;
@@ -262,10 +262,16 @@ static void cal_action(uint8_t button,uint32_t now){
         }
     }
 }
+bool e18_review_data_ready(void){
+    if(!e18_review_token||e18_review_token!=e11_ui_preview_id||(e11_ui_preview_mask&e11_ui_mask)!=e11_ui_mask)return false;
+    if(e11_ui_mask&1u)if(e18_ui_draft_id[0]!=e18_review_token)return false;
+    if(e11_ui_mask&4u)if(e18_ui_draft_id[1]!=e18_review_token)return false;
+    return true;
+}
 static void review_action(uint32_t now){
     if(!e18_review_token){change_page(cal_return,now);return;}
     if(status_fresh(now)&&e15_ui_cal_open&&e10_ui_state==1&&
-       e18_review_token==e11_ui_preview_id&&(e11_ui_preview_mask&e11_ui_mask)==e11_ui_mask&&e11_ui_save_result!=3){
+       e18_review_data_ready()&&e11_ui_save_result!=3){
         e11_app_cal_request(5,e11_ui_mask,e18_review_token);e18_review_token=0;change_page(cal_return,now);
     }
 }
@@ -354,7 +360,7 @@ void e06_app_step(uint32_t active){
             uint8_t bins[PARAMS];
             for (uint8_t ch = 0; ch < PARAMS; ++ch) {
                 uint8_t bin = bins[ch] = hmi_encoder_bin(adc_bkp[ch]);
-                if(bin<=3u&&!buttons[ch].raw){button_origin[ch]=page;button_eligible[ch]=screen_ready;}
+                if(bin<=3u&&!buttons[ch].raw){button_origin[ch]=page;button_eligible[ch]=screen_ready||(page==HMI_HOME&&ch==PERIOD&&e10_ui_state>=2&&e10_ui_state<=4);}
                 presses[ch]=hmi_nav_button(&buttons[ch],bin<=3u,now);
                 if(button_origin[ch]!=page||!button_eligible[ch])presses[ch]=HMI_PRESS_NONE;
             }

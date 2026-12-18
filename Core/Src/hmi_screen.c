@@ -29,6 +29,7 @@ extern uint32_t e18_ui_fault,e18_ui_pulses,e18_ui_age,e18_ui_saved_count[2],e18_
 extern uint32_t e18_ui_saved_gen[2],e18_ui_draft_max[2],e18_ui_draft_id[2],e18_review_token;
 extern uint32_t e18_ui_extra[12],e18_ui_extra_id,e18_ui_extra_ms,e10_ui_last_status;
 extern uint8_t e18_focus;
+extern bool e18_review_data_ready(void);
 extern uint32_t e18_ui_current_draft;
 extern uint32_t e10_ui_state,e10_ui_raw[3],e10_ui_raw_valid;
 extern uint32_t e11_ui_cap,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
@@ -228,7 +229,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==base)right_value(&r,i?"COL POINTS":"BUS POINTS",e18_review_token?e13_ui_count[i]:e18_ui_saved_count[i],2,0,"",ok,-1);
             if(row==base+1)right_value(&r,i?"COL MAX":"BUS MAX",(e18_review_token?e18_ui_draft_max[i]:e18_ui_saved_max[i])/100u,6,1,"V",ok,-1);
         }
-        if(row==8&&e18_review_token)put(&r,0,"Save and reset Main?");
+        if(row==8&&e18_review_token)put(&r,0,e18_review_data_ready()?"Save and reset Main?":"WAIT FOR POINT DATA");
         return r;
     }
     if(row==0){
@@ -239,7 +240,12 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     }
     if(page==HMI_HOME){
         if(row==1&&p->locked){put(&r,0,"PARAMETERS LOCKED");r.color=UI_WARN;}
-        if(row>=2&&row<=4)requested(&r,p,(uint8_t)(4u-row),now,ack);
+        if(row>=2&&row<=4){
+            uint8_t ch=4u-row,a=ack;uint32_t v=0;
+            if(fresh&&m->local_boot&&sw_get32(m->wire_payload)==m->local_boot&&sw_get32(m->wire_payload+8)&&hmi_view_config(m,link,ch,&v))
+                a=v==(uint32_t)p->requested[ch]?HA_CONFIGURED:HA_PENDING;
+            requested(&r,p,ch,now,a);
+        }
         if(row==6){HmiReading v=hmi_view_reading(m,link,BUS);right_value(&r,"BUS",(v.value+50u)/100u,6,1,"V",v.valid&&fresh,-1);r.color=v.valid&&fresh?GREEN:UI_MUTED;}
         if(row==7){right_value(&r,"IPEAK",e16_ui[4],7,1,"A",f&4u,-1);r.color=f&4u?GREEN:UI_MUTED;}
         if(row==8||row==9){
@@ -265,8 +271,11 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 if(row==4){valid=f&8u;right_value(&r,"CAP dE",(e16_ui[5]+50u)/100u,8,1,"J",valid,-1);}
                 if(row==5){valid=est&&pulse&&e17_ui_id==e16_ui_id&&(e17_ui[1]&1u);right_value(&r,"LAMP E",(e17_ui[2]+50u)/100u,8,1,"J",valid,-1);}
                 if(row==6){valid=est&&(e17_ui[1]&128u);right_value(&r,"NEXT E",(e17_ui[11]+50u)/100u,8,1,"J",valid,-1);}
-                if(row==7){valid=est&&(e17_ui[1]&16u);right_value(&r,"CAP POWER",e17_ui[10],9,1,"W",valid,-1);}
-                if(row==8){valid=extra&&(e18_ui_extra[0]&1u);right_value(&r,"LAMP POWER",e18_ui_extra[1],9,1,"W",valid,-1);}
+                if(row==7||row==8){
+                    valid=row==7?est&&(e17_ui[1]&16u):extra&&(e18_ui_extra[0]&1u);
+                    uint32_t dw=row==7?e17_ui[10]:e18_ui_extra[1];bool kw=dw>=1000000u;
+                    right_value(&r,row==7?"CAP POWER":"LAMP POWER",kw?dw/1000u:dw,7,1,kw?"kW":"W",valid,-1);
+                }
                 if(row==10){right_value(&r,"AVG WINDOW",e17_ui[7]/50000u,4,1,"s",est&&e17_ui[7],-1);r.color=UI_MUTED;return r;}
             }
             if(!valid)r.color=UI_MUTED;

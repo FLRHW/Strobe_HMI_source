@@ -242,10 +242,10 @@ class E17Test(unittest.TestCase):
         a.metrics_worst=dict(block_cycles=40000,dma_lag=1,edge_errors=0,tx_errors=0,dropped=0)
         for j in range(6):
             edge=1000000+j*500000
-            a.engineering.append(dict(id=j+1,first=edge-200000,n=200000,flags=e.ENERGY,energy_mj=500,pre_dv=6000))
+            a.engineering.append(dict(id=j+1,first=edge-200000,n=200000,flags=e.ENERGY,energy_mj=500,pre_dv=6000,post_dv=4000))
             count=min(j+1,2)
             a.estimates.append(dict(id=j+1,flags=e.IV|e.POWER|e.READY|(e.PRED if j else 0),
-                iv_mj=490,pred_mj=500 if j else 0,residual_mean_dv=4000,residual_n=min(j,4),
+                iv_mj=490,pred_mj=500 if j else 0,residual_mean_dv=4000 if j else 0,residual_n=min(j,4),
                 end=edge,duration=1000000,count=count,bad=0,power_dw=(count*500+100)//200))
         self.assertEqual(e.verify_e17(a,{"frequency":100})["iv_valid"],6)
         a.estimates[3]["power_dw"]+=1

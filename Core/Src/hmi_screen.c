@@ -233,7 +233,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==5)right_value(&r,(f&128u)&&!(f&512u)?"IPEAK":"IPEAK EST",e16_ui[4],7,1,"A",f&4u,-1);
             if(row==6)right_value(&r,"CAP E EST",(e16_ui[5]+50u)/100u,8,1,"J",f&8u,-1);
             if(row==7)right_value(&r,"CAP P AVG",e17_ui[10],9,1,"W",fresh&&(uint32_t)(now-e17_ui_ms)<1000u&&(e17_ui[1]&16u),-1);
-            if(row==8)right_value(&r,"LAMP E EST",(e17_ui[2]+50u)/100u,8,1,"J",fresh&&e17_ui_id==e16_ui_id&&(e17_ui[1]&1u),-1);
+            if(row==8)right_value(&r,"LAMP E EST",(e17_ui[2]+50u)/100u,8,1,"J",fresh&&(uint32_t)(now-e17_ui_ms)<1000u&&e17_ui_id&&(e17_ui[1]&1u),-1);
             if(row==9){put(&r,0,(f&512u)?"SHORT: SAMPLED PEAK":!(e11_ui_saved_mask&1u)?"BUS CAL REQUIRED":(f&256u)?"BUS VOLTAGE ROSE":"EDGE SAMPLE EST");r.color=UI_WARN;}
         }else if(meas_tab==HV_TIMING){
             if(row>=2&&row<=4){static const uint8_t ids[]={HV_OFF,HV_WIDTH,HV_FREQ};measured(&r,m,link,ids[row-2u]);}

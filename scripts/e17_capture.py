@@ -586,8 +586,14 @@ def verify_e17(a, config):
     reports=[d for d in a.estimates if d["duration"]==duration and d["id"] in pulses]
     check(reports,"missing E17 records")
     checked=0;iv_ids=set();pred_ids=set();power_windows=0
+    h=[];prior={}
+    for pid,p in sorted(pulses.items()):
+        prior[pid]=(len(h),(sum(h)+len(h)//2)//len(h) if h else 0)
+        if p["flags"]&ENERGY:h=(h+[p["post_dv"]])[-4:]
+        else:h=[]
     for d in reports:
         p=pulses[d["id"]]
+        check((d["residual_n"],d["residual_mean_dv"])==prior[d["id"]],"residual history mismatch")
         if d["flags"]&IV:
             iv_ids.add(d["id"])
             check(p["n"]>0,"integral of empty pulse")

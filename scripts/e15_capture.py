@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E15 compact calibration, persistence and physical output interlock acceptance."""
-import argparse, json, os, select, struct, termios, time, tty
+import argparse, copy, json, os, select, struct, termios, time, tty
 import e11_capture as e11
 from datetime import datetime
 from pathlib import Path
@@ -50,7 +50,7 @@ class BaseAnalyzer:
             self.reboots+=1;self.main_seq=None;self.last_uptime=None;self.wave_next=None
             self.last_pulse=None;self.cap_id=None;self.cap_offset=0;self.prev_state=None
             self.status=self.raw=self.nv=self.cal_info=None;self.points.clear();self.chunks.clear();self.scale=None
-        if self.main_seq is not None and seq!=(self.main_seq+1)&65535:raise ValueError("Main sequence gap")
+        if self.main_seq is not None and seq!=(self.main_seq+1)&65535:raise ValueError(f"Main sequence gap: expected {(self.main_seq+1)&65535}, received {seq}")
         self.main_seq=seq
         if self.last_uptime is not None and (uptime-self.last_uptime)&0xffffffff>=0x80000000:raise ValueError("Main uptime rollback")
         self.last_uptime=uptime
@@ -370,11 +370,11 @@ def show_points(fits):
             print(f"  {mv/1000:8.3f} V  {raw/1000:9.3f} counts  linear-fit residual {err/1000:+.3f} V",flush=True)
 
 
-def collect(args, raw, report, cycle, expected=None):
+def collect(args, raw, report, cycle, expected=None, after_hold=None):
     a=Analyzer();a.expect_reset=bool((args.calibrate or args.current_zero or args.current_gain) and cycle==1)
     port=Port(args.port)
     start=phase_at=time.monotonic();last_start=start-2
-    phase="USB preflight";stable=None;baseline=None;announced=None;seen=0
+    phase="USB preflight";stable=None;baseline=None;announced=None;seen=0;hold_verified=False
     try:
         while time.monotonic()-start<args.timeout:
             now=time.monotonic()
@@ -455,6 +455,11 @@ def collect(args, raw, report, cycle, expected=None):
                     if stable is None:stable=now
                     if now-stable>=3:
                         report[f"cycle{cycle}_verified"]=True;report["expected"]=expected
+                        report[f"cycle{cycle}"]=copy.deepcopy(summarize(a));report["phase"]=phase;hold_verified=True
+                        if after_hold:
+                            # Preserve the same open CDC connection, stream sequence and
+                            # partial COBS packet across the read-only/interlock boundary.
+                            after_hold(a,port)
                         return expected
                 else:stable=None
             if phase!="operator" and now-phase_at>30:raise ValueError("timeout: "+phase)
@@ -462,7 +467,9 @@ def collect(args, raw, report, cycle, expected=None):
             if data:raw.write(data);a.feed(data)
         raise ValueError("timeout: "+phase)
     finally:
-        port.close();report[f"cycle{cycle}"]=summarize(a);report["phase"]=phase
+        port.close()
+        if not hold_verified:
+            report[f"cycle{cycle}"]=summarize(a);report["phase"]=phase
 
 
 def self_test():
@@ -495,8 +502,10 @@ def self_test():
     print("E15 point wire decoding, independent regression/residual and nominal current checks PASS")
 
 
-def interlock(args,raw,report):
-    a=Analyzer();a.allow_output=True;port=Port(args.port);checks={}
+def interlock(args,raw,report,a,port):
+    a.allow_output=True;checks={}
+    # Include the partial packet at the boundary for standalone wire replay.
+    raw.write(a.pending)
     def pump():
         data=port.read()
         if data:raw.write(data);a.feed(data)
@@ -512,12 +521,11 @@ def interlock(args,raw,report):
         end=time.monotonic()+seconds
         while time.monotonic()<end:
             pump();s=a.status
-            check(s and s["state"]==INHIBITED and s["pin_low"] and s["rises"]==rises and s["falls"]==rises,"output not stably inhibited")
+            check(s and time.monotonic()-a.status_at<.5 and s["state"]==INHIBITED and s["pin_low"] and s["rises"]==rises and s["falls"]==rises,"output not stably inhibited")
         checks[label]=dict(a.status)
     def command(op,old,result=0):
         return lambda s:s["cmd_id"]!=old and s["cmd_op"]==op and s["cmd_result"]==result
     try:
-        port.send("STREAM START")
         base=wait(lambda s:a.settled() and not s["cal_mode"] and not s["arm_ready"],"initial_inhibited")
         check(base["rises"]==base["falls"]==0,"unexpected output since reboot")
         quiet(0,"post_reset_no_pulses")
@@ -555,8 +563,7 @@ def interlock(args,raw,report):
         report["interlock_verified"]=True
     finally:
         try:port.send("BENCH DISARM")
-        except OSError:pass
-        port.close()
+        except (OSError,ValueError):pass
         report["interlock_checks"]=checks;report["interlock"]=summarize(a);report["interlock_status_log"]=a.status_log
 
 
@@ -570,24 +577,30 @@ def main():
     modes.add_argument("--current-zero",action="store_true",help="current zero, nominal gain")
     modes.add_argument("--current-gain",action="store_true",help="current zero plus explicit measured reference")
     ap.add_argument("--interlock",action="store_true",help="also exercise PHYSICAL PA11; HV disconnected; HMI confirmation only")
+    ap.add_argument("--interlock-only",action="store_true",help="read saved record then test physical interlock without recalibration or second power cycle")
     ap.add_argument("--points",type=int,choices=range(2,11),default=None,help="optional exact target per channel including zero (otherwise 2-10)")
     ap.add_argument("--self-test",action="store_true")
     args=ap.parse_args()
     if args.self_test:self_test();return 0
+    if args.interlock_only and (args.calibrate or args.current_zero or args.current_gain or args.interlock):
+        ap.error("--interlock-only cannot be combined with calibration or --interlock")
     paths=[Path(args.out+x) for x in (".json",".wire.bin",".power-cycle.wire.bin",".interlock.wire.bin")]
     if any(p.exists() for p in paths):ap.error("output exists; choose another --out")
-    report=dict(pass_all=False,mode="current-zero" if args.current_zero else "current-gain" if args.current_gain else "calibration" if args.calibrate else "read-only",errors=[])
+    report=dict(pass_all=False,mode="interlock-only" if args.interlock_only else "current-zero" if args.current_zero else "current-gain" if args.current_gain else "calibration" if args.calibrate else "read-only",errors=[])
     try:
         print("E15 PHYSICAL PA11 firmware. HV OFF, HMI running; keep Main OFF until Ready. Do not arm during calibration.",flush=True)
-        with paths[1].open("xb") as raw:expected=collect(args,raw,report,1)
-        print("Stable record verified. Switch Main logic OFF, fully power-cycle HMI including ST-LINK power and restore HMI USB.",flush=True)
-        input("Leave Main OFF, HMI running. Press Enter when ready: ")
-        report["operator_confirmed_power_cycle"]=True
-        with paths[2].open("xb") as raw:collect(args,raw,report,2,expected)
-        report["main_uptime_restart_observed"]=True
-        report["hmi_uptime_decreased"]=report["cycle2"]["first_usb_uptime"]<report["cycle1"]["last_usb_uptime"]
-        if args.interlock:
-            with paths[3].open("xb") as raw:interlock(args,raw,report)
+        def test_interlock(a,port):
+            with paths[3].open("xb") as raw:interlock(args,raw,report,a,port)
+        with paths[1].open("xb") as raw:
+            expected=collect(args,raw,report,1,after_hold=test_interlock if args.interlock_only else None)
+        if not args.interlock_only:
+            print("Stable record verified. Switch Main logic OFF, fully power-cycle HMI including ST-LINK power and restore HMI USB.",flush=True)
+            input("Leave Main OFF, HMI running. Press Enter when ready: ")
+            report["operator_confirmed_power_cycle"]=True
+            with paths[2].open("xb") as raw:
+                collect(args,raw,report,2,expected,after_hold=test_interlock if args.interlock else None)
+            report["main_uptime_restart_observed"]=True
+            report["hmi_uptime_decreased"]=report["cycle2"]["first_usb_uptime"]<report["cycle1"]["last_usb_uptime"]
         report["pass_all"]=True
         print("PASS: exact saved point sets, gain, residuals, cap and journal state recovered.",flush=True)
     except (ValueError,OSError,termios.error,EOFError,KeyboardInterrupt) as exc:

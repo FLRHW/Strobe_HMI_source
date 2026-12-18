@@ -1,3 +1,10 @@
+## 2026-12-18 — first acceptance and interlock-only retry
+Hardware report e15-run-20261218-135301.json verified current-zero (stored offset 0 milli-counts, nominal gain), capacitance 5 uF, generation 1, slots 7, exact recovery after both-board power cycle; both read-only cycles had no Main sequence gaps, drops, edge errors or physical pulses. Interlock not exercised: collector failed immediately after it closed and reopened USB while Main was still streaming. Fresh HMI USB status serial 1 and Main sequence gap after five frames indicate the stream restart boundary; exact underlying missing byte/frame cannot be established without wire files.
+Host collector now passes the same open port and Analyzer from the verified record into interlock, retaining sequence and partial COBS framing; actual gaps still fail. Added `--interlock-only` to reuse the verified record without any write or second power cycle. Native host synthetic regression (12 tests) and self-test passed; hardware interlock retry pending.
+Retry: no firmware flash required. Main logic OFF; power cycle HMI as in prior test (with HV OFF), leave HMI running and USB connected. Pull latest HMI dev2-check/e15 branch; run `python3 scripts/e15_capture.py --interlock-only`, Main logic ON only at Ready, follow prompts. Keep HV OFF and remove external calibration source before ARM. Do not manually arm until requested. On failure disable output independently and send JSON; wire files useful for diagnosing gaps.
+
+---
+
 # E15 checkpoint — 2026-12-17
 
 # E15 — compact calibration and deliberate physical output re-arm

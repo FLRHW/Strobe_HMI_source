@@ -152,6 +152,36 @@ class ReadOnlyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frame validation"):
             self.collect(1, pin_low=0)
 
+    def test_continuous_handoff(self):
+        port=FakePort(self.clock,peer=901)
+        def after_hold(a,active_port):
+            self.assertIs(active_port,port)
+            self.assertEqual(port.sent,["STREAM START"])
+            old=a.main_seq
+            a.feed(port.read())
+            self.assertFalse(a.errors)
+            self.assertGreater(a.main_seq,old)
+            self.assertTrue(self.report["cycle1_verified"])
+        with patch.object(e,"Port",return_value=port) as factory, patch.object(e.time,"monotonic",side_effect=lambda:self.clock[0]):
+            e.collect(self.args,io.BytesIO(),self.report,1,after_hold=after_hold)
+        factory.assert_called_once()
+        self.assertEqual(port.sent,["STREAM START","STREAM STOP"])
+
+    def test_handoff_gap_not_ignored(self):
+        port=FakePort(self.clock,peer=901)
+        def after_hold(a,active_port):
+            port.seq+=1
+            a.feed(port.read())
+            self.assertIn("Main sequence gap",a.errors[0])
+            raise ValueError("interlock failure")
+        with patch.object(e,"Port",return_value=port),patch.object(e.time,"monotonic",side_effect=lambda:self.clock[0]):
+            with self.assertRaisesRegex(ValueError,"interlock failure"):
+                e.collect(self.args,io.BytesIO(),self.report,1,after_hold=after_hold)
+        self.assertTrue(self.report["cycle1_verified"])
+        self.assertEqual(self.report["cycle1"]["errors"],[])
+        self.assertEqual(port.sent,["STREAM START","STREAM STOP"])
+
+
 class InterlockStatusTest(unittest.TestCase):
     def status(self, a, seq, state, op, result, flags=0, pin_low=1):
         p=struct.pack("<16I",e.MAGIC,e.STATUS,1,seq+1,state,result,op,1,0,0,1000,0,0,0,pin_low,flags)

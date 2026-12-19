@@ -70,7 +70,7 @@ static bool button_eligible[PARAMS];
 static bool screen_ready;
 static uint8_t home_armed; /* independent bit per released encoder */
 static HmiEncoderDiag encoder_diag;
-static HmiLinkDiagnostics link_diag;
+HmiLinkDiagnostics link_diag;
 static uint8_t diag_tab,meas_tab;
 static uint32_t adc_last_ms, adc_diag_ms;
 static bool adc_seen;
@@ -165,6 +165,7 @@ void e06_app_telemetry(const uint8_t *payload,uint32_t boot,uint32_t uptime){
 void e10_app_invalidate(void){hmi_measurements_invalidate(&measurements);hmi_link_note(&link_status,false,0);}
 void e06_app_diag(uint32_t loss){link_status.losses=loss;}
 static void service_status(uint32_t now){
+    link_diag.main_valid=hmi_diag_fresh(link_diag.main_reset_valid,now,link_diag.main_stamp);
     bool recent=link_status.recent;
     hmi_link_poll(&link_status,now);
     if(recent&&!link_status.recent)hmi_measurements_invalidate(&measurements);
@@ -238,7 +239,8 @@ static void key_action(uint8_t key,uint32_t now){
                (dv==0||dv>=(e11_ui_mask==2u?10:100))){
                 e11_app_cal_request(4,e11_ui_mask,(uint32_t)dv*100u);change_page(back,now);
             }else {keypad.error=true;screen_ready=false;}
-        }else if(hmi_keypad_apply(&keypad,&parameters))change_page(back,now);
+        }else if(keypad.channel==HMI_CAP_CHANNEL&&(!link_diag.cap_editable||!status_fresh(now)||e10_ui_state!=1))change_page(back,now);
+        else if(hmi_keypad_apply(&keypad,&parameters))change_page(back,now);
         else screen_ready=false;
     }else if(key!=HMI_KEY_NONE){hmi_keypad_input(&keypad,key);screen_ready=false;}
 }
@@ -277,7 +279,7 @@ static void review_action(uint32_t now){
 }
 static void set_action(uint8_t b,uint32_t now){
     if(b==0)request_lock(now);
-    else if(b==1){if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);}
+    else if(b==1&&link_diag.cap_editable&&status_fresh(now)&&e10_ui_state==1){if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);}
     else if(b==2&&!parameters.locked)change_page(HMI_CAL,now);
     else if(b==3&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
 }
@@ -336,6 +338,7 @@ void e06_app_step(uint32_t active){
         HmiTouchEvent event=hmi_touch_poll(now,screen_ready);
         HmiTouchView touch=hmi_touch_view();
         if(event==HMI_TOUCH_CAL_REQUEST&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
+        if(event==HMI_TOUCH_CAL_CANCEL&&page==HMI_TOUCH_CAL)change_page(HMI_SETTINGS,now);
         if(event==HMI_TOUCH_TAP){++e06_ui.touch_taps;last_activity=now;handle_touch(touch,now);}
         /* Exercise real redraw paths even without operator input. Manual actions
            postpone automatic changes; modal edit pages are never auto-switched. */

@@ -86,7 +86,7 @@ static void measurement_regression(void){
     UiRow cnt=render(HMI_MEAS,1,HV_PULSE,1200,true);
     assert(!memcmp(cnt.text+HMI_DIAG_VALUE_END-3,"1/3",3));
     cnt=render(HMI_DIAG,1,HD_OVERVIEW,1200,true);
-    assert(!memcmp(cnt.text+HMI_DIAG_VALUE_END-3,"1/5",3));
+    assert(!memcmp(cnt.text+HMI_DIAG_VALUE_END-3,"1/6",3));
     assert(HMI_HOME_FIELD_Y+4*HMI_HOME_FIELD_PITCH+CHARHEIGHT<=HMI_HOME_LIMIT_Y);
     inspect=1;finish_dashboard(HMI_HOME);assert(home_buttons==31u&&home_measured==3u);
     inspect=2;finish_dashboard(HMI_DIAG);assert(diag_rx_color==GREEN&&diag_counter_color==UI_SETPOINT);

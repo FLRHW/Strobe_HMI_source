@@ -1,3 +1,7 @@
+# E19 development checkpoint (2026-12-19)
+
+Branch `dev2-check/e19`; see [E19_TEST.md](E19_TEST.md) for implementation, HW-off test plan and outstanding release items. E18 unexpected HV disarm with fault 0, pulse count 455, Main uptime 525 s, RX errors 15, RX timeout 0: communication recovery suspected, not proven. E19 diagnostics and capacitance persistence pending CI and hardware verification. Existing below is historical E18 and earlier context.
+
 Target CI verification: [HMI build 50492722843](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50492722843) PASS for firmware source commit `97767541e11fd40de7f74c0692c10dbfa7e96736`: all native regressions and STM32 compile/link passed. FLASH 61,800 / 63,488 B (1,688 B free); SRAM 25,648 / 32,768 B. New actual dashboard and keypad renderer tests passed in CI. Hardware UI validation pending; Main firmware source unchanged. No new temporary UI messages. The remaining functional and validation backlog must be reviewed before release.
 
 # E18 UI consolidation — 2026-12-19

@@ -19,7 +19,7 @@ static HmiTouchView view;
 static uint16_t tap_x, tap_y;
 static bool tap_valid;
 static uint32_t last_poll, hold_start, cal_start;
-static bool holding, calibrating, wait_release, sampled;
+static bool holding, calibrating, wait_release, sampled, cal_hold;
 static uint8_t target, stable;
 static uint16_t previous_x, previous_y;
 static uint16_t raw[3][2];
@@ -131,6 +131,7 @@ void hmi_touch_start(uint32_t now)
 {
     hmi_touch_discard();
     calibrating = true;
+    cal_hold = false;
     cal_start = now;
     target = 0;
     stable = 0;
@@ -142,6 +143,7 @@ void hmi_touch_start(uint32_t now)
 void hmi_touch_cancel(void)
 {
     calibrating = false;
+    cal_hold = false;
     stable = 0;
     sampled = false;
     hmi_touch_discard();
@@ -184,7 +186,13 @@ HmiTouchEvent hmi_touch_poll(uint32_t now, bool ready)
         finish_cal(false);
         return HMI_TOUCH_NONE;
     }
-    if (!pressed()) {
+    bool down=pressed();
+    if(calibrating&&!wait_release){
+        if(down&&!cal_hold){cal_hold=true;hold_start=now;}
+        if(cal_hold&&hmi_elapsed(now,hold_start,3000u)){hmi_touch_cancel();return HMI_TOUCH_CAL_CANCEL;}
+        if(!down)cal_hold=false;
+    }
+    if (!down) {
         bool short_tap = ready && holding && tap_valid && !wait_release &&
                          !hmi_elapsed(now, hold_start, TOUCH_HOLD_MS);
         holding = false;

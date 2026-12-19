@@ -9,6 +9,7 @@
 _Static_assert(LINK_RX_N>=256u&&(LINK_RX_N&(LINK_RX_N-1u))==0u,"DMA ring power of 2");
 static volatile uint8_t link_rx_buf[LINK_RX_N];
 static volatile uint32_t link_rx_halves,link_rx_dma_bad;
+static uint32_t link_uart_flags[4];
 static uint32_t link_rx_tail,link_rx_overruns,link_rx_hw_bad,link_rx_snap_bad,link_rx_peak;
 static inline void link_rx_gpio(void){
     LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOB);
@@ -55,6 +56,10 @@ static inline void link_rx_handle_irq(void){
 static inline uint32_t link_rx_available(void){
     if(LL_USART_IsActiveFlag_ORE(USART1)||LL_USART_IsActiveFlag_FE(USART1)||
        LL_USART_IsActiveFlag_NE(USART1)||LL_USART_IsActiveFlag_PE(USART1)){
+        link_uart_flags[0]+=!!LL_USART_IsActiveFlag_ORE(USART1);
+        link_uart_flags[1]+=!!LL_USART_IsActiveFlag_FE(USART1);
+        link_uart_flags[2]+=!!LL_USART_IsActiveFlag_NE(USART1);
+        link_uart_flags[3]+=!!LL_USART_IsActiveFlag_PE(USART1);
         ++link_rx_hw_bad;LL_USART_ClearFlag_ORE(USART1);LL_USART_ClearFlag_FE(USART1);
         LL_USART_ClearFlag_NE(USART1);LL_USART_ClearFlag_PE(USART1);
     }

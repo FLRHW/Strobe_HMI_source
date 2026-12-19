@@ -1,5 +1,6 @@
 /* Stage 3 row-based dashboard. RGB565 palette is intentionally provisional. */
 #include "hmi_screen.h"
+#include "e19_diag.h"
 #include "hmi_telemetry_view.h"
 #include "ILI9341_driver.h"
 #include "fonts.h"
@@ -186,7 +187,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(t.target==2&&row==9)put(&r,19,"+");
             if(row==4)put(&r,0,"TAP + THEN RELEASE");
         }else if(row==4){put(&r,0,t.result==1?(t.saved?"TOUCH CAL SAVED":"CAL NOT SAVED"):"TOUCH CAL FAILED");r.color=t.result==1&&t.saved?GREEN:YELLOW;}
-        if(row==7)put(&r,0,"Tap SUPPLY to return");
+        if(row==7)put(&r,0,t.calibrating?"HOLD 3s TO CANCEL":"Tap SUPPLY to return");
         return r;
     }
     if(page==HMI_CAL||page==HMI_VCAL||page==HMI_ICAL){
@@ -234,9 +235,9 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         return r;
     }
     if(row==0){
-        static const char *const dt[]={"DIAG OVERVIEW","HMI UART ERRORS","HMI FRAME COUNTS","MAIN LINK COUNTS","FIRMWARE / LINK"};
+        static const char *const dt[]={"DIAG OVERVIEW","HMI UART ERRORS","HMI FRAME COUNTS","MAIN LINK COUNTS","FIRMWARE / LINK","LAST DISARM"};
         static const char *const mt[]={"PULSE MEASUREMENTS","ENERGY ESTIMATES","SUPPLY MEASUREMENTS"};
-        const char *title=page==HMI_DIAG?dt[diag_tab]:page==HMI_MEAS?mt[meas_tab]:page==HMI_HOME?(p->locked?"1 kV STROBE LOCKED":"1 kV STROBE"):"SETTINGS";
+        const char *title=page==HMI_DIAG?dt[diag_tab]:page==HMI_MEAS?mt[meas_tab]:page==HMI_HOME?"1 kV STROBE":"SETTINGS";
         put(&r,(UI_COLS-strlen(title))/2u,title);return r;
     }
     if(page==HMI_HOME){
@@ -244,7 +245,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             uint8_t ch=4u-row,a=ack;uint32_t v=0;
             if(fresh&&m->local_boot&&sw_get32(m->wire_payload)==m->local_boot&&sw_get32(m->wire_payload+8)&&hmi_view_config(m,link,ch,&v))
                 a=v==(uint32_t)p->requested[ch]?HA_CONFIGURED:HA_PENDING;
-            requested(&r,p,ch,now,a);
+            requested(&r,p,ch,now,a);if(p->locked)r.color=UI_MUTED;
         }
         if(row==6){HmiReading v=hmi_view_reading(m,link,BUS);right_value(&r,"BUS",(v.value+50u)/100u,6,1,"V",v.valid&&fresh,-1);r.color=v.valid&&fresh?GREEN:UI_MUTED;}
         if(row==7){right_value(&r,"IPEAK",e16_ui[4],7,1,"A",f&4u,-1);r.color=f&4u?GREEN:UI_MUTED;}
@@ -288,19 +289,19 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             const char *v=field;while(*v==' ')++v;
             put(&r,0,"CAPACITANCE: ");put(&r,13,v);put(&r,13+strlen(v)," \xb5" "F");
             uint32_t cap=0;
-            bool accepted=fresh&&m->local_boot&&sw_get32(m->wire_payload)==m->local_boot&&sw_get32(m->wire_payload+8)&&hmi_view_config(m,link,3u,&cap)&&cap==p->capacitance_uF;
-            r.color=!fresh?UI_MUTED:accepted?GREEN:YELLOW;
+            bool accepted=fresh&&m->local_boot&&sw_get32(m->wire_payload)==m->local_boot&&sw_get32(m->wire_payload+8)&&hmi_view_config(m,link,3u,&cap)&&cap==p->capacitance_uF&&e11_ui_cap==cap;
+            r.color=!fresh||!diag->cap_editable||e10_ui_state!=1?UI_MUTED:accepted?GREEN:YELLOW;
         }else if(row==3){put(&r,0,"CALIBRATE V / I");r.color=!fresh?UI_MUTED:(e11_ui_saved_mask&7)==7?GREEN:YELLOW;}
         else if(row==4){put(&r,0,"CALIBRATE TOUCH");r.color=t.saved?GREEN:WHITE;}
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
-        if(row==1){char count[]="1/5";count[0]='1'+diag_tab;put(&r,HMI_DIAG_VALUE_END-3u,count);put(&r,0,link->recent?"RX":"RX LOST");r.color=link->recent?GREEN:YELLOW;}
+        if(row==1){char count[]="1/6";count[0]='1'+diag_tab;put(&r,HMI_DIAG_VALUE_END-3u,count);put(&r,0,link->recent?"RX":"RX LOST");r.color=link->recent?GREEN:YELLOW;}
         if(diag_tab==HD_OVERVIEW){
             if(row==2)right_value(&r,"HMI uptime:",now/1000u,7,0,"s",true,-1);
             if(row==3)right_value(&r,"MAIN up:",m->sender_uptime/1000u,7,0,"s",link->recent&&m->format.confirmed==126u,-1);
             if(row==4)(void)hmi_ui_diag_count(r.text,"RX errors:",link->losses);
             if(row==5)(void)hmi_ui_diag_count(r.text,"RX timeout:",link->timeouts);
-            if(row==6)(void)hmi_ui_diag_count(r.text,"Peer change:",diag->peer_changes);
+            if(row==6)(void)hmi_ui_diag_count(r.text,"Sessions:",diag->peer_changes);
             if(row==7)(void)hmi_ui_diag_count(r.text,"Invalid B/I:",diag->invalid_samples);
             if(row==8){(void)hmi_ui_diag_field(r.text,"ADC W/F/S:",enc->fresh?"OK":"STALE");if(!enc->fresh)r.color=UI_WARN;}
             if(row==9){
@@ -313,20 +314,30 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         }else if(diag_tab==HD_UART){
             static const char *const names[]={"UART ORE:","UART FE:","UART NE:","UART PE:","RX DMA TE:","TX DMA TE:","Ring full:"};
             if(row>=2&&row<=8)(void)hmi_ui_diag_count(r.text,names[row-2u],diag->hw[row-2u]);
-            if(row==9)(void)hmi_ui_diag_count(r.text,"Loss events:",diag->local[4]);
+            
         }else if(diag_tab==HD_INFO){
             static const uint8_t version[]={HMI_FW_MAJOR,HMI_FW_MINOR,HMI_FW_PATCH};
             if(row==2)version_field(&r,"HMI FW:",version,true);
             if(row==3)version_field(&r,"MAIN FW:",diag->main_version,diag->main_valid);
             if(row==4)hex_field(&r,"HMI RESET:",diag->local_reset,true);
-            if(row==5)hex_field(&r,"MAIN RESET:",diag->main_reset,diag->main_reset_valid);
+            if(row==5)hex_field(&r,"MAIN RESET:",diag->main_reset,diag->main_valid);
             if(row==6)hex_field(&r,"MAIN CAPS:",diag->main_caps,diag->main_valid);
             if(row==7)right_value(&r,"TEL RATE:",diag->telemetry_rate,4,0,"Hz",true,-1);
             if(row==8)right_value(&r,"FAULT CODE:",e18_ui_fault,5,0,"",fresh,-1);
             if(row==9){if(fresh)(void)hmi_ui_diag_count(r.text,"PULSE COUNT:",e18_ui_pulses);else (void)hmi_ui_diag_field(r.text,"PULSE COUNT:","--");}
             if(row==10)right_value(&r,"RX AGE:",(now-link->last_ms)/100u,6,1,"s",link->recent,-1);
+        }else if(diag_tab==HD_STOP){
+            static const char *const reasons[]={"NONE","NEW SESSION","FRAME ERROR","SEQ ERROR","UART ERROR","TIMEOUT","COMMAND","CALIBRATION","FAULT"};
+            if(row==2)put(&r,0,"MAIN STOP:");
+            if(row==3)put(&r,0,diag->main_valid&&diag->stop_reason<9u?reasons[diag->stop_reason]:"--");
+            if(row==4)right_value(&r,"MAIN uptime:",diag->stop_ms/1000u,7,0,"s",diag->main_valid&&diag->stop_reason,-1);
+            if(row==5)right_value(&r,"Pulse count:",diag->stop_pulses,7,0,"",diag->main_valid&&diag->stop_reason,-1);
+            if(row==7)put(&r,0,"HMI LAST RECOVERY:");
+            if(row==8)put(&r,0,diag->hmi_reason<9u?reasons[diag->hmi_reason]:"--");
         }else{
-            static const char *const names[]={"Valid RX:","CRC errors:","Frame errors:","Type/len:","Loss events:","Seq gaps:","Dup/order:","Timeouts:"};
+            static const char *const hn[]={"HMI RX OK:","HMI CRC:","HMI frame:","HMI type/len:","HMI losses:","HMI seq gaps:","HMI dup/order:","HMI timeout:"};
+            static const char *const mn[]={"MAIN RX OK:","MAIN CRC:","MAIN frame:","MAIN type/len:","MAIN losses:","MAIN seq gaps:","MAIN dup/order:","MAIN timeout:"};
+            const char *const *names=diag_tab==HD_MAIN?mn:hn;
             if(row>=2&&row<=9){
                 uint8_t i=row-2u;
                 if(diag_tab==HD_MAIN&&!diag->main_valid)(void)hmi_ui_diag_field(r.text,names[i],"--");
@@ -340,7 +351,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
 /* One footer segment per foreground pass: no multi-tab blocking redraw. */
 static bool draw_nav(HmiPage page, HmiTouchView t)
 {
-    (void)t;
+    if(page==HMI_TOUCH_CAL&&t.calibrating){ILI9341_DrawCenteredSliceD(0,HMI_NAV_Y,240u,HMI_NAV_HEIGHT,nav_segment*22u,22u,"",UI_BG,UI_BG);return ++nav_segment==2;}
     static const char *const names[] = {"HOME","MEAS","SET","DIAG"};
     if (page == HMI_ARM_CONFIRM) {
         ILI9341_DrawCenteredD((uint16_t)(nav_segment*120u), HMI_NAV_Y, 120u,HMI_NAV_HEIGHT,nav_segment?"ENABLE":"KEEP OFF",UI_TITLE,nav_segment?UI_KEY_CONFIRM:UI_TAB);

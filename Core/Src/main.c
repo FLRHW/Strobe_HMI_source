@@ -6,6 +6,9 @@
 #pragma GCC push_options
 #pragma GCC optimize ("O2")
 #include "e13_live.h"
+#include "e19_diag.h"
+#include "hmi_link_diag.h"
+extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u
 #include "e05b_dma.h"
 
@@ -69,7 +72,12 @@ static void usb_service(uint32_t force){
     else ++usb_fail;
 }
 static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
+static void note_recovery(uint8_t reason){
+    if(connected){++link_diag.local[D_LOSS];++link_diag.peer_changes;}
+    if(e10_ui_state>=E10_ARMED&&e10_ui_state<=E10_STOPPING)link_diag.hmi_reason=reason;
+}
 static void new_session(void){
+    link_diag.main_valid=link_diag.main_reset_valid=link_diag.cap_editable=false;
     session+=1u;if(!session)session=0xe1711000u;
     local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
     connected=hello_sent=0;request_id=0;command_id=1;command_op=E10_HELLO;command_arg=0;
@@ -190,15 +198,23 @@ static void receive_frame(SWFrame *f)
     if(!sw_peer_accept(&main_peer,f,&gaps,&changed)){
         /* A Main reboot uses the same bench tag. Sequence and uptime rollback
          * invalidate ownership; a fresh HELLO is required. */
-        main_peer=(SWPeer){0};if(!paused)new_session();return;
+        ++link_diag.local[D_DUP];note_recovery(D_SEQUENCE);main_peer=(SWPeer){0};if(!paused)new_session();return;
     }
-    if(gaps){seq_bad+=gaps;if(connected&&!paused)new_session();}
+    ++link_diag.local[D_RX];
+    if(gaps){link_diag.local[D_GAP]+=gaps;seq_bad+=gaps;if(connected&&!paused){note_recovery(D_SEQUENCE);new_session();}}
     last_main_ms=miliseconds;
     if(f->type==SW_TELEMETRY&&connected&&sw_telemetry_valid(f->p)){
+        if(hmi_diag_invalid_sample(f->p))++link_diag.invalid_samples;
         e06_app_telemetry(f->p,f->boot,f->uptime);
     }else if(e10_packet_valid(f)){
         const uint8_t *p=f->p;uint32_t op=sw_get32(p+4),peer=sw_get32(p+8),id=sw_get32(p+12);
-        if(op==E10_STATUS){
+        if(op==E19_DIAG&&connected&&peer==session){
+            for(unsigned i=0;i<8;++i)link_diag.main[i]=sw_get32(p+16+4*i);
+            uint32_t v=sw_get32(p+48);link_diag.main_version[0]=(uint8_t)(v>>16);link_diag.main_version[1]=(uint8_t)(v>>8);link_diag.main_version[2]=(uint8_t)v;
+            link_diag.main_caps=(uint16_t)(v>>24);link_diag.main_reset=(uint16_t)sw_get32(p+52);
+            link_diag.stop_reason=(uint8_t)id;link_diag.stop_ms=sw_get32(p+56);link_diag.stop_pulses=sw_get32(p+60);
+            link_diag.main_stamp=miliseconds;link_diag.main_valid=link_diag.main_reset_valid=true;
+        }else if(op==E10_STATUS){
             uint32_t state=sw_get32(p+16);
             e10_ui_state=state;e10_ui_last_status=miliseconds;e18_ui_fault=sw_get32(p+36);e18_ui_pulses=sw_get32(p+44);
             if(peer==session){
@@ -206,7 +222,7 @@ static void receive_frame(SWFrame *f)
                 e15_ui_cal_open=(flags>>30)&1u;
                 if(!(flags&0x80000000u))e15_ui_arm_token=0;
             }
-            if(connected&&peer!=session){if(!paused)new_session();return;}
+            if(connected&&peer!=session){note_recovery(D_HELLO);if(!paused)new_session();return;}
             if(peer==session&&hello_sent&&!paused){
                 if(!connected&&sw_get32(p+24)==E10_HELLO&&id==command_id){
                     connected=1;command_op=0;next_probe=miliseconds;
@@ -234,6 +250,7 @@ static void receive_frame(SWFrame *f)
             e11_ui_scale_mask=sw_get32(p+40);e11_ui_scaled[0]=sw_get32(p+44);e11_ui_scaled[1]=sw_get32(p+48);
             e11_ui_slots=sw_get32(p+52);uint32_t r=sw_get32(p+56);if(r)e11_ui_save_result=r;
             if(!nv_seen){nv_seen=1;e11_app_adopt_cap(cap);next_probe=miliseconds;}
+            link_diag.cap_editable=true;
         }else if(op==E10_CAL_RESULT&&peer==session&&cal_busy&&id==command_id){
             cal_busy=0;e11_ui_cal_result=sw_get32(p+16)==E10_OK?1u:2u;
             e11_ui_ref=sw_get32(p+24);if(sw_get32(p+20)==2u&&sw_get32(p+16)==E10_OK&&(sw_get32(p+56)&2u))e18_ui_current_draft=e11_ui_ref;e11_ui_cal_raw[0]=sw_get32(p+36);e11_ui_cal_raw[1]=sw_get32(p+40);
@@ -272,20 +289,23 @@ static __attribute__((optimize("O2"))) void service(void)
         SWFrame f;uint8_t wire_n=parser.n;
         uint8_t st=sw_byte(&parser,link_rx_byte(),(uint16_t)miliseconds,&f);
         if(st==SW_OK){if(f.boot==E10_MAIN_BOOT)usb_forward(parser.data,wire_n);receive_frame(&f);}
-        else if(st!=SW_NONE){++rx_bad;if(connected&&!paused)new_session();}
+        else if(st!=SW_NONE){++rx_bad;++link_diag.local[st==SW_CRC_ERROR?D_CRC:st==SW_FRAME_ERROR?D_FRAME:D_TYPE];if(connected&&!paused){note_recovery(D_WIRE);new_session();}}
     }
     (void)link_rx_available();
     if(link_rx_dma_bad||link_rx_overruns||link_rx_hw_bad||link_rx_snap_bad){
-        ++rx_bad;link_rx_stop();link_rx_start();LL_GPIO_SetPinMode(GPIOB,LL_GPIO_PIN_6,LL_GPIO_MODE_ALTERNATE);
+        ++rx_bad;note_recovery(D_UART);link_diag.hw[HD_RX_DMA]+=link_rx_dma_bad;link_diag.hw[HD_RING]+=link_rx_overruns;link_rx_stop();link_rx_start();LL_GPIO_SetPinMode(GPIOB,LL_GPIO_PIN_6,LL_GPIO_MODE_ALTERNATE);
         parser=(SWParser){0};main_peer=(SWPeer){0};if(!paused)new_session();
     }
-    if(connected&&miliseconds-last_main_ms>1000u&&!paused)new_session();
+    for(unsigned i=0;i<4;++i)link_diag.hw[i]=link_uart_flags[i];
+    link_diag.hw[HD_TX_DMA]=tx_bad;
+    if(connected&&miliseconds-last_main_ms>1000u&&!paused){++link_diag.local[D_TIMEOUT];note_recovery(D_HEARTBEAT);new_session();}
     if(miliseconds-e10_ui_raw_ms>1000u){e10_ui_raw_valid=0;e11_ui_scale_mask=0;}
     if(miliseconds-e10_ui_last_status>1000u)e10_ui_state=E10_WAIT;
     probe_service();
 }
 int main(void)
 {
+    link_diag.local_reset=(uint16_t)(RCC->CSR>>24);RCC->CSR|=RCC_CSR_RMVF;
     HAL_Init();SystemClock_Config();
     MX_GPIO_Init();MX_DMA_Init();MX_ADC1_Init();MX_SPI1_Init();MX_TIM2_Init();MX_USB_Device_Init();
     NVIC_DisableIRQ(DMA1_Channel3_IRQn);

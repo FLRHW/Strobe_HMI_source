@@ -811,7 +811,7 @@ int main(void)
         sw_put16(payload+28,1);assert(hmi_diag_invalid_sample(payload));
         assert(!hmi_diag_fresh(false,5,0)&&hmi_diag_fresh(true,5,UINT32_MAX-2u));
         assert(!hmi_diag_fresh(true,3000,0));
-        assert(hmi_diag_next(HD_MAIN)==HD_INFO&&hmi_diag_next(HD_INFO)==HD_OVERVIEW&&hmi_diag_tab_hit(239,275)&&hmi_diag_tab_hit(0,0)&&!hmi_diag_tab_hit(0,276)&&!hmi_diag_tab_hit(240,10));
+        assert(hmi_diag_next(HD_MAIN)==HD_INFO&&hmi_diag_next(HD_INFO)==HD_STOP&&hmi_diag_next(HD_STOP)==HD_OVERVIEW&&hmi_diag_tab_hit(239,275)&&hmi_diag_tab_hit(0,0)&&!hmi_diag_tab_hit(0,276)&&!hmi_diag_tab_hit(240,10));
     }
     test_status_interface();
     test_link_recovery();

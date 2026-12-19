@@ -2,7 +2,7 @@
 #define HMI_TOUCH_H
 #include "hmi_touch_cal.h"
 
-typedef enum { HMI_TOUCH_NONE, HMI_TOUCH_TAP, HMI_TOUCH_CAL_REQUEST } HmiTouchEvent;
+typedef enum { HMI_TOUCH_NONE, HMI_TOUCH_TAP, HMI_TOUCH_CAL_REQUEST, HMI_TOUCH_CAL_CANCEL } HmiTouchEvent;
 typedef struct {
     bool calibrated, calibrating, saved;
     uint8_t target;

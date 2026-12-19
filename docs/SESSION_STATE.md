@@ -1,3 +1,7 @@
+## E20 CI results (2026-12-19)
+
+Main [CI 50501215607](https://github.com/FLRHW/Strobe_main_source/actions/runs/50501215607) PASS at `c0653fc10fd4fc94b52d7a37fa92c58819c64369`: FLASH 43,376/59,392 B, RAM 29,704/32,768 B. HMI [CI 50501320534](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50501320534) PASS at `f0819fbfe773e2e6b99a3b7f123b41dd8a9c81dd`: FLASH 59,976/63,488 B (3,512 B free; 3,460 B reduction from E19 despite new code), RAM 25,688/32,768 B. Native suite, actual dashboard renderer checks, new bounded-recovery helper tests and ARM compile/link passed. Initial HMI build failure due to literal escaped line breaks in CDC source fixed, rerun passed. No E20 hardware test yet; benchmark and fault injection required, no HV test. All previous E19 acceptance retained separately on E19 branch.
+
 # E20 development checkpoint (2026-12-19)
 
 Paired branch `dev2-check/e20`; see [E20_TEST.md](E20_TEST.md) for recovery policy, UI updates and logic-only validation plan. E19 passed complete logic-only workflow and forced timeout; E20 not yet validated on HW. Existing below is historical context. CI pending. No HV testing.

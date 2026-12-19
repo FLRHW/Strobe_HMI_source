@@ -152,6 +152,18 @@ static void accept_telemetry(const HmiTelemetry *t) {
 
 /* Actual UI settings carry the final shadow request. No physical output command. */
 static uint32_t e07_local_boot,e07_visible_id;
+#ifdef DEBUG
+#include "e22_bench.h"
+bool e22_app_ready(void){return page==HMI_HOME&&!parameters.locked;}
+bool e22_app_set(uint32_t f,uint32_t w){
+    if(!e22_app_ready()||!e22_profile(f,w))return false;
+    /* Atomic from the foreground UART service's perspective. No clipping. */
+    HmiParameters next=parameters;
+    if(!hmi_parameter_set(&next,FREQUENCY,(int32_t)f)||!hmi_parameter_set(&next,PERIOD,(int32_t)w))return false;
+    parameters=next;
+    return true;
+}
+#endif
 void e07_app_settings(uint32_t out[4]){
     for(unsigned i=0;i<3;++i)out[i]=(uint32_t)parameters.requested[i];
     out[3]=parameters.capacitance_uF;

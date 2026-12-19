@@ -68,6 +68,9 @@ jobs:
           python3 scripts/e07_capture.py --self-test
           python3 scripts/e18_capture.py --self-test
           python3 scripts/e21_validate.py --self-test
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e22_bench.c -o "$RUNNER_TEMP/test-e22"
+          "$RUNNER_TEMP/test-e22"
+          python3 scripts/e22_profiles.py --self-test
 
       - name: E20 bounded recovery regression
         run: |

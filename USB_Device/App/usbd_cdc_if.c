@@ -97,14 +97,24 @@ uint8_t UserRxBufferFS[APP_RX_DATA_SIZE];
 uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 
 /* USER CODE BEGIN PRIVATE_VARIABLES */
+#ifdef DEBUG
+#include "e22_bench.h"
+static volatile E22Command e22_pending;
+static volatile bool e22_keep;
+#endif
 static HmiUsbCommand usb_parser;
 static volatile uint8_t e10_requests,e20_requests;
-static char e10_line[16];static uint8_t e10_len,e10_bad;
+static char e10_line[24];static uint8_t e10_len,e10_bad;
 static void e10_feed(uint8_t c){
     if(c=='\n'){
         static const char *const names[]={"BENCH ARM","BENCH DISARM","CAL ZERO","BENCH PAUSE","BENCH RESUME","CAL TEST REF","SAVE CAP","SAVE CAL"};
         uint8_t n=e10_len;if(n&&e10_line[n-1]=='\r')--n;
         #ifdef DEBUG
+        if(!e10_bad){
+            E22Command c=e22_parse(e10_line,n);
+            if(c.op==E22_KEEP)e22_keep=true;
+            else if(c.op==E22_END||(!e22_pending.op&&c.op))e22_pending=c;
+        }
         if(!e10_bad&&n==10u&&!memcmp(e10_line,"BENCH DROP",10u))e20_requests=1;
         if(!e10_bad&&n==13u&&!memcmp(e10_line,"BENCH CORRUPT",13u))e20_requests=2;
         if(!e10_bad&&n==11u&&!memcmp(e10_line,"BENCH DROP2",11u))e20_requests=3;
@@ -184,6 +194,9 @@ static int8_t CDC_Init_FS(void)
   /* USER CODE BEGIN 3 */
   usb_parser = (HmiUsbCommand){0};
   usb_requests = 0;e10_requests=e10_len=e10_bad=0;
+  #ifdef DEBUG
+  e22_pending=(E22Command){0};e22_keep=false;
+  #endif
   ++usb_epoch;
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
@@ -201,6 +214,9 @@ static int8_t CDC_DeInit_FS(void)
   /* USER CODE BEGIN 4 */
   usb_parser = (HmiUsbCommand){0};
   usb_requests = 0;e10_requests=e10_len=e10_bad=0;
+  #ifdef DEBUG
+  e22_pending=(E22Command){0};e22_keep=false;
+  #endif
   ++usb_epoch;
   return (USBD_OK);
   /* USER CODE END 4 */
@@ -389,6 +405,13 @@ uint8_t CDC_TakeE20Requests(void){
     uint32_t primask=__get_PRIMASK();__disable_irq();
     uint8_t r=e20_requests;e20_requests=0;__set_PRIMASK(primask);return r;
 }
+#ifdef DEBUG
+E22Command CDC_TakeE22Command(bool *keep){
+    uint32_t mask=__get_PRIMASK();__disable_irq();
+    E22Command c=e22_pending;e22_pending=(E22Command){0};
+    *keep=e22_keep;e22_keep=false;__set_PRIMASK(mask);return c;
+}
+#endif
 /* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**

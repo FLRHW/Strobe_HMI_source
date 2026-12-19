@@ -25,6 +25,14 @@ extern void e10_app_invalidate(void);
 extern uint8_t CDC_TakeE10Requests(void);
 extern uint8_t CDC_TakeE20Requests(void);
 extern void e11_app_adopt_cap(uint32_t cap);
+#ifdef DEBUG
+#include "e22_bench.h"
+extern E22Command CDC_TakeE22Command(bool *keep);
+extern bool e22_app_ready(void);
+extern bool e22_app_set(uint32_t f,uint32_t w);
+static bool e22_active,e22_report_pending;
+static uint32_t e22_stamp,e22_serial,e22_result,e22_op,e22_freq,e22_width;
+#endif
 static uint32_t nv_seen,cal_busy;
 uint32_t e11_ui_cap=400,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
 uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result;
@@ -82,6 +90,9 @@ static void note_recovery(uint8_t reason){
     if(e10_ui_state>=E10_ARMED&&e10_ui_state<=E10_STOPPING)link_diag.hmi_reason=reason;
 }
 static void new_session(void){
+#ifdef DEBUG
+    if(e22_active){e22_active=false;e22_report_pending=true;}
+#endif
     link_diag.cap_editable=false;
     rx_recovery=(E20Recovery){0};bench_inject=0;
     session+=1u;if(!session)session=0xe1711000u;
@@ -105,9 +116,40 @@ static bool issue_command(uint32_t op,uint32_t arg,uint32_t ref){
 }
 static void usb_commands(void){
     uint32_t epoch;uint8_t standard=CDC_TakeUsbRequests(&epoch);
-    if(epoch!=usb_epoch){stream=0;usb_epoch=epoch;usbq=(E06Fifo){0};}
-    if(standard&128u)stream=0;
+    if(epoch!=usb_epoch){
+#ifdef DEBUG
+        if(e22_active)new_session();
+#endif
+        stream=0;usb_epoch=epoch;usbq=(E06Fifo){0};}
+    if(standard&128u){
+#ifdef DEBUG
+        if(e22_active)new_session();
+#endif
+        stream=0;
+    }
     if((standard&64u)&&!stream){usbq=(E06Fifo){0};usb_seq=usb_fail=usb_busy=0;stream=1;usb_hello=1;usb_due=miliseconds;}
+#ifdef DEBUG
+    bool keep;E22Command bc=CDC_TakeE22Command(&keep);
+    /* Expiry is evaluated before accepting a newly arrived heartbeat. */
+    if(e22_expired(e22_active,miliseconds,e22_stamp))new_session();
+    if(keep&&e22_active)e22_stamp=miliseconds;
+    if(bc.op){
+        e22_report_pending=true;++e22_serial;e22_op=bc.op;e22_result=E10_DENIED;
+        if(bc.op==E22_END){
+            if(e22_active)new_session();
+            e22_result=E10_OK;
+        }else if(bc.op==E22_START&&!e22_active&&stream&&connected&&!paused&&nv_seen&&
+                 !cal_busy&&!e15_ui_cal_open&&e10_ui_state==E10_INHIBITED&&!command_op&&
+                 (uint32_t)(miliseconds-e10_ui_last_status)<500u&&e22_app_ready()){
+            e22_active=true;e22_stamp=miliseconds;e22_result=E10_OK;
+            uint32_t ui[4];e07_app_settings(ui);e22_freq=ui[1];e22_width=ui[0];
+        }else if(bc.op==E22_SET&&e22_active&&connected&&!paused&&!cal_busy&&!e15_ui_cal_open&&
+                 !command_op&&(e10_ui_state==E10_INHIBITED||e10_ui_state==E10_RUNNING)&&
+                 (uint32_t)(miliseconds-e10_ui_last_status)<500u&&e22_app_set(bc.freq,bc.width)){
+            e22_freq=bc.freq;e22_width=bc.width;e22_result=E10_OK;
+        }
+    }
+#endif
     uint8_t actions=CDC_TakeE10Requests();
     uint8_t inject=CDC_TakeE20Requests();if(inject&&connected&&!paused){bench_inject=inject;bench_inject_until=miliseconds+2000u;}
     if(actions&E10_USB_PAUSE){paused=1;new_session();}
@@ -130,6 +172,16 @@ static void usb_report(void){
     for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,words[i]);
     uint8_t n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
     if(n)(void)e06_offer(&usbq,b,n-1u);
+#ifdef DEBUG
+    if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
+        e10_packet(p,E22_USB_STATUS,session,++usb_seq);
+        uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0,0,0,0,0};
+        for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
+        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+        if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
+    }
+#endif
     usb_hello=0;usb_due=miliseconds+500u;
 }
 

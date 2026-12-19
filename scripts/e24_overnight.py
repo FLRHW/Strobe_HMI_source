@@ -20,15 +20,15 @@ START, SET, END, AUTO_ARM = 1,3,4,5
 
 class BenchPort(Port):
     def start_stream(self):
-        # Recover a partial command left by a tty close or USB transfer.
-        self.send("")
+        # Invalidate any partial command before starting a fresh line.
+        self.send("!")
         self.send("STREAM START")
 
     def close(self):
         # Keep raw mode until residual binary input has drained. Restoring
         # canonical/echo mode immediately can feed binary bytes back to CDC.
         try:
-            self.send("STREAM STOP")
+            self.send("!");self.send("STREAM STOP")
             end=time.monotonic()+.35
             while time.monotonic()<end:self.read()
         except (OSError,ValueError):pass

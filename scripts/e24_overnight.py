@@ -6,6 +6,7 @@ import os
 import struct
 import signal
 import time
+import termios
 from datetime import datetime
 from pathlib import Path
 from e21_validate import Monitor, delta
@@ -17,6 +18,26 @@ PROFILES = [(100,400000),(500,80000),(5000,8000),(20000,2000),
 START, SET, END, AUTO_ARM = 1,3,4,5
 
 
+class BenchPort(Port):
+    def start_stream(self):
+        # Recover a partial command left by a tty close or USB transfer.
+        self.send("")
+        self.send("STREAM START")
+
+    def close(self):
+        # Keep raw mode until residual binary input has drained. Restoring
+        # canonical/echo mode immediately can feed binary bytes back to CDC.
+        try:
+            self.send("STREAM STOP")
+            end=time.monotonic()+.35
+            while time.monotonic()<end:self.read()
+        except (OSError,ValueError):pass
+        finally:
+            try:termios.tcsetattr(self.fd,termios.TCSANOW,self.old)
+            except (OSError,termios.error):pass
+            os.close(self.fd)
+
+
 class BenchMonitor(Monitor):
     def __init__(self):
         super().__init__()
@@ -26,6 +47,27 @@ class BenchMonitor(Monitor):
         self.edge_fault = None
         self.diagnostic = False
         self.stream_errors = 0
+        self.usb_bytes = 0
+        self.last_bytes = 0.
+        self.sync_pending = True
+
+    def reconnect(self):
+        self.buf.clear();self.at.clear()
+        self.seq=self.uptime=self.wave_next=None
+        self.sync_pending=True
+        self.last_bytes=0.
+
+    def feed(self,data):
+        if not data:return
+        self.usb_bytes+=len(data)
+        self.last_bytes=time.monotonic()
+        if self.sync_pending:
+            # A new fd can start partway through a COBS packet.
+            i=data.find(b"\0")
+            if i<0:return
+            self.sync_pending=False
+            data=data[i+1:]
+        super().feed(data)
 
     def frame(self, typ, seq, uptime, boot, p):
         if boot == USB and typ == 0x34:
@@ -56,7 +98,7 @@ class BenchMonitor(Monitor):
             self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
-        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors)
+        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes)
 
 
 def valid_profile(f,w):
@@ -84,6 +126,12 @@ def self_test():
     m.diagnostic=True
     m.frame(0x34,103,101,MAIN,struct.pack("<16I",MAGIC,34,7,10,*([0]*12)))
     check(m.stream_errors==1 and m.edge_fault["fault"]==10,"diagnostic gap resynchronisation")
+    m.reconnect()
+    m.feed(b"partial-")
+    m.feed(b"frame\0")
+    check(not m.sync_pending and not m.buf and not m.errors and m.usb_bytes==14,"initial COBS resync")
+    m.feed(b"unframed")
+    check(m.buf==b"unframed","no resync after startup")
     print("E24 profile monitor self-test PASS")
 
 
@@ -112,7 +160,7 @@ def run(args):
     def open_port(deadline):
         while time.monotonic()<deadline:
             try:
-                return Port(args.port)
+                return BenchPort(args.port)
             except OSError as exc:
                 event("port unavailable",error=str(exc))
                 time.sleep(2)
@@ -165,10 +213,30 @@ def run(args):
             pump()
             check(m.status["state"]==1 and m.status["pin_low"] and m.status["pulses"]==count,
                   "unexpected pulse after stop")
+    def start_stream():
+        nonlocal p
+        # Startup retries never issue BENCH START or AUTO ARM. Only retry
+        # actual silence, not Main faults, malformed data or link errors.
+        for attempt in range(1,4):
+            p=open_port(time.monotonic()+10)
+            m.reconnect()
+            event("stream startup attempt",attempt=attempt)
+            start=time.monotonic();next_start=start
+            while time.monotonic()-start<5:
+                if time.monotonic()>=next_start:
+                    p.start_stream();next_start=time.monotonic()+1
+                pump()
+                if m.last_bytes:break
+            if m.last_bytes:
+                wait(lambda:m.status["state"]==1 and m.status["peer"] and m.status["pin_low"] and m.diag and m.timing and m.metrics and m.transport and m.usb and m.usb["connected"],15,"E24 Main ready")
+                event("stream ready",attempt=attempt,snapshot=m.snapshot())
+                return
+            event("USB stream silent",attempt=attempt)
+            p.close();p=None
+            time.sleep(.5)
+        raise ValueError("USB stream silent after 3 startup attempts")
     try:
-        p=open_port(time.monotonic()+30)
-        p.send("STREAM START")
-        wait(lambda:m.status["state"]==1 and m.status["peer"] and m.diag and m.timing and m.metrics and m.transport and m.usb and m.usb["connected"],15,"E21 Main ready")
+        start_stream()
         check(m.diag["version"]==0x020005 and m.diag["caps"]&16,"Main E24 required")
         command(START,"BENCH START")
         check(m.bench["active"] and m.bench["version"]==0x020108,"HMI E24 Debug lease required")
@@ -248,15 +316,22 @@ def run(args):
             print("Report write failed:",exc,flush=True)
         m.diagnostic=True
         end=time.monotonic()+args.diagnostic_seconds
+        retry_at=time.monotonic()+3
         while time.monotonic()<end:
             try:
                 if p is None:
-                    p=Port(args.port);m.buf.clear()
-                    m.seq=m.uptime=m.wave_next=None
-                    p.send("STREAM START")
+                    p=BenchPort(args.port);m.reconnect()
+                    p.start_stream()
+                    retry_at=time.monotonic()+3
                     p.send("BENCH END");p.send("BENCH DISARM")
                     event("USB reconnected, read-only diagnosis")
                 pump(False)
+                if time.monotonic()>=retry_at and (not m.last_bytes or time.monotonic()-m.last_bytes>=3):
+                    # Open fd with no input is a failure too; reopen the
+                    # same identity even if read() did not raise.
+                    event("diagnostic USB silence",usb_bytes=m.usb_bytes)
+                    p.close();p=None
+                    continue
                 if m.status and time.monotonic()-m.at.get(16,0)<1 and m.status["state"] in (0,1,5) and m.status["pin_low"]:
                     report["stop_observed"]=m.snapshot()
                 if int(time.monotonic())%5==0 and not report.get("diagnostic_checkpoint")==int(time.monotonic()):

@@ -73,7 +73,7 @@ static uint32_t e25_stamp,e25_sent,e25_sent_session;
 bool e25_fresh(uint32_t now){return connected&&!paused&&e25_seen&&(uint32_t)(now-e25_stamp)<2500u;}
 bool e25_editable(uint32_t now){return e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
     e10_ui_state==E10_INHIBITED&&!command_op&&!local_op&&!cal_busy&&!e15_ui_cal_open;}
-bool e25_arm_ready(uint32_t now){return e25_fresh(now)&&e25_synced&&!e25_pending&&(e25_ui[3]&E25_SAVE);}
+bool e25_arm_ready(uint32_t now){return e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
 
 void e15_app_prepare(void){
     e15_ui_arm_token=0;local_op=E15_ARM_PREP;local_arg=configured_id;local_ref=0;
@@ -129,7 +129,7 @@ static bool issue_command(uint32_t op,uint32_t arg,uint32_t ref){
 }
 bool e25_app_config(E25Settings x,uint32_t now){
     if(!e25_editable(now)||!e25_settings_valid(x))return false;
-    if((e25_ui[3]&E25_SAVE)&&e25_equal(x,e25_saved))return true;
+    if((e25_ui[3]&E25_SAVE)&&e25_equal(x,e25_saved)){e25_rejected=false;return true;}
     if(!issue_command(E25_CONFIG,x.energy_mj,e25_pack(x)))return false;
     e25_wanted=x;e25_pending=true;e25_rejected=false;e25_synced=false;
     e25_sent=now;e25_sent_session=session;return true;

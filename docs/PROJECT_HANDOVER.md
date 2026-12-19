@@ -1,3 +1,7 @@
+## E24 build verified (2026-12-19)
+
+Exact code commit 593fc914375f8293f7d8451b8d7eb95350a42fda, push CI run 50524603052: PASS, native regressions and pinned STM32 build, zero compiler/linker warnings. HMI Og flash 61,768/63,488 (1,720 free), RAM 25,760/32,768; Os comparison 55,732 flash, not selected. Static RAM is not measured peak stack. Hardware lease, 200 Hz timing and short/overnight rehearsal pending. Do not run long test until rehearsal passes. Debug-only, isolated hardware only. No protection runtime integration.
+
 ## E24 isolated overnight candidate (2026-12-19)
 
 E23 hardware report e22-run-20261219-182649.json: 1 Hz/400 ms passed 60 s; 200 Hz/2 ms failed at Main uptime 89.648 s, count 430, fault 10 S_EDGE, one edge error. No TX queue drops, capture/order errors, USB decode errors or reported waveform gaps; max block 60,326/76,800 cycles, DMA lag 1. Later heartbeat timeout is after fault, not established cause. TX pipeline therefore not yet accepted. E24 changes only TX-publication serialization from global IRQ masking to DMA1 Channel3 IRQ masking so priority-0 pulse timer can preempt DMA launch; hypothesis, not confirmed root cause. Fault thresholds/latching unchanged. New fault-only op34 gives width/period/ARR/stage/overrun/scan/pin counters, maximum width/period error, IRQ entry count, ISR cycles, last width ticks. Main 2.0.5 caps 001FH; HMI 2.1.8 Debug. No protection UI/runtime integration yet.

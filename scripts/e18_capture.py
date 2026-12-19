@@ -14,6 +14,7 @@ PRE,POST,I,ENERGY,CAP,PRE_EST,POST_EST,I_GAIN,RISING_V,SHORT=(1<<k for k in rang
 MEASURE=25
 E17=26
 E18=28
+E19_DIAG=29
 FAULT_DETAIL=27
 IV,PRED,IV_SHORT,NEG,POWER,READY,NOMINAL,NEXT=(1<<k for k in range(8))
 WINDOW_SCANS=500000
@@ -26,6 +27,7 @@ class BaseAnalyzer:
         self.wave_gaps=0;self.wave_samples=0;self.pulses=0;self.last_pulse=None
         self.captures=0;self.cap_offset=0;self.cap_id=None;self.cap_meta=None
         self.main_fault=None;self.fault_detail=None;self.estimates=[];self.extra=[];self.engineering=[];self.windows={};self.eng_latest=None;self.frames=0;self.reverse=0;self.events=[];self.prev_state=None;self.max_backlog=0
+        self.link_diag=None;self.link_diag_frames=0
         self.metrics_worst={};self.status_count=0;self.points={};self.chunks={};self.scale=None;self.scales_checked=0
     def feed(self,data):
         for b in data:
@@ -56,6 +58,7 @@ class BaseAnalyzer:
             self.pre_save=dict(status=self.status,nv=self.nv,metrics=self.metrics,cal_info=self.cal_info)
             self.reboots+=1;self.main_seq=None;self.last_uptime=None;self.wave_next=None
             self.last_pulse=None;self.cap_id=None;self.cap_offset=0;self.prev_state=None
+            self.link_diag=None
             self.status=self.raw=self.nv=self.cal_info=None;self.points.clear();self.chunks.clear();self.scale=None;self.estimates.clear();self.extra.clear();self.engineering.clear();self.windows.clear();self.eng_latest=None
         if self.main_seq is not None and seq!=(self.main_seq+1)&65535:raise ValueError(f"Main sequence gap: expected {(self.main_seq+1)&65535}, received {seq}")
         self.main_seq=seq
@@ -142,6 +145,12 @@ class BaseAnalyzer:
                     check(d["flags"]&flag or not d[key],"E18 invalid value "+key)
                 check(not d["flags"]&1 or not d["bad"],"E18 lamp-power validity")
                 self.extra.append(d)
+            elif op==E19_DIAG:
+                peer,reason,*words=v[2:]
+                info,reset,stop_ms,stop_pulses=words[8:]
+                check(reason<=8 and reset<=255,"E19 diagnostic layout")
+                self.link_diag=dict(peer=peer,reason=reason,main_version=[(info>>16)&255,(info>>8)&255,info&255],main_caps=info>>24,main_reset=reset,stop_ms=stop_ms,stop_pulses=stop_pulses,rx=dict(zip("valid crc frame type_len loss seq_gap dup_order timeout".split(),words[:8])))
+                self.link_diag_frames+=1
             elif op==FAULT_DETAIL:
                 self.fault_detail=dict(zip("peer fault capture_bad edge_overflow edge_order_bad dropped_high dropped_pulse dropped_wave dropped_capture high_peak wave_peak cap_peak block_cycles load_cycles".split(),v[2:]))
                 check(self.fault_detail["fault"]>0,"unexpected zero fault detail")
@@ -184,7 +193,7 @@ class BaseAnalyzer:
             if valid & ~0x1801 or p[22] not in (2,3) or not p[23]&8:raise ValueError("unexpected engineering validity/output")
         else:raise ValueError("unexpected Main frame")
     def summary(self):
-        return dict(errors=self.errors,status=self.status,raw=self.raw,calibration=self.cal,metrics=self.metrics,
+        return dict(errors=self.errors,link_diag=self.link_diag,link_diag_frames=self.link_diag_frames,status=self.status,raw=self.raw,calibration=self.cal,metrics=self.metrics,
                     metrics_worst=self.metrics_worst,hmi=self.usb,max_hmi_backlog=self.max_backlog,nv=self.nv,cal_info=self.cal_info,reboots=self.reboots,pre_save=self.pre_save,
                     frames=self.frames,reverse_frames=self.reverse,wave_samples=self.wave_samples,
                     intentional_wave_gaps=self.wave_gaps,pulse_records=self.pulses,captures=self.captures,events=self.events,engineering=self.engineering,windows=list(self.windows.values()),latest_engineering=self.eng_latest,estimates=self.estimates,extra=self.extra,main_fault=self.main_fault,fault_detail=self.fault_detail)
@@ -589,7 +598,16 @@ def self_test():
     assert piecewise(actual,1206116)==319550
     assert nominal_current_ma(62000)==9993
     assert nominal_current_ma(62010,10)==9993
-    print("E17 point wire decoding, independent regression/residual and nominal current checks PASS")
+    # E19 additive diagnostic control frame, including no recorded stop.
+    a=Analyzer()
+    p=struct.pack("<16I",MAGIC,E19_DIAG,7,0,*range(8),0x01020001,0x14,0,0)
+    a.frame(0x34,0,100,MAIN,p)
+    assert a.link_diag["main_version"]==[2,0,1] and a.link_diag["main_caps"]==1
+    assert a.link_diag["main_reset"]==0x14 and a.link_diag["rx"]["timeout"]==7
+    assert a.summary()["link_diag_frames"]==1
+    a.frame(0x34,1,110,MAIN,struct.pack("<16I",MAGIC,E19_DIAG,7,6,*range(8),0x01020001,0x14,105,12))
+    assert a.link_diag["reason"]==6 and a.link_diag["stop_pulses"]==12
+    print("E17/E19 point and diagnostic wire decoding, independent regression/residual and nominal current checks PASS")
 
 
 def verify_e17(a, config):

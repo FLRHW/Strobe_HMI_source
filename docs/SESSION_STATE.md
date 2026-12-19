@@ -1,3 +1,7 @@
+## E19 hardware feedback (2026-12-19)
+
+User confirmed HMI 2.1.4/Main 2.0.1 flashed; all eight HMI/DIAG checks and six persistence scenarios PASS. Pending UI feedback: DIAG 6 layout alignment and CALIBRATE V/I must not open while gray/link unavailable (apply both touch and encoder). No firmware changes while feedback is being collected. E18 acquisition collector failed frame validation after Ready: source inspection confirmed collector rejects new E19 op29; parser extended to decode/count/report that packet and host self-test passed. Actual first failed capture JSON not yet inspected; regression needs rerun. No safety or firmware changes; keep HV off.
+
 E19 final HMI color adjustment: `LOCK PARAM` green when unlocked, `UNLOCK PARAM` remains yellow. [CI 50497312937](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50497312937) PASS, source `b362f4b06038d2ae2b90802c8095ef4a89c469f9`; native suite and ARM link pass; FLASH 63,436/63,488 B, RAM 25,680/32,768 B. Hardware validation pending.
 
 ## E19 CI verification (2026-12-19)

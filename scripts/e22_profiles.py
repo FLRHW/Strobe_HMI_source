@@ -20,6 +20,8 @@ class BenchMonitor(Monitor):
     def __init__(self):
         super().__init__()
         self.bench = None
+        self.wave_next = None
+        self.wave_gaps = 0
 
     def frame(self, typ, seq, uptime, boot, p):
         if boot == USB and typ == 0x34:
@@ -28,13 +30,18 @@ class BenchMonitor(Monitor):
                 self.bench = dict(zip("active serial op result freq width age".split(),v[4:11]))
                 self.at[33]=time.monotonic()
         super().frame(typ,seq,uptime,boot,p)
+        if boot==MAIN and typ==0x38:
+            first,step,n=struct.unpack_from("<IHB",p)
+            check(step==50 and 1<=n<=16,"waveform layout")
+            if self.wave_next is not None and first!=self.wave_next:self.wave_gaps+=1
+            self.wave_next=(first+step*n)&0xffffffff
         if boot==MAIN and typ==0x36:
             valid=struct.unpack_from("<H",p,26)[0]
             self.tele["measured_width"]=struct.unpack_from("<I",p,96)[0] if valid&(1<<11) else None
             self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
-        return dict(super().snapshot(),bench=self.bench)
+        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps)
 
 
 def valid_profile(f,w):
@@ -63,6 +70,7 @@ def run(args):
     check(input("Type HV OFF to confirm: ").strip()=="HV OFF","confirmation required")
     m=BenchMonitor()
     report={"result":"RUNNING","seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[]}
+    profiles=[PROFILES[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
     output=Path(args.out)
     def save():
         tmp=output.with_suffix(output.suffix+".tmp")
@@ -123,7 +131,7 @@ def run(args):
     try:
         p.send("STREAM START")
         wait(lambda:m.status["state"]==1 and m.status["peer"] and m.diag and m.timing and m.metrics and m.usb and m.usb["connected"],15,"E21 Main ready")
-        check(m.diag["version"]==0x020003 and m.diag["caps"]&4,"Main E21 required")
+        check(m.diag["version"] in (0x020003,0x020004) and m.diag["caps"]&4,"Main E21/E23 required")
         command(START,"BENCH START")
         check(m.bench["active"],"lease not active")
         keep=True
@@ -133,8 +141,8 @@ def run(args):
             command(SET,invalid,expected=1)
             check((m.bench["freq"],m.bench["width"])==old,"invalid command altered setpoints")
         report["invalid_commands"]="PASS"
-        set_profile(*PROFILES[0],False)
-        print("On HMI HOME confirm 1.00 Hz / 400.000 ms. Manually ENABLE OUTPUT and confirm ONCE (HV isolated).",flush=True)
+        set_profile(*profiles[0],False)
+        print(f"On HMI HOME confirm {profiles[0][0]/100:.2f} Hz / {profiles[0][1]} us. Manually ENABLE OUTPUT and confirm ONCE (HV isolated).",flush=True)
         wait(lambda:m.status["state"]==3 and m.bench and m.bench["active"],90,"manual enable")
         if args.lease_test:
             print("Withholding USB keepalive to test host-loss disarm.",flush=True)
@@ -145,11 +153,11 @@ def run(args):
         else:
             initial=counter_baseline()
             peer=m.status["peer"]
-            for f,w in PROFILES:
+            for f,w in profiles:
                 set_profile(f,w,True)
                 # Do not compare pulses until the new waveform has been confirmed.
                 start=time.monotonic();count=m.status["pulses"];start_uptime=m.status["uptime"]
-                sample=start+10;measured=False
+                sample=start+10;measured=False;wave_gaps=m.wave_gaps
                 record={"freq_chz":f,"width_us":w,"start":m.snapshot()}
                 report["profiles"].append(record);save()
                 print(f"Profile: {f/100:.2f} Hz, {w} us, {args.seconds_per_profile} s",flush=True)
@@ -159,6 +167,7 @@ def run(args):
                     now=time.monotonic()
                     check(time.monotonic()-m.at.get(16,0)<1,"stale status")
                     check(time.monotonic()-m.at.get(33,0)<2 and m.bench["active"],"lease lost")
+                    check(m.wave_gaps==wave_gaps,"unexpected waveform sample gap")
                     check(m.status["state"]==3 and m.status["peer"]==peer,"unexpected disarm/session change")
                     check(m.tele["freq"]==f and m.tele["width"]==w and m.tele["accepted"] and not m.status["pending"],"setpoint changed")
                     check(0<=m.status["rises"]-m.status["falls"]<=1,"pulse edge mismatch")
@@ -201,10 +210,12 @@ if __name__=="__main__":
     ap.add_argument("--port",default="/dev/ttyACM0")
     ap.add_argument("--seconds-per-profile",type=int,default=3600)
     ap.add_argument("--lease-test",action="store_true")
+    ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e22-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
     args=ap.parse_args()
     if args.self_test:self_test()
     else:
+        if not args.profiles or any(i<1 or i>8 for i in args.profiles):ap.error("profile indices must be 1..8")
         if args.seconds_per_profile<60:ap.error("minimum profile duration is 60 s")
         raise SystemExit(run(args))

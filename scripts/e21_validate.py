@@ -10,6 +10,8 @@ from e18_capture import Port, decode, MAIN, USB, MAGIC, check
 STATUS = "state result op configured pending fault scans pulses rises falls pin_low epoch"
 COUNTERS = "valid crc frame type_len loss seq_gap dup_order timeout"
 TIMING = "stage flags cndtr frontier timer block_cycles last_comm_cycles max_comm_cycles max_entry_lag_scans fault_entry_lag_scans last_comm_stage max_block_cycles"
+TRANSPORT = "chain_starts idle_starts dma_done tx_bytes high_peak wave_peak cap_peak dropped_high dropped_pulse dropped_wave dropped_capture pipe_used"
+FAULT_DETAIL = "capture_bad edge_overflow edge_order_bad dropped_high dropped_pulse dropped_wave dropped_capture high_peak wave_peak cap_peak block_cycles load_cycles"
 METRICS = "adc_status block_cycles process_cycles dma_lag edge_errors rx_losses tx_errors dropped wave_samples capture_edges commits changes"
 
 
@@ -18,6 +20,7 @@ class Monitor:
         self.buf = bytearray()
         self.seq = self.uptime = None
         self.status = self.diag = self.timing = self.metrics = self.tele = self.usb = None
+        self.transport = self.fault_detail = None
         self.at = {}
         self.errors = 0
         self.frames = 0
@@ -52,12 +55,16 @@ class Monitor:
                 check(self.status["pin_low"] == 1, "PA11 high while inhibited")
         elif op == 19:
             self.metrics = dict(zip(METRICS.split(),v[4:]))
+        elif op == 27:
+            self.fault_detail = dict(zip(FAULT_DETAIL.split(),v[4:]),fault=ident)
         elif op == 29:
             self.diag = dict(zip(COUNTERS.split(),v[4:12]), reason=ident,
                              version=v[12]&0xffffff, caps=v[12]>>24,
                              stop_ms=v[14],stop_pulses=v[15])
         elif op == 30:
             self.timing = dict(zip(TIMING.split(),v[4:]),fault=ident)
+        elif op == 31:
+            self.transport = dict(zip(TRANSPORT.split(),v[4:]),fault=ident)
         self.at[op] = time.monotonic()
 
     def feed(self, data):
@@ -77,7 +84,7 @@ class Monitor:
 
     def snapshot(self):
         return dict(status=self.status,diag=self.diag,timing=self.timing,
-                    metrics=self.metrics,tele=self.tele,usb=self.usb,
+                    metrics=self.metrics,transport=self.transport,fault_detail=self.fault_detail,tele=self.tele,usb=self.usb,
                     decode_errors=self.errors,main_frames=self.frames)
 
 
@@ -152,7 +159,7 @@ def run(args):
     try:
         p.send("STREAM START")
         wait(lambda:m.diag and m.timing and m.metrics and m.status["state"]==1 and m.status["peer"],15,"E21 ready")
-        check(m.diag["version"]==0x020003 and m.diag["caps"]&4,"Main E21 required")
+        check(m.diag["version"] in (0x020003,0x020004) and m.diag["caps"]&4,"Main E21/E23 required")
         arm()
         old=baseline();count=m.status["pulses"];start=time.monotonic()
         end=start+args.duration

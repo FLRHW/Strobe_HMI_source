@@ -96,7 +96,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/check_firmware_build.py --out "$RUNNER_TEMP/hmi-build"
+          python3 scripts/check_firmware_build.py --opt Og --out "$RUNNER_TEMP/hmi-build"
+          python3 scripts/check_firmware_build.py --opt Os --out "$RUNNER_TEMP/hmi-build-os"
 
       - name: Report target memory usage
         shell: bash
@@ -125,6 +126,8 @@ jobs:
           ]:
               used, capacity, free = (report[key] for key in (used_key, region_key, free_key))
               lines.append(f"| {label} | {used} | {capacity} | {free} | {100 * used / capacity:.2f}% |")
+          os_size = json.loads((Path(os.environ["RUNNER_TEMP"]) / "hmi-build-os" / "BUILD_REPORT.json").read_text())
+          lines.append(f"Os comparison: {os_size['flash_image_bytes']} flash bytes; Os saves {report['flash_image_bytes'] - os_size['flash_image_bytes']} bytes.")
           lines.extend(["", "Linker memory-region output is authoritative; static RAM is not measured peak stack usage."])
           if report["warnings"]:
               lines.extend(["", "Warnings:", *report["warnings"]])

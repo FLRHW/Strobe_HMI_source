@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
-enum {E22_NONE,E22_START,E22_KEEP,E22_SET,E22_END};
+enum {E22_NONE,E22_START,E22_KEEP,E22_SET,E22_END,E24_AUTO_ARM};
 #define E22_USB_STATUS 33u
 #define E22_LEASE_MS 2000u
 typedef struct {uint32_t freq,width;uint8_t op;} E22Command;
@@ -27,6 +27,7 @@ static inline E22Command e22_parse(const char *s,uint8_t n){
     if(n==11u&&!memcmp(s,"BENCH START",11))c.op=E22_START;
     else if(n==10u&&!memcmp(s,"BENCH KEEP",10))c.op=E22_KEEP;
     else if(n==9u&&!memcmp(s,"BENCH END",9))c.op=E22_END;
+    else if(n==14u&&!memcmp(s,"BENCH AUTO ARM",14))c.op=E24_AUTO_ARM;
     else if(n>=13u&&n<=23u&&!memcmp(s,"BENCH SET ",10)){
         uint8_t i=10;while(i<n&&s[i]!=' ')++i;
         if(i<n&&e22_number(s+10,i-10,&c.freq)&&e22_number(s+i+1,n-i-1,&c.width))c.op=E22_SET;

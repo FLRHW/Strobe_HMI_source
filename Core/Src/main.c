@@ -31,6 +31,7 @@ extern E22Command CDC_TakeE22Command(bool *keep);
 extern bool e22_app_ready(void);
 extern bool e22_app_set(uint32_t f,uint32_t w);
 static bool e22_active,e22_report_pending;
+static uint8_t e24_arm_stage;
 static uint32_t e22_stamp,e22_serial,e22_result,e22_op,e22_freq,e22_width;
 #endif
 static uint32_t nv_seen,cal_busy;
@@ -91,6 +92,7 @@ static void note_recovery(uint8_t reason){
 }
 static void new_session(void){
 #ifdef DEBUG
+    e24_arm_stage=0;
     if(e22_active){e22_active=false;e22_report_pending=true;}
 #endif
     link_diag.cap_editable=false;
@@ -141,8 +143,14 @@ static void usb_commands(void){
         }else if(bc.op==E22_START&&!e22_active&&stream&&connected&&!paused&&nv_seen&&
                  !cal_busy&&!e15_ui_cal_open&&e10_ui_state==E10_INHIBITED&&!command_op&&
                  (uint32_t)(miliseconds-e10_ui_last_status)<500u&&e22_app_ready()){
-            e22_active=true;e22_stamp=miliseconds;e22_result=E10_OK;
+            e24_arm_stage=0;e22_active=true;e22_stamp=miliseconds;e22_result=E10_OK;
             uint32_t ui[4];e07_app_settings(ui);e22_freq=ui[1];e22_width=ui[0];
+         }else if(bc.op==E24_AUTO_ARM&&e22_active&&!e24_arm_stage&&e22_app_ready()&&
+                 !local_op&&!e15_ui_cal_open&&
+                 (uint32_t)(miliseconds-e10_ui_last_status)<500u&&
+                 issue_command(E15_ARM_PREP,configured_id,0)){
+            /* Logic-only debug session: same Main challenge/token as physical UI. */
+            e15_ui_arm_token=0;e24_arm_stage=1;e22_result=E10_OK;
         }else if(bc.op==E22_SET&&e22_active&&connected&&!paused&&!cal_busy&&!e15_ui_cal_open&&
                  !command_op&&(e10_ui_state==E10_INHIBITED||e10_ui_state==E10_RUNNING)&&
                  (uint32_t)(miliseconds-e10_ui_last_status)<500u&&e22_app_set(bc.freq,bc.width)){
@@ -154,11 +162,30 @@ static void usb_commands(void){
     uint8_t inject=CDC_TakeE20Requests();if(inject&&connected&&!paused){bench_inject=inject;bench_inject_until=miliseconds+2000u;}
     if(actions&E10_USB_PAUSE){paused=1;new_session();}
     if(actions&E10_USB_RESUME){paused=0;new_session();}
-    if(actions&E10_USB_DISARM)issue_command(E10_DISARM,0,0);
-    else if(actions&E10_USB_ARM)issue_command(E10_ARM,configured_id,0);
+    if(actions&E10_USB_DISARM){
+#ifdef DEBUG
+        if(e22_active)new_session();
+#endif
+        issue_command(E10_DISARM,0,0);
+    }
+    else if(actions&E10_USB_ARM){} /* legacy tokenless ARM is not supported */
     else if(actions&(E10_USB_CAL|32u|128u)){} /* calibration requires HMI mode */
     else if(actions&64u){uint32_t ui[4];e07_app_settings(ui);issue_command(E11_CAP_SAVE,ui[3],0);}
+#ifdef DEBUG
+    /* A physical action during auto-arming cancels the entire lease. */
+    if(e22_active&&e24_arm_stage==1){
+        if(local_op||!e22_app_ready()||e15_ui_cal_open)new_session();
+        else if(e15_ui_arm_token&&!command_op){
+            uint32_t token=e15_ui_arm_token;e15_ui_arm_token=0;
+            if(issue_command(E10_ARM,configured_id,token))e24_arm_stage=2;
+            else new_session();
+        }
+    }
+#endif
     if(local_op){
+#ifdef DEBUG
+        if(e22_active&&e24_arm_stage&&local_op==E10_DISARM){new_session();return;}
+#endif
         bool sent=issue_command(local_op,local_arg,local_ref);
         if(sent||local_op==E10_ARM||local_op==E15_ARM_PREP||!connected)local_op=0;
     }
@@ -176,7 +203,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0,0,0,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x020108u,e24_arm_stage,0,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}

@@ -1,0 +1,15 @@
+## E24 isolated overnight candidate (2026-12-19)
+
+E23 hardware report e22-run-20261219-182649.json: 1 Hz/400 ms passed 60 s; 200 Hz/2 ms failed at Main uptime 89.648 s, count 430, fault 10 S_EDGE, one edge error. No TX queue drops, capture/order errors, USB decode errors or reported waveform gaps; max block 60,326/76,800 cycles, DMA lag 1. Later heartbeat timeout is after fault, not established cause. TX pipeline therefore not yet accepted. E24 changes only TX-publication serialization from global IRQ masking to DMA1 Channel3 IRQ masking so priority-0 pulse timer can preempt DMA launch; hypothesis, not confirmed root cause. Fault thresholds/latching unchanged. New fault-only op34 gives width/period/ARR/stage/overrun/scan/pin counters, maximum width/period error, IRQ entry count, ISR cycles, last width ticks. Main 2.0.5 caps 001FH; HMI 2.1.8 Debug. No protection UI/runtime integration yet.
+
+User explicitly permits unattended USB enable ONLY with physical HV source disconnected, stored energy discharged, external calibration source disconnected. E24 DEBUG-only BENCH AUTO ARM is one explicit request per active E22 lease, uses existing Main PREP/ARM token flow; no tokenless arm, no auto-rearm on session expiry, no reset or fault clearing. USB disconnect, lease expiry, end/disarm retain independent Main link inhibition. Firmware cannot verify external physical isolation. Do not use this branch as production firmware or while HV is connected. HMI HOME unlocked before run. Host script requires --hv-isolated, verifies E24 version/ack and actual Main tuple, checks pulse count/rate/width and freshness, persists atomic checkpoints, first failure and follow-up diagnostic snapshots; retry USB path startup and reconnect in diagnostic-only mode after failure. A hardware or unexplained integrity failure terminates active tests, remaining profiles explicitly untested (no automatic fault reset). Stable /dev/serial/by-id path preferred; no guessing different device. Short validation: lease test, then 200 Hz profiles 4,5 for 60 s each or --rehearsal (all 8 profiles 60 s each, high rates first). Overnight defaults eight 3600 s profiles; actual elapsed slightly longer. Host SIGINT/SIGTERM/SIGHUP cleanup and independent firmware lease on process death. E24 hardware and CI pending. See docs/E24_OVERNIGHT.md.
+
+### Commands (HMI repository, logic supply only)
+```sh
+python3 scripts/e24_overnight.py --self-test
+python3 scripts/e24_overnight.py --port /dev/ttyACM0 --hv-isolated --lease-test
+python3 scripts/e24_overnight.py --port /dev/ttyACM0 --hv-isolated --profiles 4,5 --seconds-per-profile 60
+python3 scripts/e24_overnight.py --port /dev/ttyACM0 --hv-isolated --rehearsal
+python3 scripts/e24_overnight.py --port /dev/ttyACM0 --hv-isolated
+```
+Use stable /dev/serial/by-id entry when present. Confirm physical isolation before every invocation; not safe for energetic overnight operation. If test fails, do not reset boards before saving report. Diagnostic op34 is Main control frame (not a USB command). No automatic reuse of a faulted unit; loss of evidence remains a failure, not a pass. 

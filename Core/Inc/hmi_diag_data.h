@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #define HMI_FW_MAJOR 2u
 #define HMI_FW_MINOR 1u
-#define HMI_FW_PATCH 9u
+#define HMI_FW_PATCH 10u
 enum { HD_ORE, HD_FE, HD_NE, HD_PE, HD_RX_DMA, HD_TX_DMA, HD_RING, HD_HW_COUNT };
 enum { HD_OVERVIEW, HD_UART, HD_FRAMES, HD_MAIN, HD_INFO, HD_STOP, HD_PAGE_COUNT };
 typedef struct {

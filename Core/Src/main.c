@@ -230,7 +230,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x020109u,e24_arm_stage,0,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010au,e24_arm_stage,0,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}

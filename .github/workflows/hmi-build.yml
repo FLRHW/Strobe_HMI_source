@@ -72,6 +72,7 @@ jobs:
           "$RUNNER_TEMP/test-e22"
           python3 scripts/e22_profiles.py --self-test
           python3 scripts/e24_overnight.py --self-test
+          python3 tests/test_e26_supervisor.py
 
       - name: E20 bounded recovery regression
         run: |

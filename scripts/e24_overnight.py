@@ -80,7 +80,7 @@ class BenchMonitor(Monitor):
         if boot==MAIN and typ==0x34:
             v=struct.unpack("<16I",p)
             if v[:2]==(MAGIC,37):
-                self.limits=dict(zip("energy_mj power_dw policy storage active latched unknown invalid_active invalid_latched trip".split(),v[4:14]),slots=v[3],peer=v[2])
+                self.limits=dict(zip("energy_mj power_dw policy storage active latched unknown invalid_active invalid_latched trip".split(),v[4:14]),slots=v[3],peer=v[2],pulse_queue_peak=v[14],control_deferred=v[15])
             if v[:2]==(MAGIC,34):
                 self.edge_fault=dict(zip("width_bad period_bad arr_bad stage_bad overrun scan_count_bad pin_bad max_width_error max_period_error max_entry_cnt max_isr_cycles last_width_ticks".split(),v[4:]),fault=v[3])
         if self.diagnostic and boot==MAIN and self.seq is not None:
@@ -243,7 +243,7 @@ def run(args):
     try:
         start_stream()
         if args.e25:
-            check(m.diag["version"]==0x020006 and m.diag["caps"]&32,"Main E25 required")
+            check(m.diag["version"]==(0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
             if args.read_limits:
@@ -254,8 +254,10 @@ def run(args):
             check(m.limits["storage"]&1 and not m.limits["energy_mj"] and not m.limits["power_dw"],
                   "E25 soak requires verified valid stored energy and power limits OFF")
         else:check(m.diag["version"]==0x020005 and m.diag["caps"]&16,"Main E24 required")
+        if args.fresh_main:
+            check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -386,6 +388,8 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e26",action="store_true",help="Require E26 debug pair")
+    ap.add_argument("--fresh-main",action="store_true",help="Require freshly reset Main, zero pulses before arm")
     ap.add_argument("--e25",action="store_true",help="Require E25 pair; verify both stored limits OFF before any arm")
     ap.add_argument("--read-limits",action="store_true",help="Read E25 Main stored limits and exit without arming")
     ap.add_argument("--hv-isolated",action="store_true",help="assert HV source physically disconnected, stored energy discharged and calibration source disconnected")
@@ -394,7 +398,7 @@ if __name__=="__main__":
     args=ap.parse_args()
     if args.self_test:self_test()
     else:
-        if args.read_limits:args.e25=True
+        if args.read_limits or args.e26:args.e25=True
         if not args.hv_isolated:ap.error("physical HV isolation confirmation required")
         if args.diagnostic_seconds<5:ap.error("minimum diagnostic window 5 seconds")
         if args.rehearsal:

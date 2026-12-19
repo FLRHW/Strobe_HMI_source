@@ -283,7 +283,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     }else if(page==HMI_SETTINGS){
         memset(r.text,0,sizeof r.text);
         r.focused=e18_focus==row-1;
-        if(row==1){put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");r.color=p->locked?YELLOW:WHITE;}
+        if(row==1){put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");r.color=p->locked?YELLOW:GREEN;}
         else if(row==2){
             char field[13];hmi_ui_number(field,p->capacitance_uF,5,0,true,-1);
             const char *v=field;while(*v==' ')++v;

@@ -7,7 +7,7 @@
 #pragma GCC optimize ("O2")
 #include "e13_live.h"
 #include "e19_diag.h"
-#include "hmi_link_diag.h"
+#include "hmi_diag_data.h"
 extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u
 #include "e05b_dma.h"
@@ -204,7 +204,7 @@ static void receive_frame(SWFrame *f)
     if(gaps){link_diag.local[D_GAP]+=gaps;seq_bad+=gaps;if(connected&&!paused){note_recovery(D_SEQUENCE);new_session();}}
     last_main_ms=miliseconds;
     if(f->type==SW_TELEMETRY&&connected&&sw_telemetry_valid(f->p)){
-        if(hmi_diag_invalid_sample(f->p))++link_diag.invalid_samples;
+        if(((sw_get16(f->p+26)&~sw_get16(f->p+28))&5u)!=5u)++link_diag.invalid_samples;
         e06_app_telemetry(f->p,f->boot,f->uptime);
     }else if(e10_packet_valid(f)){
         const uint8_t *p=f->p;uint32_t op=sw_get32(p+4),peer=sw_get32(p+8),id=sw_get32(p+12);

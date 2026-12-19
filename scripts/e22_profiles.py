@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from e21_validate import Monitor, delta
-from e18_capture import Port, USB, MAGIC, check
+from e18_capture import Port, MAIN, USB, MAGIC, check
 
 # (centihertz, microseconds); Main E21 actual bounds, distinct workload corners.
 PROFILES = [(100,400000),(500,80000),(5000,8000),(20000,2000),
@@ -28,6 +28,10 @@ class BenchMonitor(Monitor):
                 self.bench = dict(zip("active serial op result freq width age".split(),v[4:11]))
                 self.at[33]=time.monotonic()
         super().frame(typ,seq,uptime,boot,p)
+        if boot==MAIN and typ==0x36:
+            valid=struct.unpack_from("<H",p,26)[0]
+            self.tele["measured_width"]=struct.unpack_from("<I",p,96)[0] if valid&(1<<11) else None
+            self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
         return dict(super().snapshot(),bench=self.bench)
@@ -88,12 +92,12 @@ def run(args):
             pump()
             if m.status and time.monotonic()-m.at.get(16,0)<.5 and pred():return
         raise ValueError("timeout: "+label)
-    def command(op,line):
+    def command(op,line,expected=0):
         prev=m.bench["serial"] if m.bench else None
         stamp=m.at.get(33,0)
         p.send(line)
         wait(lambda:m.bench and m.at.get(33,0)>stamp and m.bench["serial"]!=prev and m.bench["op"]==op,5,line)
-        check(m.bench["result"]==0,"HMI denied "+line)
+        check(m.bench["result"]==expected,"unexpected HMI command result: "+line)
     def set_profile(f,w,running):
         prior=m.status["configured"]
         same=bool(m.tele and m.tele["freq"]==f and m.tele["width"]==w and m.tele["accepted"])
@@ -123,6 +127,12 @@ def run(args):
         command(START,"BENCH START")
         check(m.bench["active"],"lease not active")
         keep=True
+        # Reject out-of-range values and excessive duty without altering the tuple.
+        old=(m.bench["freq"],m.bench["width"])
+        for invalid in ("BENCH SET 20001 10","BENCH SET 20000 800000"):
+            command(SET,invalid,expected=1)
+            check((m.bench["freq"],m.bench["width"])==old,"invalid command altered setpoints")
+        report["invalid_commands"]="PASS"
         set_profile(*PROFILES[0],False)
         print("On HMI HOME confirm 1.00 Hz / 400.000 ms. Manually ENABLE OUTPUT and confirm ONCE (HV isolated).",flush=True)
         wait(lambda:m.status["state"]==3 and m.bench and m.bench["active"],90,"manual enable")
@@ -139,7 +149,7 @@ def run(args):
                 set_profile(f,w,True)
                 # Do not compare pulses until the new waveform has been confirmed.
                 start=time.monotonic();count=m.status["pulses"];start_uptime=m.status["uptime"]
-                sample=start+10
+                sample=start+10;measured=False
                 record={"freq_chz":f,"width_us":w,"start":m.snapshot()}
                 report["profiles"].append(record);save()
                 print(f"Profile: {f/100:.2f} Hz, {w} us, {args.seconds_per_profile} s",flush=True)
@@ -152,11 +162,16 @@ def run(args):
                     check(m.status["state"]==3 and m.status["peer"]==peer,"unexpected disarm/session change")
                     check(m.tele["freq"]==f and m.tele["width"]==w and m.tele["accepted"] and not m.status["pending"],"setpoint changed")
                     check(0<=m.status["rises"]-m.status["falls"]<=1,"pulse edge mismatch")
+                    if m.status["pulses"]-count>=2 and m.tele["measured_width"] is not None and m.tele["measured_freq"] is not None:
+                        check(abs(m.tele["measured_width"]-w)<=2,"measured width mismatch")
+                        check(abs(m.tele["measured_freq"]-f)<=max(1,f*.002),"measured frequency mismatch")
+                        measured=True
                     if now>=sample:
                         check(pulse_progress(m.status["pulses"]-count,((m.status["uptime"]-start_uptime)&0xffffffff)/1000,f),"pulse frequency mismatch")
                         print(f"  {int(now-start)} s, {m.status['pulses']-count} pulses, block={m.metrics['block_cycles']}",flush=True)
                         record["progress"]=m.snapshot();save();sample=now+10
                 check(pulse_progress(m.status["pulses"]-count,((m.status["uptime"]-start_uptime)&0xffffffff)/1000,f),"final pulse frequency mismatch")
+                check(measured,"no valid measured width/frequency after transition")
                 delta(counter_baseline(),initial,{})
                 record["result"]="PASS";record["end"]=m.snapshot();save()
             command(END,"BENCH END")

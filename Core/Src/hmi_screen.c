@@ -265,7 +265,6 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 if(row==4){valid=f&4u;right_value(&r,"IPEAK",e16_ui[4],7,1,"A",valid,-1);}
                 if(row==5||row==6){valid=extra&&pulse&&e18_ui_extra_id==e16_ui_id&&(e18_ui_extra[0]&(row==5?2u:4u));right_value(&r,row==5?"VCOL ON":"VCOL OFF",e18_ui_extra[row==5?2:3],7,1,"V",valid,-1);}
                 if(row==7||row==8){measured(&r,m,link,row==7?HV_WIDTH:HV_FREQ);return r;}
-                if(row==9){put(&r,0,"COL ON: NO BLANKING");r.color=UI_MUTED;return r;}
                 if(row==10){valid=pulse&&e18_ui_age<0x80000000u;right_value(&r,"LAST PULSE",(e18_ui_age+now-e16_ui_ms)/100u,8,1,"s",valid,-1);r.color=UI_MUTED;return r;}
             }else{
                 if(row==4){valid=f&8u;right_value(&r,"CAP dE",(e16_ui[5]+50u)/100u,8,1,"J",valid,-1);}
@@ -418,13 +417,15 @@ static bool draw_keypad(const HmiKeypad *k)
         }
     }
     if(key_segment>=14u&&key_focus_drawn!=k->focus)key_segment=0;
+    /* Latch focus before drawing: otherwise completion restarts forever. */
+    if(key_segment==0u)key_focus_drawn=k->focus;
     if (key_segment < 12u) {
         uint8_t i = key_segment++;
         uint16_t colour = i == 9u && !hmi_keypad_fraction(k) ? UI_MUTED : UI_TITLE;
         ILI9341_DrawCenteredD((i%3u)*HMI_KEYPAD_KEY_W,
             HMI_KEYPAD_Y+(i/3u)*HMI_KEYPAD_KEY_H, HMI_KEYPAD_KEY_W,
             HMI_KEYPAD_KEY_H, keys[i], colour,
-            i==k->focus?UI_ACTIVE_TAB:((i%3u+i/3u)&1u) ? UI_KEY_ALT : UI_TAB);
+            i==key_focus_drawn?UI_ACTIVE_TAB:((i%3u+i/3u)&1u) ? UI_KEY_ALT : UI_TAB);
         return false;
     }
     if (key_segment < 14u) {
@@ -433,7 +434,7 @@ static bool draw_keypad(const HmiKeypad *k)
             apply ? "APPLY" : "CANCEL",UI_TITLE,apply ? UI_KEY_CONFIRM : UI_TAB);
         return false;
     }
-    key_focus_drawn=k->focus;return true;
+    return true;
 }
 
 void hmi_screen_init(void)
@@ -502,10 +503,15 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
         /* Skip text strips that geometrically overlap button rows. Clear on entry. */
         if((page==HMI_SETTINGS&&row>=6&&row<=9)||
            ((page==HMI_CAL||page==HMI_ICAL||page==HMI_VCAL)&&row>=(page==HMI_VCAL?4:3)&&row<=7)||
-           (page==HMI_HOME&&row==10)){pending&=(uint16_t)~bit;continue;}
+           (page==HMI_HOME&&(row==5||row==10))){pending&=(uint16_t)~bit;continue;}
         if ((pending & bit) || cache[row].color != r.color ||
             cache[row].underline != r.underline || memcmp(cache[row].text,r.text,UI_COLS)) {
             uint16_t y = (uint16_t)(UI_Y+UI_PITCH*row);
+            if(page==HMI_HOME){
+                if(row>=2u&&row<=4u)y=HMI_HOME_FIELD_Y+(row-2u)*HMI_HOME_FIELD_PITCH;
+                else if(row==6u)y=149u;
+                else if(row==7u)y=174u;
+            }
             ILI9341_DrawStringD(UI_X,y,r.text,r.color,UI_BG);
             if (r.underline >= 0) drawTrace((uint16_t)(UI_X+CHARWIDTH*r.underline),y+CHARHEIGHT-1u,UI_TITLE);
             cache[row] = r;

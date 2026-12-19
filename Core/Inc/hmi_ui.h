@@ -247,10 +247,17 @@ static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
     return (k->channel == HMI_VCAL_CHANNEL || k->channel == HMI_ICAL_CHANNEL) ? 1u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
         k->channel == FREQUENCY ? 2u : 0u;
 }
+#define HMI_HOME_FIELD_Y 54u
+#define HMI_HOME_FIELD_PITCH 34u
+#define HMI_HOME_HIT_TOP (HMI_HOME_FIELD_Y-4u)
+#define HMI_HOME_HIT_HEIGHT 30u
 static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
 {
-    if (x >= 240u || y < 54u || y >= 126u) return PARAMS;
-    return (uint8_t)(SUPPLY - (y - 54u)/24u);
+    if(x>=240u||y<HMI_HOME_HIT_TOP)return PARAMS;
+    uint16_t offset=y-HMI_HOME_HIT_TOP;
+    uint16_t row=offset/HMI_HOME_FIELD_PITCH;
+    if(row>=3u||offset%HMI_HOME_FIELD_PITCH>=HMI_HOME_HIT_HEIGHT)return PARAMS;
+    return (uint8_t)(SUPPLY-row);
 }
 static inline bool hmi_lock_hit(uint16_t x, uint16_t y)
 {

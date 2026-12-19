@@ -1,4 +1,5 @@
 /* Stage 3 row-based dashboard. RGB565 palette is intentionally provisional. */
+#pragma GCC optimize ("Os")
 #include "hmi_screen.h"
 #include "e19_diag.h"
 #include "hmi_telemetry_view.h"
@@ -17,9 +18,9 @@
 #define UI_SETPOINT TURQUOISE
 #define UI_MEASUREMENT GREEN
 #define UI_WARN YELLOW
-#define UI_MUTED 0x9cf3u
-#define UI_INSTRUCTION 0x9cf3u
-#define UI_DIAGNOSTIC 0x9cf3u
+#define UI_MUTED 0xbdf7u
+#define UI_INSTRUCTION UI_MUTED
+#define UI_DIAGNOSTIC UI_MUTED
 #define UI_RX_RECENT GREEN
 #define UI_RX_STALE YELLOW
 #define UI_TAB 0x2945u
@@ -291,7 +292,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             uint32_t cap=0;
             bool accepted=fresh&&m->local_boot&&sw_get32(m->wire_payload)==m->local_boot&&sw_get32(m->wire_payload+8)&&hmi_view_config(m,link,3u,&cap)&&cap==p->capacitance_uF&&e11_ui_cap==cap;
             r.color=!fresh||!diag->cap_editable||e10_ui_state!=1?UI_MUTED:accepted?GREEN:YELLOW;
-        }else if(row==3){put(&r,0,"CALIBRATE V / I");r.color=!fresh?UI_MUTED:(e11_ui_saved_mask&7)==7?GREEN:YELLOW;}
+        }else if(row==3){put(&r,0,"CALIBRATE V / I");r.color=!fresh||!diag->cap_editable||e10_ui_state!=1||p->locked?UI_MUTED:(e11_ui_saved_mask&7)==7?GREEN:YELLOW;}
         else if(row==4){put(&r,0,"CALIBRATE TOUCH");r.color=t.saved?GREEN:WHITE;}
     } else if (page == HMI_DIAG) {
         r.color = UI_DIAGNOSTIC;
@@ -327,13 +328,13 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==9){if(fresh)(void)hmi_ui_diag_count(r.text,"PULSE COUNT:",e18_ui_pulses);else (void)hmi_ui_diag_field(r.text,"PULSE COUNT:","--");}
             if(row==10)right_value(&r,"RX AGE:",(now-link->last_ms)/100u,6,1,"s",link->recent,-1);
         }else if(diag_tab==HD_STOP){
-            static const char *const reasons[]={"NONE","NEW SESSION","FRAME ERROR","SEQ ERROR","UART ERROR","TIMEOUT","COMMAND","CALIBRATION","FAULT"};
-            if(row==2)put(&r,0,"MAIN STOP:");
-            if(row==3)put(&r,0,diag->main_valid&&diag->stop_reason<9u?reasons[diag->stop_reason]:"--");
-            if(row==4)right_value(&r,"MAIN uptime:",diag->stop_ms/1000u,7,0,"s",diag->main_valid&&diag->stop_reason,-1);
-            if(row==5)right_value(&r,"Pulse count:",diag->stop_pulses,7,0,"",diag->main_valid&&diag->stop_reason,-1);
-            if(row==7)put(&r,0,"HMI LAST RECOVERY:");
-            if(row==8)put(&r,0,diag->hmi_reason<9u?reasons[diag->hmi_reason]:"--");
+            static const char *const reasons[]={"NONE","SESSION","FRAME","SEQ","UART","TIMEOUT","COMMAND","CAL","FAULT"};
+            if(row==3)put(&r,0,"MAIN");
+            if(row==4)(void)hmi_ui_diag_field(r.text,"STOP:",diag->main_valid&&diag->stop_reason<9u?reasons[diag->stop_reason]:"--");
+            if(row==5)right_value(&r,"Uptime:",diag->stop_ms/1000u,7,0,"s",diag->main_valid&&diag->stop_reason,-1);
+            if(row==6){if(diag->main_valid&&diag->stop_reason)(void)hmi_ui_diag_count(r.text,"Pulse count:",diag->stop_pulses);else (void)hmi_ui_diag_field(r.text,"Pulse count:","--");}
+            if(row==8)put(&r,0,"HMI");
+            if(row==9)(void)hmi_ui_diag_field(r.text,"Last rec:",diag->hmi_reason<9u?reasons[diag->hmi_reason]:"--");
         }else{
             static const char *const hn[]={"HMI RX OK:","HMI CRC:","HMI frame:","HMI type/len:","HMI losses:","HMI seq gaps:","HMI dup/order:","HMI timeout:"};
             static const char *const mn[]={"MAIN RX OK:","MAIN CRC:","MAIN frame:","MAIN type/len:","MAIN losses:","MAIN seq gaps:","MAIN dup/order:","MAIN timeout:"};

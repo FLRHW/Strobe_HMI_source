@@ -1,3 +1,7 @@
+# E20 development checkpoint (2026-12-19)
+
+Paired branch `dev2-check/e20`; see [E20_TEST.md](E20_TEST.md) for recovery policy, UI updates and logic-only validation plan. E19 passed complete logic-only workflow and forced timeout; E20 not yet validated on HW. Existing below is historical context. CI pending. No HV testing.
+
 ## E19 controlled communication-timeout acceptance (2026-12-19)
 
 HV disconnected; HMI 2.1.4/Main 2.0.1; 1 Hz, 400 ms. HMI USB CDC `BENCH PAUSE` for 3 seconds then `BENCH RESUME`, with output explicitly enabled first. Baseline Main losses/timeout/seq gaps 0/0/0, DIAG 6 NONE/no timestamp/no pulse count/HMI NONE. Result: losses 1, timeout 1, seq gaps 0; DIAG 6 TIMEOUT, Main uptime at stop 141 s, pulse count 9, HMI recovery NONE (expected for intentional transmit pause). Communication restored; HOME ENABLE OUTPUT, fault 0, Main uptime continued beyond 141 s without reset, pulse count remained 9. PASS for logic-only heartbeat timeout, retained stop record and no reported automatic rearm. No oscilloscope capture provided for this test; not HV-qualified or evidence of behavior for individual damaged frames. Pending UI feedback and protocol design remain unchanged. No firmware modifications.

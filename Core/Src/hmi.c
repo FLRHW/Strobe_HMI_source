@@ -7,6 +7,7 @@
 
 // ------------------------- 		INCLUDES 		-------------------------
 
+#pragma GCC optimize ("Os")
 #include <stdint.h>
 #include <stdbool.h>
 #include "stm32g4xx_ll_gpio.h"
@@ -86,7 +87,7 @@ static uint32_t diag_count,diag_last_count,diag_rate_ms;
 
 // ------------------------- 	INTERRUPT HANDLERS 	-------------------------
 
-void uTIM2_IRQHandler(void) {				// Currently running @ 5 kHz. Creates system time
+__attribute__((optimize("Og"))) void uTIM2_IRQHandler(void) {				// Currently running @ 5 kHz. Creates system time
 	static uint16_t irq_cnt = 0;			// Counts from 0-4999 each time TIM2 IRQ is run (@ 5 kHz | 200 uS intervals)
 	static uint8_t msec_cnt = 0;
 	if (LL_TIM_IsActiveFlag_UPDATE(TIM2)) {
@@ -280,7 +281,7 @@ static void review_action(uint32_t now){
 static void set_action(uint8_t b,uint32_t now){
     if(b==0)request_lock(now);
     else if(b==1&&link_diag.cap_editable&&status_fresh(now)&&e10_ui_state==1){if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);}
-    else if(b==2&&!parameters.locked)change_page(HMI_CAL,now);
+    else if(b==2&&!parameters.locked&&link_diag.cap_editable&&status_fresh(now)&&e10_ui_state==1)change_page(HMI_CAL,now);
     else if(b==3&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
 }
 static void handle_touch(HmiTouchView touch,uint32_t now){

@@ -88,6 +88,13 @@ static void measurement_regression(void){
     cnt=render(HMI_DIAG,1,HD_OVERVIEW,1200,true);
     assert(!memcmp(cnt.text+HMI_DIAG_VALUE_END-3,"1/6",3));
     assert(HMI_HOME_FIELD_Y+4*HMI_HOME_FIELD_PITCH+CHARHEIGHT<=HMI_HOME_LIMIT_Y);
+    HmiParameters p=HMI_PARAMETERS_INITIAL;HmiMeasurements m={0};HmiLinkStatus l={.recent=true};HmiTouchView t={0};HmiEncoderDiag e={0};
+    HmiLinkDiagnostics d={.main_valid=true,.stop_reason=D_HEARTBEAT,.stop_ms=141000,.stop_pulses=9};
+    UiRow stop=row_for(HMI_DIAG,4,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200);
+    assert(!memcmp(stop.text,"STOP:",5)&&!memcmp(stop.text+HMI_DIAG_VALUE_END-7,"TIMEOUT",7));
+    UiRow recovery=row_for(HMI_DIAG,9,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200);
+    assert(!memcmp(recovery.text,"Last rec:",9)&&!memcmp(recovery.text+HMI_DIAG_VALUE_END-4,"NONE",4));
+    assert(render(HMI_SETTINGS,3,HD_STOP,1200,false).color==UI_MUTED);
     inspect=1;finish_dashboard(HMI_HOME);assert(home_buttons==31u&&home_measured==3u);
     inspect=2;finish_dashboard(HMI_DIAG);assert(diag_rx_color==GREEN&&diag_counter_color==UI_SETPOINT);
     inspect=0;

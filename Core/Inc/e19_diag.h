@@ -5,6 +5,6 @@
  * duplicate/backward, heartbeat timeout. Reasons are first stop triggers. */
 enum {D_RX,D_CRC,D_FRAME,D_TYPE,D_LOSS,D_GAP,D_DUP,D_TIMEOUT};
 enum {D_NONE,D_HELLO,D_WIRE,D_SEQUENCE,D_UART,D_HEARTBEAT,D_COMMAND,D_CAL,D_FAULT};
-#define E19_MAIN_VERSION 0x020001u
-#define E19_MAIN_CAPS 1u /* supports E19 diagnostic packet */
+#define E19_MAIN_VERSION 0x020002u
+#define E19_MAIN_CAPS 3u /* bit 0 E19 diagnostics; bit 1 bounded recovery */
 #endif

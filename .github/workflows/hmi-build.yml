@@ -67,6 +67,10 @@ jobs:
           python3 scripts/e06_usb_capture.py --self-test
           python3 scripts/e07_capture.py --self-test
 
+      - name: E20 bounded recovery regression
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e20_recovery.c -o "$RUNNER_TEMP/test-e20"
+          "$RUNNER_TEMP/test-e20"
       - name: Install pinned Arm GNU Toolchain
         shell: bash
         run: |

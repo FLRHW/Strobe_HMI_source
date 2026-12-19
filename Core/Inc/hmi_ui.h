@@ -13,7 +13,7 @@ typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_SET_WIDTH 232u
 #define HMI_SET_HEIGHT 38u
 #define HMI_SET_PITCH 42u
-#define HMI_CAL_BUTTON_Y 38u
+#define HMI_CAL_BUTTON_Y 54u
 #define HMI_CAL_BUTTON_END (HMI_CAL_BUTTON_Y+HMI_SET_HEIGHT)
 #define HMI_LOCK_Y (HMI_CAL_BUTTON_Y+HMI_SET_PITCH)
 #define HMI_LOCK_END (HMI_LOCK_Y+HMI_SET_HEIGHT)
@@ -247,13 +247,19 @@ static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
     return (k->channel == HMI_VCAL_CHANNEL || k->channel == HMI_ICAL_CHANNEL) ? 1u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
         k->channel == FREQUENCY ? 2u : 0u;
 }
-#define HMI_HOME_FIELD_Y 54u
-#define HMI_HOME_FIELD_PITCH 34u
-#define HMI_HOME_HIT_TOP (HMI_HOME_FIELD_Y-4u)
-#define HMI_HOME_HIT_HEIGHT 30u
+#define HMI_HOME_HIT_TOP 37u
+#define HMI_HOME_HIT_HEIGHT 28u
+#define HMI_HOME_FIELD_PITCH 32u
+#define HMI_HOME_FIELD_Y (HMI_HOME_HIT_TOP+(HMI_HOME_HIT_HEIGHT-23u)/2u)
+#define HMI_HOME_LIMIT_Y 198u
+#define HMI_HOME_OUTPUT_Y 236u
+#define HMI_HOME_ACTION_H 34u
+static inline bool hmi_home_action_hit(uint16_t x,uint16_t y,uint16_t top){
+    return x>=HMI_SET_X&&x<HMI_SET_X+HMI_SET_WIDTH&&y>=top&&y<top+HMI_HOME_ACTION_H;
+}
 static inline uint8_t hmi_home_touch_channel(uint16_t x, uint16_t y)
 {
-    if(x>=240u||y<HMI_HOME_HIT_TOP)return PARAMS;
+    if(x<HMI_SET_X||x>=HMI_SET_X+HMI_SET_WIDTH||y<HMI_HOME_HIT_TOP)return PARAMS;
     uint16_t offset=y-HMI_HOME_HIT_TOP;
     uint16_t row=offset/HMI_HOME_FIELD_PITCH;
     if(row>=3u||offset%HMI_HOME_FIELD_PITCH>=HMI_HOME_HIT_HEIGHT)return PARAMS;

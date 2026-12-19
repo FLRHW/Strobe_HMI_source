@@ -26,6 +26,10 @@ typedef struct {
 static inline bool hmi_view_fresh(const HmiMeasurements *m,const HmiLinkStatus *l){
     return l->recent&&m->format.confirmed==126u;
 }
+/* Receipt freshness is independent of the age/ID of the most recent pulse. */
+static inline bool hmi_report_available(bool fresh,bool seen,uint32_t now,uint32_t receipt,bool retain_idle){
+    return fresh&&seen&&(retain_idle||!hmi_elapsed(now,receipt,1500u));
+}
 static inline uint8_t hmi_view_next(uint8_t page){return (uint8_t)((page+1u)%HV_PAGE_COUNT);}
 static inline HmiReading hmi_view_reading(const HmiMeasurements *m,const HmiLinkStatus *l,uint8_t id){
     HmiReading r={0};

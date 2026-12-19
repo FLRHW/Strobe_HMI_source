@@ -2,10 +2,33 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../Core/Src/hmi_screen.c"
-static unsigned draws;
+uint32_t e16_ui[12],e16_ui_id,e16_ui_ms;
+uint32_t e17_ui[12],e17_ui_id,e17_ui_ms;
+uint32_t e18_ui_fault,e18_ui_pulses,e18_ui_age,e18_ui_saved_count[2],e18_ui_saved_max[2];
+uint32_t e18_ui_saved_gen[2],e18_ui_draft_max[2],e18_ui_draft_id[2],e18_review_token;
+uint32_t e18_ui_extra[12],e18_ui_extra_id,e18_ui_extra_ms,e10_ui_last_status;
+uint8_t e18_focus,e18_ui_reports;
+uint32_t e18_ui_current_draft;
+uint32_t e10_ui_state,e10_ui_raw[3],e10_ui_raw_valid;
+uint32_t e11_ui_cap,e11_ui_generation,e11_ui_saved_mask,e11_ui_zero_mask,e11_ui_preview_mask,e11_ui_preview_id;
+uint32_t e13_ui_count[2],e13_ui_err[2],e13_ui_confirm;
+uint32_t e14_ui_extrap,e15_ui_arm_token,e15_ui_cal_open,e15_ui_current_ma,e15_ui_izero,e15_ui_ihigh,e15_ui_iref;
+uint32_t e11_ui_scale_mask,e11_ui_scaled[2],e11_ui_ref,e11_ui_cal_raw[2],e11_ui_cal_result,e11_ui_slots,e11_ui_save_result,e11_ui_mask;
+bool e18_review_data_ready(void){return false;}
+uint8_t hmi_encoder_bin(uint16_t adc){(void)adc;return 0;}
+static unsigned draws,home_buttons,home_measured,diag_counter_color,diag_rx_color;
+static uint8_t inspect;
 static uint16_t highlighted;
 void ILI9341_DrawStringD(uint16_t x,uint16_t y,const char *str,uint16_t colour,uint16_t bg){
-    (void)x;(void)y;(void)str;(void)colour;(void)bg;++draws;
+    (void)bg;++draws;
+    if(inspect==1&&x==UI_X){
+        if(y==HMI_HOME_FIELD_Y+3*HMI_HOME_FIELD_PITCH&&strncmp(str,"BUS",3)==0)home_measured|=1u;
+        if(y==HMI_HOME_FIELD_Y+4*HMI_HOME_FIELD_PITCH&&strncmp(str,"IPEAK",5)==0)home_measured|=2u;
+    }
+    if(inspect==2&&y==UI_Y+UI_PITCH){
+        if(x==UI_X)diag_rx_color=colour;
+        if(x==UI_X+CHARWIDTH*(HMI_DIAG_VALUE_END-3u))diag_counter_color=colour;
+    }
 }
 void ILI9341_DrawCenteredD(uint16_t x,uint16_t y,uint16_t w,uint16_t h,const char *str,uint16_t colour,uint16_t bg){
     (void)str;(void)colour;
@@ -14,11 +37,64 @@ void ILI9341_DrawCenteredD(uint16_t x,uint16_t y,uint16_t w,uint16_t h,const cha
         highlighted=(y-HMI_KEYPAD_Y)/HMI_KEYPAD_KEY_H*3u+x/HMI_KEYPAD_KEY_W;
     ++draws;
 }
+void ILI9341_DrawCenteredSliceD(uint16_t x,uint16_t y,uint16_t w,uint16_t h,uint16_t offset,uint16_t rows,const char *str,uint16_t colour,uint16_t bg){
+    (void)str;(void)colour;(void)bg;
+    assert((uint32_t)w*rows<=DISPWIDTH*CHARHEIGHT&&offset+rows<=h);
+    assert(x+w<=DISPWIDTH&&y+h<=DISPHEIGHT);
+    if(inspect==1&&x==HMI_SET_X&&offset==0){
+        for(unsigned i=0;i<3;i++)if(y==HMI_HOME_HIT_TOP+i*HMI_HOME_FIELD_PITCH&&h==HMI_HOME_HIT_HEIGHT)home_buttons|=1u<<i;
+        if(y==HMI_HOME_LIMIT_Y&&h==HMI_HOME_ACTION_H)home_buttons|=8u;
+        if(y==HMI_HOME_OUTPUT_Y&&h==HMI_HOME_ACTION_H)home_buttons|=16u;
+    }
+    ++draws;
+}
+void drawTrace(uint16_t x,uint16_t y,uint16_t colour){(void)x;(void)y;(void)colour;}
 static void finish(const HmiKeypad *k){
     for(unsigned i=0;i<24;i++)if(draw_keypad(k))return;
     assert(!"keypad never ready");
 }
+static UiRow render(HmiPage page,uint8_t row,uint8_t tab,uint32_t now,bool online){
+    HmiParameters p={0};HmiMeasurements m={0};m.format.confirmed=126;
+    HmiLinkStatus l={.recent=online};HmiTouchView t={0};HmiEncoderDiag e={0};HmiLinkDiagnostics d={0};
+    e10_ui_last_status=now;
+    return row_for(page,row,&p,&m,&l,t,&e,&d,tab,tab,0,now);
+}
+static void finish_dashboard(HmiPage page){
+    HmiParameters p=HMI_PARAMETERS_INITIAL;HmiMeasurements m={0};m.format.confirmed=126;
+    HmiLinkStatus l={.recent=true};HmiTouchView t={0};HmiEncoderDiag e={0};HmiLinkDiagnostics d={0};
+    e10_ui_last_status=1000;
+    for(unsigned i=0;i<100;i++)if(hmi_screen_service(page,&p,&m,&l,t,0,&e,&d,HD_OVERVIEW,HV_PULSE,0,1000))return;
+    assert(!"dashboard never ready");
+}
+static void measurement_regression(void){
+    e10_ui_state=3;e18_ui_reports=7;
+    e16_ui_id=10;e17_ui_id=9;e18_ui_extra_id=8;
+    e16_ui_ms=e17_ui_ms=e18_ui_extra_ms=1000;
+    e16_ui[1]=15;e17_ui[1]=1u|16u|128u;e18_ui_extra[0]=7;e18_ui_extra[8]=1;
+    assert(render(HMI_MEAS,5,HV_PULSE,1200,true).color==GREEN);
+    assert(render(HMI_MEAS,6,HV_PULSE,1200,true).color==GREEN);
+    assert(render(HMI_MEAS,5,HV_ENERGY,1200,true).color==GREEN);
+    assert(render(HMI_MEAS,7,HV_ENERGY,1200,true).color==GREEN);
+    assert(render(HMI_MEAS,8,HV_ENERGY,1200,true).color==GREEN);
+    assert(render(HMI_MEAS,5,HV_PULSE,2500,true).color==UI_MUTED);
+    e10_ui_state=1;assert(render(HMI_MEAS,5,HV_PULSE,21000,true).color==GREEN);
+    assert(render(HMI_MEAS,5,HV_PULSE,21000,false).color==UI_MUTED);
+    e18_ui_extra[0]&=~2u;assert(render(HMI_MEAS,5,HV_PULSE,1200,true).color==UI_MUTED);
+    e17_ui[1]&=~1u;assert(render(HMI_MEAS,5,HV_ENERGY,1200,true).color==UI_MUTED);
+    e17_ui[1]&=~16u;assert(render(HMI_MEAS,7,HV_ENERGY,1200,true).color==UI_MUTED);
+    e18_ui_reports=0;assert(render(HMI_MEAS,6,HV_PULSE,1200,true).color==UI_MUTED);
+    UiRow cnt=render(HMI_MEAS,1,HV_PULSE,1200,true);
+    assert(!memcmp(cnt.text+HMI_DIAG_VALUE_END-3,"1/3",3));
+    cnt=render(HMI_DIAG,1,HD_OVERVIEW,1200,true);
+    assert(!memcmp(cnt.text+HMI_DIAG_VALUE_END-3,"1/5",3));
+    assert(HMI_HOME_FIELD_Y+4*HMI_HOME_FIELD_PITCH+CHARHEIGHT<=HMI_HOME_LIMIT_Y);
+    inspect=1;finish_dashboard(HMI_HOME);assert(home_buttons==31u&&home_measured==3u);
+    inspect=2;finish_dashboard(HMI_DIAG);assert(diag_rx_color==GREEN&&diag_counter_color==UI_SETPOINT);
+    inspect=0;
+    puts("Dashboard: independent report IDs, invalid flags, idle history, link loss, counter alignment and geometry PASS");
+}
 int main(void){
+    measurement_regression();
     const uint8_t channels[]={PERIOD,FREQUENCY,SUPPLY,HMI_CAP_CHANNEL,HMI_VCAL_CHANNEL,HMI_ICAL_CHANNEL};
     for(unsigned i=0;i<sizeof channels/sizeof channels[0];i++){
         HmiKeypad k={.channel=channels[i],.focus=12,.draft="500",.length=3,.maximum=1000};

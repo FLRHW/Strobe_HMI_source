@@ -279,9 +279,7 @@ static void set_action(uint8_t b,uint32_t now){
     if(b==0)request_lock(now);
     else if(b==1){if(hmi_keypad_open(&keypad,&parameters,HMI_CAP_CHANNEL,now))change_page(HMI_KEYPAD,now);}
     else if(b==2&&!parameters.locked)change_page(HMI_CAL,now);
-    else if(b==3&&!parameters.locked&&status_fresh(now)&&e10_ui_state==1&&e11_ui_save_result!=3&&(!e11_ui_generation||e11_ui_cap!=parameters.capacitance_uF))
-        e11_app_cal_request(6,parameters.capacitance_uF,0);
-    else if(b==4&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
+    else if(b==3&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
 }
 static void handle_touch(HmiTouchView touch,uint32_t now){
     if(!screen_ready||touch.calibrating)return;
@@ -305,11 +303,11 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
         return;
     }
     if(page==HMI_SETTINGS){
-        for(uint8_t b=0;b<5;++b)if(hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y+b*HMI_SET_PITCH)){set_action(b,now);return;}
+        for(uint8_t b=0;b<4;++b)if(hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y+b*HMI_SET_PITCH)){set_action(b,now);return;}
     }
     if(page==HMI_HOME){
-        if(hmi_set_button_hit(x,y,198u)){change_page(HMI_LIMITS,now);return;}
-        if(hmi_set_button_hit(x,y,238u)){output_action(now);return;}
+        if(hmi_home_action_hit(x,y,HMI_HOME_LIMIT_Y)){change_page(HMI_LIMITS,now);return;}
+        if(hmi_home_action_hit(x,y,HMI_HOME_OUTPUT_Y)){output_action(now);return;}
         if(hmi_keypad_open(&keypad,&parameters,hmi_home_touch_channel(x,y),now)){change_page(HMI_KEYPAD,now);return;}
     }
     if(page==HMI_MEAS&&(hmi_diag_tab_hit(x,y)||(y>=HMI_NAV_Y&&x>=60&&x<120))){meas_tab=hmi_view_next(meas_tab);reset_ui_input();return;}
@@ -317,7 +315,7 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
     if(y>=HMI_NAV_Y&&x<240)change_page((HmiPage)(x/60u),now);
 }
 static uint8_t menu_count(void){
-    return page==HMI_SETTINGS?5:page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
+    return page==HMI_SETTINGS?4:page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
 }
 static void modal_back(uint32_t now){
     if(page==HMI_KEYPAD)change_page(key_back(),now);

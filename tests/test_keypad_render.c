@@ -2,6 +2,13 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../Core/Src/hmi_screen.c"
+E25Settings e25_saved,e25_wanted;
+uint32_t e25_ui[12];
+bool e25_pending,e25_rejected;
+static bool limit_online;
+bool e25_fresh(uint32_t now){(void)now;return limit_online;}
+bool e25_editable(uint32_t now){return e25_fresh(now);}
+bool e25_arm_ready(uint32_t now){return e25_fresh(now);}
 uint32_t e16_ui[12],e16_ui_id,e16_ui_ms;
 uint32_t e17_ui[12],e17_ui_id,e17_ui_ms;
 uint32_t e18_ui_fault,e18_ui_pulses,e18_ui_age,e18_ui_saved_count[2],e18_ui_saved_max[2];
@@ -112,7 +119,19 @@ static void measurement_regression(void){
 }
 int main(void){
     measurement_regression();
-    const uint8_t channels[]={PERIOD,FREQUENCY,SUPPLY,HMI_CAP_CHANNEL,HMI_VCAL_CHANNEL,HMI_ICAL_CHANNEL};
+    limit_online=true;e25_saved=(E25Settings){9999000,99990,3};e25_ui[3]=E25_SAVE;
+    UiRow lim=render(HMI_LIMIT_SET,1,0,1200,true);
+    assert(!strcmp(lim.text,"MAX ENERGY: 9999.0 J")&&lim.color==GREEN);
+    lim=render(HMI_LIMIT_SET,2,0,1200,true);assert(!strcmp(lim.text,"MAX POWER: 9999.0 W"));
+    e25_ui[5]=E23_ENERGY;assert(render(HMI_LIMIT_SET,1,0,1200,true).color==RED);
+    e25_ui[5]=0;e25_saved.energy_mj=0;lim=render(HMI_LIMIT_SET,1,0,1200,true);assert(!strcmp(lim.text,"MAX ENERGY: OFF"));
+    finish_dashboard(HMI_LIMIT_SET);finish_dashboard(HMI_LIMIT_REACTIONS);finish_dashboard(HMI_LIMITS);
+    HmiKeypad lk;int32_t val;
+    assert(hmi_limit_keypad_open(&lk,HMI_ENERGY_LIMIT_CHANNEL,99990)&&hmi_keypad_value(&lk,&val)&&val==99990);
+    assert(hmi_limit_keypad_open(&lk,HMI_POWER_LIMIT_CHANNEL,0)&&hmi_keypad_value(&lk,&val)&&val==0);
+    limit_online=false;assert(render(HMI_LIMIT_SET,1,0,1200,false).color==UI_MUTED);
+
+    const uint8_t channels[]={PERIOD,FREQUENCY,SUPPLY,HMI_CAP_CHANNEL,HMI_VCAL_CHANNEL,HMI_ICAL_CHANNEL,HMI_ENERGY_LIMIT_CHANNEL,HMI_POWER_LIMIT_CHANNEL};
     for(unsigned i=0;i<sizeof channels/sizeof channels[0];i++){
         HmiKeypad k={.channel=channels[i],.focus=12,.draft="500",.length=3,.maximum=1000};
         key_segment=0;memset(key_header_valid,0,sizeof key_header_valid);

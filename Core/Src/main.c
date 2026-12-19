@@ -9,6 +9,7 @@
 #include "e19_diag.h"
 #include "e20_recovery.h"
 #include "hmi_diag_data.h"
+#include "e25_hmi.h"
 extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u
 #include "e05b_dma.h"
@@ -64,11 +65,21 @@ static E07Tuple requested;
 static uint8_t txbuf[SW_MAX_WIRE];
 uint32_t e10_ui_state=E10_WAIT,e10_ui_raw[3],e10_ui_raw_valid,e10_ui_raw_ms,e10_ui_last_status;
 static uint32_t ctl_op,poll_last;
+E25Settings e25_saved,e25_wanted;
+uint32_t e25_ui[12];
+bool e25_pending,e25_rejected;
+static bool e25_seen,e25_synced;
+static uint32_t e25_stamp,e25_sent,e25_sent_session;
+bool e25_fresh(uint32_t now){return connected&&!paused&&e25_seen&&(uint32_t)(now-e25_stamp)<2500u;}
+bool e25_editable(uint32_t now){return e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
+    e10_ui_state==E10_INHIBITED&&!command_op&&!local_op&&!cal_busy&&!e15_ui_cal_open;}
+bool e25_arm_ready(uint32_t now){return e25_fresh(now)&&e25_synced&&!e25_pending&&(e25_ui[3]&E25_SAVE);}
+
 void e15_app_prepare(void){
     e15_ui_arm_token=0;local_op=E15_ARM_PREP;local_arg=configured_id;local_ref=0;
 }
 bool e15_app_confirm(void){
-    if(!e15_ui_arm_token||!connected||paused||e15_ui_cal_open||!configured_id||requested_pending||configured_id!=request_id||command_op||e10_ui_state!=E10_INHIBITED)return false;
+    if(!e25_arm_ready(miliseconds)||!e15_ui_arm_token||!connected||paused||e15_ui_cal_open||!configured_id||requested_pending||configured_id!=request_id||command_op||e10_ui_state!=E10_INHIBITED)return false;
     local_op=E10_ARM;local_arg=configured_id;local_ref=e15_ui_arm_token;e15_ui_arm_token=0;return true;
 }
 void e10_app_toggle(void){e15_ui_arm_token=0;local_op=E10_DISARM;local_arg=local_ref=0;}
@@ -95,7 +106,7 @@ static void new_session(void){
     e24_arm_stage=0;
     if(e22_active){e22_active=false;e22_report_pending=true;}
 #endif
-    link_diag.cap_editable=false;
+    link_diag.cap_editable=false;e25_seen=e25_synced=false;
     rx_recovery=(E20Recovery){0};bench_inject=0;
     session+=1u;if(!session)session=0xe1711000u;
     local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
@@ -108,13 +119,23 @@ static void new_session(void){
 static bool issue_command(uint32_t op,uint32_t arg,uint32_t ref){
     if(!connected||paused||!nv_seen)return false;
     if((op==E10_CAL_CAPTURE||op==E11_CAL_SAVE||op==E11_CAP_SAVE)&&(e10_ui_state!=E10_INHIBITED||cal_busy))return false;
-    if((op==E10_ARM||op==E15_ARM_PREP)&&(cal_busy||!configured_id||requested_pending||configured_id!=request_id||e10_ui_state!=E10_INHIBITED))return false;
+    if((op==E10_ARM||op==E15_ARM_PREP)&&(!e25_arm_ready(miliseconds)||cal_busy||!configured_id||requested_pending||configured_id!=request_id||e10_ui_state!=E10_INHIBITED))return false;
     if(command_op&&op!=E10_DISARM)return false;
     ++command_id;command_op=op;command_arg=arg;command_ref=ref;next_probe=miliseconds;
     if(op==E10_CAL_CAPTURE){cal_busy=1;e11_ui_cal_result=3;e11_ui_ref=ref;}
     else if(op==E11_CAL_SAVE||op==E11_CAP_SAVE)e11_ui_save_result=3;
     else if(op==E15_CAL_ENTER||op==E15_CAL_EXIT){e15_ui_arm_token=0;cal_busy=0;}
     return true;
+}
+bool e25_app_config(E25Settings x,uint32_t now){
+    if(!e25_editable(now)||!e25_settings_valid(x))return false;
+    if((e25_ui[3]&E25_SAVE)&&e25_equal(x,e25_saved))return true;
+    if(!issue_command(E25_CONFIG,x.energy_mj,e25_pack(x)))return false;
+    e25_wanted=x;e25_pending=true;e25_rejected=false;e25_synced=false;
+    e25_sent=now;e25_sent_session=session;return true;
+}
+void e25_app_ack(void){
+    if(e25_fresh(miliseconds)&&!e25_pending&&!command_op)issue_command(E25_ACK,E25_ALL,0);
 }
 static void usb_commands(void){
     uint32_t epoch;uint8_t standard=CDC_TakeUsbRequests(&epoch);
@@ -158,6 +179,12 @@ static void usb_commands(void){
         }
     }
 #endif
+    if(e25_pending&&(uint32_t)(miliseconds-e25_sent)>=8000u){
+        e25_pending=false;e25_rejected=true;e25_synced=false;
+    }
+    if(e25_fresh(miliseconds)&&!e25_pending&&!e25_synced&&(e25_ui[3]&E25_SAVE)&&
+       !command_op&&!local_op&&e10_ui_state==E10_INHIBITED)
+        issue_command(E25_SYNC,e25_saved.energy_mj,e25_pack(e25_saved));
     uint8_t actions=CDC_TakeE10Requests();
     uint8_t inject=CDC_TakeE20Requests();if(inject&&connected&&!paused){bench_inject=inject;bench_inject_until=miliseconds+2000u;}
     if(actions&E10_USB_PAUSE){paused=1;new_session();}
@@ -203,7 +230,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x020108u,e24_arm_stage,0,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x020109u,e24_arm_stage,0,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
@@ -303,6 +330,18 @@ static void receive_frame(SWFrame *f)
             link_diag.main_caps=(uint16_t)(v>>24);link_diag.main_reset=(uint16_t)sw_get32(p+52);
             link_diag.stop_reason=(uint8_t)id;link_diag.stop_ms=sw_get32(p+56);link_diag.stop_pulses=sw_get32(p+60);
             link_diag.main_stamp=miliseconds;link_diag.main_valid=link_diag.main_reset_valid=true;
+        }else if(op==E25_STATUS&&peer==session&&connected){
+            E25Settings x={sw_get32(p+16),sw_get32(p+20),sw_get32(p+24)};
+            uint32_t storage=sw_get32(p+28);
+            if(!e25_settings_valid(x)||(storage&~(E25_SAVE|E25_FULL)))return;
+            if(!e25_equal(x,e25_saved))e25_synced=false;
+            e25_saved=x;
+            for(unsigned j=0;j<12u;++j)e25_ui[j]=sw_get32(p+16+4*j);
+            e25_seen=true;e25_stamp=miliseconds;
+            if(e25_pending&&(((storage&E25_SAVE)&&e25_equal(x,e25_wanted))||session!=e25_sent_session)){
+                e25_rejected=!(storage&E25_SAVE)||!e25_equal(x,e25_wanted);
+                e25_pending=false;e25_synced=false;
+            }
         }else if(op==E21_TIMING){
             /* Read-only timing report is forwarded to USB; no control effect. */
         }else if(op==E10_STATUS){
@@ -326,6 +365,8 @@ static void receive_frame(SWFrame *f)
                     if(command_op&&id==command_id&&ctl_op==command_op){
                         uint32_t result=sw_get32(p+20);
                         if(command_op==E15_ARM_PREP)e15_ui_arm_token=result==E10_OK?id:0;
+                        if(command_op==E25_SYNC)e25_synced=result==E10_OK;
+                        if(command_op==E25_CONFIG&&result!=E10_OK){e25_pending=false;e25_rejected=true;e25_synced=false;}
                         if(command_op==E10_CAL_CAPTURE&&result!=E10_OK){cal_busy=0;e11_ui_cal_result=2;}
                         if((command_op==E11_CAL_SAVE||command_op==E11_CAP_SAVE)&&result!=E10_OK)e11_ui_save_result=2;
                         command_op=0;next_probe=miliseconds;

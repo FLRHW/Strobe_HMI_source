@@ -3,6 +3,7 @@
 #include "hmi_screen.h"
 #include "e19_diag.h"
 #include "hmi_telemetry_view.h"
+#include "e25_hmi.h"
 #include "ILI9341_driver.h"
 #include "fonts.h"
 #include "stm32g4xx_ll_dma.h"
@@ -179,8 +180,30 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     }
     if(page==HMI_LIMITS){
         if(row==0)put(&r,4,"LIMIT STATUS");
-        if(row==3){put(&r,0,main_fault?"MAIN FAULT":!fresh?"MAIN LINK UNKNOWN":"NO MAIN FAULT");r.color=!fresh||main_fault?RED:UI_MEASUREMENT;}
-        if(row==4)right_value(&r,"FAULT CODE:",diag->status_fault,5,0,"",status_fresh,-1);
+        bool known=e25_fresh(now);
+        if(row==1&&(!known||!(e25_ui[3]&E25_SAVE))){
+            put(&r,0,known?"LIMIT DATA INVALID":"MAIN LINK UNKNOWN");r.color=RED;
+        }
+        if(row>=2&&row<=7){
+            uint8_t i=(row-2u)/2u,bit=(uint8_t)(1u<<i);
+            static const char *const names[]={"MAX ENERGY","MAX POWER","NEXT E"};
+            bool enabled=known&&(e25_enabled(e25_saved)&bit);
+            if(!(row&1u))put(&r,0,names[i]);
+            else{
+                const char *label=!known?"---":!enabled?"OFF":
+                    e25_ui[7]&bit?"INVALID MEASUREMENT":e25_ui[4]&bit?"ACTIVE":
+                    (e25_ui[5]|e25_ui[8])&bit?"CLEARED / LATCHED":e25_ui[6]&bit?"NO VALUE":"CLEAR";
+                /* Unknown after rearm may still have a historical latch; do
+                   not claim it cleared without a replacement observation. */
+                if(enabled&&((e25_ui[5]|e25_ui[8])&bit)&&(e25_ui[6]&bit)&&!(e25_ui[4]&bit)&&!(e25_ui[7]&bit))label="LATCHED / NO VALUE";
+                if(known&&!enabled&&((e25_ui[5]|e25_ui[8])&bit))label="OFF / LATCHED";
+                put(&r,0,label);
+                r.color=!known?UI_MUTED:((e25_ui[4]|e25_ui[7])&bit)?RED:((e25_ui[5]|e25_ui[8])&bit)?YELLOW:(!enabled||e25_ui[6]&bit)?UI_MUTED:GREEN;
+            }
+        }
+        if(row==8&&main_fault){put(&r,0,"MAIN FAULT");r.color=RED;}
+        if(row==9&&main_fault)right_value(&r,"FAULT CODE:",diag->status_fault,5,0,"",status_fresh,-1);
+        if(row==10&&e25_rejected){put(&r,0,"LIMIT SAVE REJECTED");r.color=RED;}
         return r;
     }
     if(page==HMI_TOUCH_CAL){
@@ -254,8 +277,13 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(row==7){right_value(&r,"IPEAK",e16_ui[4],7,1,"A",f&4u,-1);r.color=f&4u?GREEN:UI_MUTED;}
         if(row==8||row==9){
             memset(r.text,0,sizeof r.text);
-            if(row==8){put(&r,0,main_fault?"MAIN FAULT":!fresh?"MAIN LINK UNKNOWN":"LIMIT STATUS");r.color=!fresh||main_fault?RED:UI_MUTED;}
-            else {put(&r,0,e10_ui_state>=2&&e10_ui_state<=4?"DISABLE OUTPUT":"ENABLE OUTPUT");r.color=!fresh||main_fault?UI_MUTED:e10_ui_state>=2&&e10_ui_state<=4?YELLOW:WHITE;}
+            if(row==8){
+                bool known=e25_fresh(now),alarm=known&&((e25_ui[4]|e25_ui[5]|e25_ui[7]|e25_ui[8])!=0);
+                bool invalid=known&&!(e25_ui[3]&E25_SAVE);
+                put(&r,0,main_fault?"MAIN FAULT":!fresh?"MAIN LINK UNKNOWN":alarm?"LIMIT WARNING":invalid?"LIMIT DATA INVALID":known&&!e25_ui[6]?"LIMITS OK":"LIMIT STATUS");
+                r.color=!fresh||main_fault||alarm||invalid?RED:known&&!e25_ui[6]?GREEN:UI_MUTED;
+            }
+            else {put(&r,0,e10_ui_state>=2&&e10_ui_state<=4?"DISABLE OUTPUT":"ENABLE OUTPUT");r.color=!fresh||main_fault?UI_MUTED:e10_ui_state>=2&&e10_ui_state<=4?YELLOW:e25_arm_ready(now)?WHITE:UI_MUTED;}
         }
     }else if(page==HMI_MEAS){
         if(row==1){char count[]="1/3";count[0]='1'+meas_tab;put(&r,HMI_DIAG_VALUE_END-3u,count);r.color=UI_SETPOINT;}
@@ -283,8 +311,33 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             }
             if(!valid)r.color=UI_MUTED;
         }
-    }else if(page==HMI_SETTINGS){
+    }else if(page==HMI_SETTINGS||page==HMI_LIMIT_SET||page==HMI_LIMIT_REACTIONS){
+        if(row==0){put(&r,0,"SET");
+            put(&r,HMI_DIAG_VALUE_END-3u,page==HMI_SETTINGS?"1/3":page==HMI_LIMIT_SET?"2/3":"3/3");r.color=UI_SETPOINT;return r;}
         memset(r.text,0,sizeof r.text);
+        if(page!=HMI_SETTINGS){
+            r.focused=e18_focus==row-1u;
+            E25Settings x=e25_pending?e25_wanted:e25_saved;
+            bool known=e25_fresh(now),editable=e25_editable(now)&&!p->locked;
+            if(page==HMI_LIMIT_SET&&row==3){put(&r,0,"LIMIT REACTIONS");r.color=WHITE;return r;}
+            if(row==1||row==2){
+                bool power=row==2;uint32_t v=power?x.power_dw:x.energy_mj/100u;
+                const char *name=power?"MAX POWER: ":"MAX ENERGY: ";
+                if(page==HMI_LIMIT_REACTIONS){put(&r,0,power?"POWER: ":"ENERGY: ");put(&r,power?7:8,x.policy&(power?2u:1u)?"DISARM":"WARN");}
+                else{
+                    put(&r,0,name);uint8_t col=(uint8_t)strlen(name);
+                    if(!known&&!e25_pending)put(&r,col,"---");
+                    else if(!v)put(&r,col,"OFF");
+                    else {char field[13];hmi_ui_number(field,v,5,1,true,-1);const char *q=field;while(*q==' ')++q;
+                        put(&r,col,q);put(&r,col+strlen(q),power?" W":" J");}
+                }
+                uint8_t bit=power?E23_POWER:E25_ENERGY_MASK;
+                bool alert=known&&((e25_ui[4]|e25_ui[5]|e25_ui[7]|e25_ui[8])&bit);
+                r.color=alert?RED:!known||p->locked?UI_MUTED:e25_pending?YELLOW:!editable?UI_MUTED:
+                    !(e25_ui[3]&E25_SAVE)||e25_rejected?YELLOW:GREEN;
+            }
+            return r;
+        }
         r.focused=e18_focus==row-1;
         if(row==1){put(&r,0,p->locked?"UNLOCK PARAM":"LOCK PARAM");r.color=p->locked?YELLOW:GREEN;}
         else if(row==2){
@@ -330,13 +383,13 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==9){if(status_fresh)(void)hmi_ui_diag_count(r.text,"PULSE COUNT:",diag->status_pulses);else (void)hmi_ui_diag_field(r.text,"PULSE COUNT:","--");}
             if(row==10)right_value(&r,"RX AGE:",(now-link->last_ms)/100u,6,1,"s",link->recent,-1);
         }else if(diag_tab==HD_STOP){
-            static const char *const reasons[]={"NONE","SESSION","FRAME","SEQ","UART","TIMEOUT","COMMAND","CAL","FAULT"};
+            static const char *const reasons[]={"NONE","SESSION","FRAME","SEQ","UART","TIMEOUT","COMMAND","CAL","FAULT","LIMIT"};
             if(row==3){put(&r,0,"MAIN");r.color=UI_SETPOINT;}
-            if(row==4)(void)hmi_ui_diag_field(r.text,"STOP:",diag->main_valid&&diag->stop_reason<9u?reasons[diag->stop_reason]:"--");
+            if(row==4)(void)hmi_ui_diag_field(r.text,"STOP:",diag->main_valid&&diag->stop_reason<10u?reasons[diag->stop_reason]:"--");
             if(row==5)right_value(&r,"Uptime:",diag->stop_ms/1000u,7,0,"s",diag->main_valid&&diag->stop_reason,-1);
             if(row==6){if(diag->main_valid&&diag->stop_reason)(void)hmi_ui_diag_count(r.text,"Pulse count:",diag->stop_pulses);else (void)hmi_ui_diag_field(r.text,"Pulse count:","--");}
             if(row==8){put(&r,0,"HMI");r.color=UI_SETPOINT;}
-            if(row==9)(void)hmi_ui_diag_field(r.text,"Last rec:",diag->hmi_reason<9u?reasons[diag->hmi_reason]:"--");
+            if(row==9)(void)hmi_ui_diag_field(r.text,"Last rec:",diag->hmi_reason<10u?reasons[diag->hmi_reason]:"--");
         }else{
             static const char *const hn[]={"HMI RX OK:","HMI CRC:","HMI frame:","HMI type/len:","HMI losses:","HMI seq gaps:","HMI dup/order:","HMI timeout:"};
             static const char *const mn[]={"MAIN RX OK:","MAIN CRC:","MAIN frame:","MAIN type/len:","MAIN losses:","MAIN seq gaps:","MAIN dup/order:","MAIN timeout:"};
@@ -370,6 +423,11 @@ static bool draw_nav(HmiPage page, HmiTouchView t)
         ILI9341_DrawCenteredD(nav_segment*120u,HMI_NAV_Y,120u,HMI_NAV_HEIGHT,nav_segment?"SAVE+RESET":"BACK",WHITE,nav_segment?UI_KEY_CONFIRM:UI_TAB);
         return ++nav_segment==2;
     }
+    if(page==HMI_LIMITS){
+        ILI9341_DrawCenteredD(nav_segment*120u,HMI_NAV_Y,120u,HMI_NAV_HEIGHT,nav_segment?"ACK CLEAR":"BACK",WHITE,nav_segment?UI_KEY_CONFIRM:UI_TAB);
+        return ++nav_segment==2;
+    }
+    if(page==HMI_LIMIT_SET||page==HMI_LIMIT_REACTIONS)page=HMI_SETTINGS;
     if(page>=HMI_CAL){
         ILI9341_DrawCenteredSliceD(0,HMI_NAV_Y,240u,HMI_NAV_HEIGHT,nav_segment*22u,22u,"BACK",WHITE,UI_KEY_CONFIRM);
         return ++nav_segment==2;
@@ -401,17 +459,18 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     r.text[UI_COLS] = '\0';
     uint8_t ch = k->channel < PARAMS ? k->channel : PERIOD;
     bool cap=k->channel==HMI_CAP_CHANNEL,ref=k->channel==HMI_VCAL_CHANNEL||k->channel==HMI_ICAL_CHANNEL;
-    if (row == 0) put(&r, 0, ref?(k->channel==HMI_ICAL_CHANNEL?"REFERENCE (A)":"REFERENCE (V)"):cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
+    bool limit=k->channel==HMI_ENERGY_LIMIT_CHANNEL||k->channel==HMI_POWER_LIMIT_CHANNEL;
+    if (row == 0) put(&r, 0, limit?(k->channel==HMI_ENERGY_LIMIT_CHANNEL?"MAX ENERGY (J)":"MAX POWER (W)"):ref?(k->channel==HMI_ICAL_CHANNEL?"REFERENCE (A)":"REFERENCE (V)"):cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
     if (row == 1) {
         put(&r, 0, "NEW:");
         put(&r, 5, k->length ? k->draft : "_");
         r.color = UI_SETPOINT;
     }
     if (row == 2) {
-        if(!k->error&&!cap&&!ref&&ch==PERIOD){
+        if(!k->error&&!cap&&!ref&&!limit&&ch==PERIOD){
             HmiDisplayUnit u=hmi_width_unit(k->width_ms);
             right_value(&r,"MAX WIDTH",k->maximum,u.count,u.fraction,u.unit,true,-1);
-        }else put(&r, 0, k->error ? "INVALID / RANGE" : ref?(k->channel==HMI_ICAL_CHANNEL?"0 - 660 A":"0 - 1000 V"):cap?"1 - 60000 " "\xb5" "F":ranges[ch]);
+        }else put(&r, 0, k->error ? "INVALID / RANGE" : limit?"0 OFF / MAX 9999.0":ref?(k->channel==HMI_ICAL_CHANNEL?"0 - 660 A":"0 - 1000 V"):cap?"1 - 60000 " "\xb5" "F":ranges[ch]);
         r.color = k->error ? UI_WARN : UI_INSTRUCTION;
     }
     return r;
@@ -518,7 +577,7 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
             }
             continue;
         }
-        if(page==HMI_SETTINGS&&row>=1&&row<=4)top=HMI_CAL_BUTTON_Y+(row-1)*HMI_SET_PITCH;
+        if((page==HMI_SETTINGS&&row>=1&&row<=4)||(page==HMI_LIMIT_SET&&row>=1&&row<=3)||(page==HMI_LIMIT_REACTIONS&&row>=1&&row<=2))top=HMI_CAL_BUTTON_Y+(row-1)*HMI_SET_PITCH;
         if((page==HMI_CAL||page==HMI_ICAL||page==HMI_VCAL)&&row>=1&&row<=(page==HMI_VCAL?3:2))top=54+(row-1)*HMI_SET_PITCH;
         if(page==HMI_HOME){
             if(row>=2u&&row<=4u){top=HMI_HOME_HIT_TOP+(row-2u)*HMI_HOME_FIELD_PITCH;height=HMI_HOME_HIT_HEIGHT;}
@@ -538,7 +597,7 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
             continue;
         }
         /* Skip text strips that geometrically overlap button rows. Clear on entry. */
-        if((page==HMI_SETTINGS&&row>=5&&row<=9)||
+        if((page==HMI_SETTINGS&&row>=5&&row<=9)||(page==HMI_LIMIT_SET&&row>=4&&row<=9)||(page==HMI_LIMIT_REACTIONS&&row>=3&&row<=9)||
            ((page==HMI_CAL||page==HMI_ICAL||page==HMI_VCAL)&&row>=(page==HMI_VCAL?4:3)&&row<=7)||
            (page==HMI_HOME&&(row==1||row==5||row==10))){pending&=(uint16_t)~bit;continue;}
         if ((pending & bit) || cache[row].color != r.color ||
@@ -556,4 +615,5 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
     }
     return pending == 0;
 }
+
 

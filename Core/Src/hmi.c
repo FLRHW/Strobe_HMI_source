@@ -34,6 +34,7 @@ extern uint32_t e10_ui_state,e11_ui_mask,e11_ui_preview_mask,e11_ui_preview_id;
 extern void e11_app_cal_request(uint32_t op,uint32_t arg,uint32_t ref);
 
 #include "hmi_screen.h"
+#include "e25_hmi.h"
 #include "hmi_status.h"
 
 #include "hmi_telemetry_view.h"
@@ -235,12 +236,13 @@ static bool status_fresh(uint32_t now){
     return link_status.recent&&!hmi_elapsed(now,e10_ui_last_status,500u);
 }
 static void output_action(uint32_t now){
-    if(status_fresh(now)&&e10_ui_state==1)change_page(HMI_ARM_CONFIRM,now);
+    if(status_fresh(now)&&e10_ui_state==1){if(e25_arm_ready(now))change_page(HMI_ARM_CONFIRM,now);}
     else e10_app_toggle();
 }
 static HmiPage key_back(void){
     return keypad.channel==HMI_VCAL_CHANNEL||keypad.channel==HMI_ICAL_CHANNEL?cal_return:
-        keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:HMI_HOME;
+        keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:
+        keypad.channel==HMI_ENERGY_LIMIT_CHANNEL||keypad.channel==HMI_POWER_LIMIT_CHANNEL?HMI_LIMIT_SET:HMI_HOME;
 }
 static void key_action(uint8_t key,uint32_t now){
     HmiPage back=key_back();
@@ -252,6 +254,15 @@ static void key_action(uint8_t key,uint32_t now){
                (dv==0||dv>=(e11_ui_mask==2u?10:100))){
                 e11_app_cal_request(4,e11_ui_mask,(uint32_t)dv*100u);change_page(back,now);
             }else {keypad.error=true;screen_ready=false;}
+        }else if(keypad.channel==HMI_ENERGY_LIMIT_CHANNEL||keypad.channel==HMI_POWER_LIMIT_CHANNEL){
+            int32_t v;E25Settings x=e25_saved;
+            if(parameters.locked||!status_fresh(now)||!e25_editable(now)){change_page(back,now);return;}
+            if(hmi_keypad_value(&keypad,&v)){
+                if(keypad.channel==HMI_ENERGY_LIMIT_CHANNEL)x.energy_mj=(uint32_t)v*100u;
+                else x.power_dw=(uint32_t)v;
+                if(e25_app_config(x,now)){change_page(back,now);return;}
+            }
+            keypad.error=true;screen_ready=false;
         }else if(keypad.channel==HMI_CAP_CHANNEL&&(!link_diag.cap_editable||!status_fresh(now)||e10_ui_state!=1))change_page(back,now);
         else if(hmi_keypad_apply(&keypad,&parameters))change_page(back,now);
         else screen_ready=false;
@@ -296,6 +307,21 @@ static void set_action(uint8_t b,uint32_t now){
     else if(b==2&&!parameters.locked&&link_diag.cap_editable&&status_fresh(now)&&e10_ui_state==1)change_page(HMI_CAL,now);
     else if(b==3&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
 }
+static bool set_page(HmiPage p){return p==HMI_SETTINGS||p==HMI_LIMIT_SET||p==HMI_LIMIT_REACTIONS;}
+static void set_next(uint32_t now){
+    change_page(page==HMI_SETTINGS?HMI_LIMIT_SET:page==HMI_LIMIT_SET?HMI_LIMIT_REACTIONS:HMI_SETTINGS,now);
+}
+static void limit_action(uint8_t b,uint32_t now){
+    if(page==HMI_LIMIT_SET&&b==2){change_page(HMI_LIMIT_REACTIONS,now);return;}
+    if(parameters.locked||!status_fresh(now)||!e25_editable(now)||b>1)return;
+    E25Settings x=e25_saved;
+    if(page==HMI_LIMIT_SET){
+        if(hmi_limit_keypad_open(&keypad,b?HMI_POWER_LIMIT_CHANNEL:HMI_ENERGY_LIMIT_CHANNEL,b?x.power_dw:x.energy_mj/100u))
+            change_page(HMI_KEYPAD,now);
+    }else if(page==HMI_LIMIT_REACTIONS){
+        x.policy^=1u<<b;(void)e25_app_config(x,now);
+    }
+}
 static void handle_touch(HmiTouchView touch,uint32_t now){
     if(!screen_ready||touch.calibrating)return;
     uint16_t x=touch.x,y=touch.y;
@@ -311,14 +337,25 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
         else if(k==HMI_KEY_APPLY)review_action(now);
         return;
     }
-    if(page==HMI_CAL||page==HMI_VCAL||page==HMI_ICAL||page==HMI_TOUCH_CAL||page==HMI_LIMITS){
+    if(page==HMI_LIMITS){
+        uint8_t k=hmi_modal_footer_key(x,y);
+        if(k==HMI_KEY_CANCEL)change_page(HMI_HOME,now);
+        else if(k==HMI_KEY_APPLY)e25_app_ack();
+        return;
+    }
+    if(page==HMI_CAL||page==HMI_VCAL||page==HMI_ICAL||page==HMI_TOUCH_CAL){
         if(y>=HMI_NAV_Y){change_page(page==HMI_LIMITS?HMI_HOME:page==HMI_VCAL||page==HMI_ICAL?HMI_CAL:HMI_SETTINGS,now);return;}
         for(uint8_t b=0;b<(page==HMI_VCAL?3u:page==HMI_CAL||page==HMI_ICAL?2u:0u);++b)
             if(hmi_set_button_hit(x,y,54u+b*HMI_SET_PITCH))cal_action(b,now);
         return;
     }
-    if(page==HMI_SETTINGS){
-        for(uint8_t b=0;b<4;++b)if(hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y+b*HMI_SET_PITCH)){set_action(b,now);return;}
+    if(set_page(page)){
+        if(y<48u||(y>=HMI_NAV_Y&&x>=120u&&x<180u)){set_next(now);return;}
+        unsigned n=page==HMI_SETTINGS?4u:page==HMI_LIMIT_SET?3u:2u;
+        for(uint8_t b=0;b<n;++b)if(hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y+b*HMI_SET_PITCH)){
+            if(page==HMI_SETTINGS)set_action(b,now);else limit_action(b,now);
+            return;
+        }
     }
     if(page==HMI_HOME){
         if(hmi_home_action_hit(x,y,HMI_HOME_LIMIT_Y)){change_page(HMI_LIMITS,now);return;}
@@ -330,13 +367,14 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
     if(y>=HMI_NAV_Y&&x<240)change_page((HmiPage)(x/60u),now);
 }
 static uint8_t menu_count(void){
-    return page==HMI_SETTINGS?4:page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
+    return page==HMI_SETTINGS?4:page==HMI_LIMIT_SET?3:page==HMI_LIMIT_REACTIONS?2:page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
 }
 static void modal_back(uint32_t now){
     if(page==HMI_KEYPAD)change_page(key_back(),now);
     else if(page==HMI_REVIEW)change_page(cal_return,now);
     else if(page==HMI_ARM_CONFIRM||page==HMI_LIMITS)change_page(HMI_HOME,now);
     else if(page==HMI_VCAL||page==HMI_ICAL)change_page(HMI_CAL,now);
+    else if(page==HMI_LIMIT_REACTIONS)change_page(HMI_LIMIT_SET,now);
     else change_page(HMI_SETTINGS,now);
 }
 void e06_app_init(void){
@@ -383,10 +421,12 @@ void e06_app_step(uint32_t active){
             if(page==HMI_HOME&&presses[PERIOD]==HMI_PRESS_LONG&&(home_armed&1u))output_action(now);
             else if(screen_ready){
                 if(presses[SUPPLY]==HMI_PRESS_LONG){
-                    if(page<=HMI_DIAG)change_page(hmi_page_next(page),now);
+                    if(set_page(page))change_page(HMI_DIAG,now);
+                    else if(page<=HMI_DIAG)change_page(hmi_page_next(page),now);
                 }else if(presses[SUPPLY]==HMI_PRESS_SHORT){
                     if(page==HMI_DIAG){diag_tab=hmi_diag_next(diag_tab);reset_ui_input();}
                     else if(page==HMI_MEAS){meas_tab=hmi_view_next(meas_tab);reset_ui_input();}
+                    else if(set_page(page))set_next(now);
                     else if(page>HMI_DIAG)modal_back(now);
                     else if(page==HMI_HOME&&hmi_home_edit_allowed(page,true,parameters.locked,home_armed,SUPPLY))
                         hmi_parameter_event(&parameters,SUPPLY,HMI_ENCODER_BUTTON,now);
@@ -396,8 +436,9 @@ void e06_app_step(uint32_t active){
                     if(page==HMI_ARM_CONFIRM&&e15_app_confirm()){arm_committed=true;change_page(HMI_HOME,now);}
                     else if(page==HMI_UNLOCK)confirm_unlock(now);
                     else if(page==HMI_REVIEW)review_action(now);
+                    else if(page==HMI_LIMITS)e25_app_ack();
                     else if(page==HMI_KEYPAD){static const uint8_t keys[]={'7','8','9','4','5','6','1','2','3','.','0',HMI_KEY_DEL};if(keypad.focus<12)key_action(keys[keypad.focus],now);else keypad.focus=0;}
-                    else if(menu_count()){if(e18_focus==255)e18_focus=0;else if(page==HMI_SETTINGS)set_action(e18_focus,now);else cal_action(e18_focus,now);}
+                    else if(menu_count()){if(e18_focus==255)e18_focus=0;else if(page==HMI_SETTINGS)set_action(e18_focus,now);else if(set_page(page))limit_action(e18_focus,now);else cal_action(e18_focus,now);}
                 }
             }
             for(uint8_t ch=0;ch<PARAMS;++ch){

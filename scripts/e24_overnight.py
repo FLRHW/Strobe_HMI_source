@@ -45,6 +45,7 @@ class BenchMonitor(Monitor):
         self.wave_next = None
         self.wave_gaps = 0
         self.edge_fault = None
+        self.limits = None
         self.diagnostic = False
         self.stream_errors = 0
         self.usb_bytes = 0
@@ -78,6 +79,8 @@ class BenchMonitor(Monitor):
                 self.at[33]=time.monotonic()
         if boot==MAIN and typ==0x34:
             v=struct.unpack("<16I",p)
+            if v[:2]==(MAGIC,37):
+                self.limits=dict(zip("energy_mj power_dw policy storage active latched unknown invalid_active invalid_latched trip".split(),v[4:14]),slots=v[3],peer=v[2])
             if v[:2]==(MAGIC,34):
                 self.edge_fault=dict(zip("width_bad period_bad arr_bad stage_bad overrun scan_count_bad pin_bad max_width_error max_period_error max_entry_cnt max_isr_cycles last_width_ticks".split(),v[4:]),fault=v[3])
         if self.diagnostic and boot==MAIN and self.seq is not None:
@@ -98,7 +101,7 @@ class BenchMonitor(Monitor):
             self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
-        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes)
+        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits)
 
 
 def valid_profile(f,w):
@@ -132,14 +135,16 @@ def self_test():
     check(not m.sync_pending and not m.buf and not m.errors and m.usb_bytes==14,"initial COBS resync")
     m.feed(b"unframed")
     check(m.buf==b"unframed","no resync after startup")
-    print("E24 profile monitor self-test PASS")
+    m.frame(0x34,104,102,MAIN,struct.pack("<16I",MAGIC,37,7,3,20000,500,3,1,1,1,0,0,0,1,0,0))
+    check(m.limits["energy_mj"]==20000 and m.limits["trip"]==1 and m.limits["slots"]==3,"E25 status decode")
+    print("E24/E25 profile monitor self-test PASS")
 
 
 def run(args):
     print("LOGIC ONLY: HV physically isolated, stored energy discharged, calibration source disconnected.",flush=True)
     check(args.hv_isolated,"--hv-isolated is required (physical isolation, not software HV OFF)")
     m=BenchMonitor()
-    report={"result":"RUNNING","seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"started":datetime.now().isoformat()}
+    report={"result":"RUNNING","seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"e25":args.e25,"read_limits":args.read_limits,"started":datetime.now().isoformat()}
     profiles=[PROFILES[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
     output=Path(args.out)
     check(not output.exists(),"output report already exists")
@@ -237,9 +242,20 @@ def run(args):
         raise ValueError("USB stream silent after 3 startup attempts")
     try:
         start_stream()
-        check(m.diag["version"]==0x020005 and m.diag["caps"]&16,"Main E24 required")
+        if args.e25:
+            check(m.diag["version"]==0x020006 and m.diag["caps"]&32,"Main E25 required")
+            wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
+            report["limits_preflight"]=m.snapshot()
+            if args.read_limits:
+                report["result"]="PASS" if m.limits["storage"]&1 else "FAIL"
+                if report["result"]=="FAIL":report["error"]="Main limit journal invalid"
+                print("Stored limits:",m.limits,flush=True)
+                return int(report["result"]!="PASS")
+            check(m.limits["storage"]&1 and not m.limits["energy_mj"] and not m.limits["power_dw"],
+                  "E25 soak requires verified valid stored energy and power limits OFF")
+        else:check(m.diag["version"]==0x020005 and m.diag["caps"]&16,"Main E24 required")
         command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==0x020108,"HMI E24 Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -289,6 +305,8 @@ def run(args):
                         print(f"  {int(now-start)} s, {m.status['pulses']-count} pulses, block={m.metrics['block_cycles']}",flush=True)
                         for op in (19,29,30,31):
                             check(now-m.at.get(op,0)<5,f"stale Main diagnostic {op}")
+                        if args.e25:
+                            check(now-m.at.get(37,0)<3 and m.limits["peer"]==peer and m.limits["storage"]&1 and not m.limits["energy_mj"] and not m.limits["power_dw"] and not m.limits["trip"],"E25 limits state changed")
                         delta(m.diag,initial,{})
                         record["progress"]=m.snapshot();save();sample=now+10
                 check(pulse_progress(m.status["pulses"]-count,((m.status["uptime"]-start_uptime)&0xffffffff)/1000,f),"final pulse frequency mismatch")
@@ -351,7 +369,7 @@ def run(args):
         keep=False
         report["final"]=m.snapshot()
         report["finished"]=datetime.now().isoformat()
-        report["untested_profiles"]=args.profiles[len(report["profiles"]):] if not args.lease_test else []
+        report["untested_profiles"]=args.profiles[len(report["profiles"]):] if not args.lease_test and not args.read_limits else []
         if p is not None:
             try:p.close()
             except OSError:pass
@@ -368,12 +386,15 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e25",action="store_true",help="Require E25 pair; verify both stored limits OFF before any arm")
+    ap.add_argument("--read-limits",action="store_true",help="Read E25 Main stored limits and exit without arming")
     ap.add_argument("--hv-isolated",action="store_true",help="assert HV source physically disconnected, stored energy discharged and calibration source disconnected")
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
     if args.self_test:self_test()
     else:
+        if args.read_limits:args.e25=True
         if not args.hv_isolated:ap.error("physical HV isolation confirmation required")
         if args.diagnostic_seconds<5:ap.error("minimum diagnostic window 5 seconds")
         if args.rehearsal:

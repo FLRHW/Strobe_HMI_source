@@ -267,7 +267,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 if(row==7||row==8){measured(&r,m,link,row==7?HV_WIDTH:HV_FREQ);return r;}
                 if(row==10){valid=pulse&&e18_ui_age<0x80000000u;right_value(&r,"LAST PULSE",(e18_ui_age+now-e16_ui_ms)/100u,8,1,"s",valid,-1);r.color=UI_MUTED;return r;}
             }else{
-                if(row==4){valid=f&8u;right_value(&r,"CAP dE",(e16_ui[5]+50u)/100u,8,1,"J",valid,-1);}
+                if(row==4){valid=f&8u;right_value(&r,"CAP " FONT_DELTA "E",(e16_ui[5]+50u)/100u,8,1,"J",valid,-1);}
                 if(row==5){valid=est&&pulse&&e17_ui_id==e16_ui_id&&(e17_ui[1]&1u);right_value(&r,"LAMP E",(e17_ui[2]+50u)/100u,8,1,"J",valid,-1);}
                 if(row==6){valid=est&&(e17_ui[1]&128u);right_value(&r,"NEXT E",(e17_ui[11]+50u)/100u,8,1,"J",valid,-1);}
                 if(row==7||row==8){

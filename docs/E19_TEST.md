@@ -1,3 +1,7 @@
+## E19 CI verification (2026-12-19)
+
+Target and existing native regression suites PASS on [Main build 50497004529](https://github.com/FLRHW/Strobe_main_source/actions/runs/50497004529) (source `f7e0ebd6b62de02bb54b29ecfeadd8b9539fc08a`, FLASH 43,152/59,392 B, RAM 29,688/32,768 B) and [HMI build 50497146102](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/50497146102) (source `e11aa905bab8395094c296b16b687e09528bbf6b`, FLASH 63,436/63,488 B, RAM 25,680/32,768 B). HMI has only 52 bytes flash remaining; optimization is required before blanking controls or other new UI features. Initial HMI target compile failed due to duplicate wire definitions; isolated the diagnostic data header and reran successfully. No hardware E19 validation yet. New cap flash operations and new diagnostic records require hardware validation; no claim of HV readiness. The independent journal does not auto-erase; full journal needs deliberate maintenance. If save fails and Main reboots it re-adopts last verified stored cap (the unsaved value may revert). E18 docs below are historical.
+
 # E19 — paired diagnostic and capacitance checkpoint
 
 Development branch `dev2-check/e19` on both repos. E18 HV-off test passed; during later HV use the output stopped unexpectedly (fault 0, pulse count 455, Main uptime 525 s, HMI RX errors 15, RX timeout 0). No event timing data existed to establish the actual cause. Do not repeat HV testing at this checkpoint; use logic-only testing. No weakening of disarm policy or automatic rearm.

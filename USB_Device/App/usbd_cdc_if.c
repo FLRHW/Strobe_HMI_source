@@ -105,7 +105,10 @@ static void e10_feed(uint8_t c){
         static const char *const names[]={"BENCH ARM","BENCH DISARM","CAL ZERO","BENCH PAUSE","BENCH RESUME","CAL TEST REF","SAVE CAP","SAVE CAL"};
         uint8_t n=e10_len;if(n&&e10_line[n-1]=='\r')--n;
         #ifdef DEBUG
-        if(!e10_bad&&n==10u&&!memcmp(e10_line,"BENCH DROP",10u))e20_requests=1;\n        if(!e10_bad&&n==13u&&!memcmp(e10_line,"BENCH CORRUPT",13u))e20_requests=2;\n        if(!e10_bad)for(unsigned i=0;i<8;++i)if(strlen(names[i])==n&&!memcmp(e10_line,names[i],n)){
+        if(!e10_bad&&n==10u&&!memcmp(e10_line,"BENCH DROP",10u))e20_requests=1;
+        if(!e10_bad&&n==13u&&!memcmp(e10_line,"BENCH CORRUPT",13u))e20_requests=2;
+        #endif
+        if(!e10_bad)for(unsigned i=0;i<8;++i)if(strlen(names[i])==n&&!memcmp(e10_line,names[i],n)){
             uint8_t bit=(uint8_t)(1u<<i);
             if(bit&3u)e10_requests&=(uint8_t)~3u;
             if(bit&24u)e10_requests&=(uint8_t)~24u;
@@ -381,7 +384,11 @@ uint8_t CDC_TakeE10Requests(void){
     uint32_t primask=__get_PRIMASK();__disable_irq();
     uint8_t r=e10_requests;e10_requests=0;__set_PRIMASK(primask);return r;
 }
-uint8_t CDC_TakeE20Requests(void){\n    uint32_t primask=__get_PRIMASK();__disable_irq();\n    uint8_t r=e20_requests;e20_requests=0;__set_PRIMASK(primask);return r;\n}\n/* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
+uint8_t CDC_TakeE20Requests(void){
+    uint32_t primask=__get_PRIMASK();__disable_irq();
+    uint8_t r=e20_requests;e20_requests=0;__set_PRIMASK(primask);return r;
+}
+/* USER CODE END PRIVATE_FUNCTIONS_IMPLEMENTATION */
 
 /**
   * @}

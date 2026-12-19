@@ -18,7 +18,7 @@
 #define UI_SETPOINT TURQUOISE
 #define UI_MEASUREMENT GREEN
 #define UI_WARN YELLOW
-#define UI_MUTED 0xbdf7u
+#define UI_MUTED 0xce79u
 #define UI_INSTRUCTION UI_MUTED
 #define UI_DIAGNOSTIC UI_MUTED
 #define UI_RX_RECENT GREEN
@@ -153,6 +153,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     r.text[UI_COLS] = '\0';
     if (row == 11) return r; /* navigation has its own colored segments */
     bool fresh=hmi_view_fresh(m,link)&&!hmi_elapsed(now,e10_ui_last_status,500u);
+    bool status_fresh=diag->status_seen&&!hmi_elapsed(now,diag->status_stamp,1000u);
+    bool main_fault=status_fresh&&diag->status_fault;
     bool usable=fresh&&e10_ui_state!=5, idle=e10_ui_state==1u;
     bool pulse=hmi_report_available(usable,e18_ui_reports&1u,now,e16_ui_ms,idle)&&e16_ui_id;
     uint32_t f=pulse?e16_ui[1]:0u;
@@ -177,8 +179,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     }
     if(page==HMI_LIMITS){
         if(row==0)put(&r,4,"LIMIT STATUS");
-        if(row==3){put(&r,0,!fresh?"MAIN LINK UNKNOWN":e18_ui_fault?"MAIN FAULT":"NO MAIN FAULT");r.color=!fresh||e18_ui_fault?RED:UI_MEASUREMENT;}
-        if(row==4)right_value(&r,"FAULT CODE:",e18_ui_fault,5,0,"",fresh,-1);
+        if(row==3){put(&r,0,main_fault?"MAIN FAULT":!fresh?"MAIN LINK UNKNOWN":"NO MAIN FAULT");r.color=!fresh||main_fault?RED:UI_MEASUREMENT;}
+        if(row==4)right_value(&r,"FAULT CODE:",diag->status_fault,5,0,"",status_fresh,-1);
         return r;
     }
     if(page==HMI_TOUCH_CAL){
@@ -252,8 +254,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(row==7){right_value(&r,"IPEAK",e16_ui[4],7,1,"A",f&4u,-1);r.color=f&4u?GREEN:UI_MUTED;}
         if(row==8||row==9){
             memset(r.text,0,sizeof r.text);
-            if(row==8){put(&r,0,!fresh?"MAIN LINK UNKNOWN":e18_ui_fault?"MAIN FAULT":"LIMIT STATUS");r.color=!fresh||e18_ui_fault?RED:UI_MUTED;}
-            else {put(&r,0,e10_ui_state>=2&&e10_ui_state<=4?"DISABLE OUTPUT":"ENABLE OUTPUT");r.color=!fresh?UI_MUTED:e10_ui_state>=2&&e10_ui_state<=4?YELLOW:WHITE;}
+            if(row==8){put(&r,0,main_fault?"MAIN FAULT":!fresh?"MAIN LINK UNKNOWN":"LIMIT STATUS");r.color=!fresh||main_fault?RED:UI_MUTED;}
+            else {put(&r,0,e10_ui_state>=2&&e10_ui_state<=4?"DISABLE OUTPUT":"ENABLE OUTPUT");r.color=!fresh||main_fault?UI_MUTED:e10_ui_state>=2&&e10_ui_state<=4?YELLOW:WHITE;}
         }
     }else if(page==HMI_MEAS){
         if(row==1){char count[]="1/3";count[0]='1'+meas_tab;put(&r,HMI_DIAG_VALUE_END-3u,count);r.color=UI_SETPOINT;}
@@ -299,7 +301,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(row==1){char count[]="1/6";count[0]='1'+diag_tab;put(&r,HMI_DIAG_VALUE_END-3u,count);put(&r,0,link->recent?"RX":"RX LOST");r.color=link->recent?GREEN:YELLOW;}
         if(diag_tab==HD_OVERVIEW){
             if(row==2)right_value(&r,"HMI uptime:",now/1000u,7,0,"s",true,-1);
-            if(row==3)right_value(&r,"MAIN up:",m->sender_uptime/1000u,7,0,"s",link->recent&&m->format.confirmed==126u,-1);
+            if(row==3)right_value(&r,"MAIN up:",diag->status_uptime/1000u,7,0,"s",status_fresh,-1);
             if(row==4)(void)hmi_ui_diag_count(r.text,"RX errors:",link->losses);
             if(row==5)(void)hmi_ui_diag_count(r.text,"RX timeout:",link->timeouts);
             if(row==6)(void)hmi_ui_diag_count(r.text,"Sessions:",diag->peer_changes);
@@ -324,16 +326,16 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==5)hex_field(&r,"MAIN RESET:",diag->main_reset,diag->main_valid);
             if(row==6)hex_field(&r,"MAIN CAPS:",diag->main_caps,diag->main_valid);
             if(row==7)right_value(&r,"TEL RATE:",diag->telemetry_rate,4,0,"Hz",true,-1);
-            if(row==8)right_value(&r,"FAULT CODE:",e18_ui_fault,5,0,"",fresh,-1);
-            if(row==9){if(fresh)(void)hmi_ui_diag_count(r.text,"PULSE COUNT:",e18_ui_pulses);else (void)hmi_ui_diag_field(r.text,"PULSE COUNT:","--");}
+            if(row==8)right_value(&r,"FAULT CODE:",diag->status_fault,5,0,"",status_fresh,-1);
+            if(row==9){if(status_fresh)(void)hmi_ui_diag_count(r.text,"PULSE COUNT:",diag->status_pulses);else (void)hmi_ui_diag_field(r.text,"PULSE COUNT:","--");}
             if(row==10)right_value(&r,"RX AGE:",(now-link->last_ms)/100u,6,1,"s",link->recent,-1);
         }else if(diag_tab==HD_STOP){
             static const char *const reasons[]={"NONE","SESSION","FRAME","SEQ","UART","TIMEOUT","COMMAND","CAL","FAULT"};
-            if(row==3)put(&r,0,"MAIN");
+            if(row==3){put(&r,0,"MAIN");r.color=UI_SETPOINT;}
             if(row==4)(void)hmi_ui_diag_field(r.text,"STOP:",diag->main_valid&&diag->stop_reason<9u?reasons[diag->stop_reason]:"--");
             if(row==5)right_value(&r,"Uptime:",diag->stop_ms/1000u,7,0,"s",diag->main_valid&&diag->stop_reason,-1);
             if(row==6){if(diag->main_valid&&diag->stop_reason)(void)hmi_ui_diag_count(r.text,"Pulse count:",diag->stop_pulses);else (void)hmi_ui_diag_field(r.text,"Pulse count:","--");}
-            if(row==8)put(&r,0,"HMI");
+            if(row==8){put(&r,0,"HMI");r.color=UI_SETPOINT;}
             if(row==9)(void)hmi_ui_diag_field(r.text,"Last rec:",diag->hmi_reason<9u?reasons[diag->hmi_reason]:"--");
         }else{
             static const char *const hn[]={"HMI RX OK:","HMI CRC:","HMI frame:","HMI type/len:","HMI losses:","HMI seq gaps:","HMI dup/order:","HMI timeout:"};

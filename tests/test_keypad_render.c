@@ -90,6 +90,16 @@ static void measurement_regression(void){
     assert(HMI_HOME_FIELD_Y+4*HMI_HOME_FIELD_PITCH+CHARHEIGHT<=HMI_HOME_LIMIT_Y);
     HmiParameters p=HMI_PARAMETERS_INITIAL;HmiMeasurements m={0};HmiLinkStatus l={.recent=true};HmiTouchView t={0};HmiEncoderDiag e={0};
     HmiLinkDiagnostics d={.main_valid=true,.stop_reason=D_HEARTBEAT,.stop_ms=141000,.stop_pulses=9};
+    d.status_seen=true;d.status_stamp=1150;d.status_fault=7;d.status_uptime=970000;d.status_pulses=93;
+    l.recent=false;
+    UiRow fault_row=row_for(HMI_HOME,8,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200);
+    assert(!memcmp(fault_row.text,"MAIN FAULT",10)&&fault_row.color==RED);
+    fault_row=row_for(HMI_HOME,8,&p,&m,&l,t,&e,&d,HD_STOP,0,0,2300);
+    assert(!memcmp(fault_row.text,"MAIN LINK UNKNOWN",17));
+    fault_row=row_for(HMI_DIAG,8,&p,&m,&l,t,&e,&d,HD_INFO,0,0,1200);
+    assert(strchr(fault_row.text,'7')!=NULL);
+    assert(row_for(HMI_DIAG,3,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200).color==UI_SETPOINT);
+    assert(row_for(HMI_DIAG,8,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200).color==UI_SETPOINT);
     UiRow stop=row_for(HMI_DIAG,4,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200);
     assert(!memcmp(stop.text,"STOP:",5)&&!memcmp(stop.text+HMI_DIAG_VALUE_END-7,"TIMEOUT",7));
     UiRow recovery=row_for(HMI_DIAG,9,&p,&m,&l,t,&e,&d,HD_STOP,0,0,1200);

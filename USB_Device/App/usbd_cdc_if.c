@@ -107,6 +107,7 @@ static void e10_feed(uint8_t c){
         #ifdef DEBUG
         if(!e10_bad&&n==10u&&!memcmp(e10_line,"BENCH DROP",10u))e20_requests=1;
         if(!e10_bad&&n==13u&&!memcmp(e10_line,"BENCH CORRUPT",13u))e20_requests=2;
+        if(!e10_bad&&n==11u&&!memcmp(e10_line,"BENCH DROP2",11u))e20_requests=3;
         #endif
         if(!e10_bad)for(unsigned i=0;i<8;++i)if(strlen(names[i])==n&&!memcmp(e10_line,names[i],n)){
             uint8_t bit=(uint8_t)(1u<<i);

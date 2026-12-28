@@ -139,6 +139,59 @@ START_BLOCKERS=("HMI not on HOME","parameters locked","bench active","stream off
 def blocker_text(mask):
     return ", ".join(name for i,name in enumerate(START_BLOCKERS) if mask&(1<<i)) or "none"
 
+class StartReadiness:
+    """Require fresh, same-session readiness after the actual sync ACK.
+
+    E28 op40 is periodic, not an atomic promise to accept the next command.
+    Two distinct clear reports after sync prevent the observed boot race.
+    Firmware remains authoritative; only explicit command-pending rejection
+    is eligible for a limited START retry (never AUTO ARM).
+    """
+    def __init__(self, peer, require_sync, started):
+        self.peer=peer
+        self.require_sync=require_sync
+        self.started=started
+        self.synced_at=None
+        self.last_flow=started
+        self.clear=0
+
+    def observe(self,m,now):
+        status=m.status or {}
+        limits=m.limits or {}
+        flow=m.usb_flow or {}
+        if status.get("peer")!=self.peer:
+            raise ValueError("bench precondition: Main session changed")
+        if status.get("state")!=1 or not status.get("pin_low") or status.get("fault"):
+            raise ValueError("bench precondition: Main not safely inhibited")
+        if self.require_sync and (status.get("pulses") or status.get("rises") or status.get("falls")):
+            raise ValueError("bench precondition: unexpected pulses after reset")
+        status_at=m.at.get(16,0)
+        if status.get("op")==38 and status.get("result")==0 and now-status_at<.5:
+            if self.synced_at is None:self.synced_at=status_at
+        stamp=m.at.get(40,0)
+        flow_fresh=flow.get("peer")==self.peer and now-stamp<1.5
+        if flow_fresh and flow.get("blockers",0)&3:
+            raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
+        synced=not self.require_sync or self.synced_at is not None
+        ready=(flow_fresh and flow.get("version")==0x02010c and flow.get("blockers")==0
+               and now-status_at<.5 and status.get("configured") and not status.get("pending")
+               and status.get("result")==0
+               and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
+               and limits.get("storage",0)&1 and not limits.get("energy_mj")
+               and not limits.get("power_dw") and not limits.get("trip")
+               and m.usb and m.usb.get("connected") and not m.usb.get("paused"))
+        if not ready or not synced:self.clear=0
+        if stamp>self.last_flow:
+            self.last_flow=stamp
+            if ready and synced and (not self.require_sync or stamp>self.synced_at):
+                self.clear+=1
+        return self.clear>=2 and ready and synced
+
+def start_retryable(ack):
+    return (ack.get("op")==START and ack.get("result")==1
+            and ack.get("denied")==512 and ack.get("active")==0
+            and ack.get("arm_stage")==0)
+
 def classify_failure(first, latest, error):
     # USB stats arrive asynchronously: later evidence is suggestive, not proof
     # that the first missing frame was lost at precisely that layer.
@@ -258,12 +311,38 @@ def run(args):
             pump()
             if m.status and time.monotonic()-m.at.get(16,0)<.5 and pred():return
         raise ValueError("timeout: "+label)
-    def command(op,line,expected=0):
+    def command_ack(op,line):
         prev=m.bench["serial"] if m.bench else None
         stamp=m.at.get(33,0)
         p.send(line)
         wait(lambda:m.bench and m.at.get(33,0)>stamp and m.bench["serial"]!=prev and m.bench["op"]==op,5,line)
-        check(m.bench["result"]==expected,"unexpected HMI command result: "+line+(" ("+blocker_text(m.bench["denied"])+")" if op==START and args.e28 else ""))
+        return dict(m.bench)
+    def command(op,line,expected=0):
+        ack=command_ack(op,line)
+        check(ack["result"]==expected,"unexpected HMI command result: "+line+(" ("+blocker_text(ack["denied"])+")" if op==START and args.e28 else ""))
+    def start_e28():
+        peer=m.status["peer"]
+        require_sync=args.fresh_main
+        for attempt in range(1,4):
+            gate=StartReadiness(peer,require_sync,time.monotonic())
+            deadline=time.monotonic()+12
+            while time.monotonic()<deadline:
+                pump()
+                if gate.observe(m,time.monotonic()):break
+            else:
+                mask=(m.usb_flow or {}).get("blockers",0)
+                raise ValueError("bench precondition: readiness timeout ("+blocker_text(mask)+
+                                 ", sync_ack="+str(gate.synced_at is not None)+")")
+            event("bench readiness confirmed",attempt=attempt,sync_ack=gate.synced_at is not None,snapshot=m.snapshot())
+            ack=command_ack(START,"BENCH START")
+            event("bench START reply",attempt=attempt,ack=ack,snapshot=m.snapshot())
+            if ack["result"]==0:return
+            if not start_retryable(ack) or attempt==3:
+                raise ValueError("unexpected HMI command result: BENCH START ("+blocker_text(ack["denied"])+")")
+            # The fresh NACK explicitly confirmed no active session or arm.
+            # Retry only START, after two further fresh clear flow reports.
+            require_sync=False
+        raise AssertionError("unreachable START retry state")
     def set_profile(f,w,running):
         prior=m.status["configured"]
         same=bool(m.tele and m.tele["freq"]==f and m.tele["width"]==w and m.tele["accepted"])
@@ -352,14 +431,8 @@ def run(args):
         else:check(m.diag["version"]==0x020005 and m.diag["caps"]&16,"Main E24 required")
         if args.fresh_main:
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
-        if args.e28:
-            # Wait for transient Main command/NV readiness, but never bypass UI gates.
-            wait(lambda:m.usb_flow is not None and time.monotonic()-m.at.get(40,0)<2,3,"E28 USB flow status")
-            check(not m.usb_flow["blockers"]&3,"bench precondition: "+blocker_text(m.usb_flow["blockers"]))
-            deadline=time.monotonic()+5
-            while m.usb_flow["blockers"] and time.monotonic()<deadline:pump()
-            check(not m.usb_flow["blockers"],"bench precondition: "+blocker_text(m.usb_flow["blockers"]))
-        command(START,"BENCH START")
+        if args.e28:start_e28()
+        else:command(START,"BENCH START")
         check(m.bench["active"] and m.bench["version"]==(0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.

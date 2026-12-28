@@ -87,6 +87,7 @@ jobs:
           gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e28_usb.c -o "$RUNNER_TEMP/test-e28"
           "$RUNNER_TEMP/test-e28"
           python3 tests/test_e28_report.py
+          python3 tests/test_e28_startup.py
       - name: Install pinned Arm GNU Toolchain
         shell: bash
         run: |

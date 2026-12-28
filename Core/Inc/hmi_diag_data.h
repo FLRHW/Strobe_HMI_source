@@ -18,5 +18,10 @@ typedef struct {
     uint8_t main_version[3];
     bool main_valid,main_reset_valid,cap_editable;
 } HmiLinkDiagnostics;
+/* A completed engineering pulse, not a generic telemetry frame.
+ * ID zero means no observation; repeat reports are not additional pulses. */
+static inline bool hmi_diag_invalid_pulse(uint32_t previous,uint32_t id,uint32_t flags){
+    return id&&id!=previous&&(flags&7u)!=7u;
+}
 #endif
 

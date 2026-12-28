@@ -9,7 +9,6 @@
 #include "e19_diag.h"
 #include "e20_recovery.h"
 #include "hmi_diag_data.h"
-#include "hmi_link_diag.h"
 #include "e25_hmi.h"
 extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u

@@ -1,3 +1,7 @@
+## E28 PC startup fix CI — 2026-12-28
+
+CI run 52295350401, commit 5562a5dbca5f54ce394fff567e1a65a5c9f5efd5: all native (including startup race) and target build checks PASS. HMI/Main firmware versions unchanged, git pull only; hardware replay pending whenever convenient. Endurance deferred.
+
 ## E28 supervisor rehearsal / PC startup fix — 2026-12-28
 
 Archive e26-rehearsal-121746.tar.gz / summary e26-run-20261228-121746. 6/6 Main SWD under-reset hardware resets at requested 1000 kHz (actual 950 kHz) successful, CubeProgrammer exit0 and "Hard reset is performed", Main uptime ~850 ms on preflight and zero pulses/rises/falls. Supervisor attempted profile4 three times then profile5 three times, preserved all reset/log/JSON reports and failed overall correctly. Each fresh-start failed BENCH START result1, denied mask512 (command pending), inactive/arm_stage0. Main state inhibited, PA11 low, no faults/USB drops/UART errors, same peer throughout each attempt. Main status op1 at preflight changed to E25_SYNC op38 by failure snapshot ~1.05 s. HMI op40 cached blockers=0 before the HMI issued the pending sync request, so periodic readiness report was treated as a guarantee. All final snapshots inhibited/zero pulses; HMI loss count increments once per intentional Main reset, no other new errors. Hardware-reset and diagnostic/retry/continue behavior validated; successful post-reset pulse run remains pending.

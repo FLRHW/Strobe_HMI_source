@@ -1,3 +1,7 @@
+## E32 offline pre-release review — 2026-12-28
+
+See [PRE_RELEASE_REVIEW.md](PRE_RELEASE_REVIEW.md) for current paired code review, confirmed offline reproductions, prioritized issues R01–R11, size/timing/stack analysis and release checklist. Existing native measurement, collector IRQ, journal, HMI renderer and supervisor regressions re-run PASS; reproduced unexpected collector gate bypass and stale-limit mislabel, plus partial-calibration conversion suppression and intentional HMI/Main range mismatch. E32 source unchanged; hardware validation complete only for the logic-only tests. Proposed E33 scope and independent reset/inhibit review await owner decision; overnight and HV remain deferred.
+
 ## E32 manual validation complete — 2026-12-28
 
 C1 (5 Hz, 1 ms, logic-only with HV and external collector supplies disconnected, limits OFF): CAP ΔE, CAP POWER, LAMP E and LAMP POWER stable at zero; NEXT E mostly zero, occasionally unavailable. C2 (200 Hz, 1 ms): same stable measured energy/power; NEXT E mostly unavailable. C3: on disabling output, measured width remains 1 ms, measured frequency unavailable; repeatable. C1–C3 PASS for intended measured-value stability and retention. NEXT E availability remains an open observation; investigate during later HV measurement validation, no prediction/protection change authorized. E32 A/B/C logic-only hardware regression complete; not release qualification. Overnight soak deferred and energy/power protection and collector accuracy under HV remain unvalidated.

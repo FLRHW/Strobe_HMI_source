@@ -1,3 +1,7 @@
+## E32 offline pre-release review — 2026-12-28
+
+See [PRE_RELEASE_REVIEW.md](PRE_RELEASE_REVIEW.md) for current paired code review, confirmed offline reproductions, prioritized issues R01–R11, size/timing/stack analysis and release checklist. Existing native measurement, collector IRQ, journal, HMI renderer and supervisor regressions re-run PASS; reproduced unexpected collector gate bypass and stale-limit mislabel, plus partial-calibration conversion suppression and intentional HMI/Main range mismatch. E32 source unchanged; hardware validation complete only for the logic-only tests. Proposed E33 scope and independent reset/inhibit review await owner decision; overnight and HV remain deferred.
+
 # E32 engineering update — 2026-12-28
 
 E31 hardware passed the A/B tests, short logic-only three-profile soak and collector reaction checks. E32 implements SET page memory, NO UART LINK wording, completed-pulse width available after disarm, and display-only quantization correction for a raw BUS ADC reversal 0→1 (calibrated 0→≤0.3 V). Such an estimate is zero for displayed capacitor energy/power but remains invalid for limit enforcement and residual prediction; enabled DISARM remains conservative. Other invalid samples remain invalid. Frequency unavailable while inhibited. Collector WARN/LIMIT/DISARM unchanged; VCOL OFF remains subject to later scope comparison under HV; no claim of turn-off transient accuracy. User wants unattended robust test recovery, no HMI-only power-cycle tests where avoidable, overnight deferred. See E32_TEST.md.

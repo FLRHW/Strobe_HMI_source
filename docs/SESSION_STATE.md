@@ -1,3 +1,11 @@
+## E30 collector reaction policy proposal — 2026-12-28
+
+Owner proposes three distinct MAX VON reactions, superseding the earlier unresolved two-mode WARN truncation decision:
+- DISARM: retain E29 behavior; terminate the violating pulse and inhibit subsequent pulses until explicit re-enable.
+- WARN: indication only; do not shorten the current pulse or inhibit subsequent pulses.
+- LIMIT: retain E29 WARN behavior under the new name; terminate the violating pulse but allow subsequent scheduled pulses.
+Energy/power WARN/DISARM semantics unchanged. For E30 design, preserve existing persisted E29 behavior across migration (old WARN -> LIMIT; old DISARM -> DISARM), unless operator decides otherwise. Verify mode encoding, journal migration, UI/protocol compatibility, indication/observation validity and all three reactions in offline regressions; later physical bench validation. No firmware change authorized by this proposal alone.
+ 
 ## E29 collector bench validation and next revision — 2026-12-28
 
 Controlled low-voltage collector tests, HV source physically disconnected. Operator used current-limited nominal 10 V PSU between J24 and J22, LAMP_EN after PA11 zero-ohm link (CH1) and collector voltage (CH2), Rigol DS1054Z. This is not HV validation or certification of peak stress or protection response. C1: 1 Hz/1 ms, limits OFF, blank 0 gave HMI ON 7.4–8.1 V/OFF 0.5–0.8 V; blank 100 us gave ON ~2 V/OFF 0.8–1 V, scope showed ~2 V plateau. C2 threshold 4 V DISARM, blank 100 us, normal ~1 ms pulse, HMI ON 1.8–2 V/OFF 0.5–1 V. C3 1 V WARN, blank 100 us, scope shortened pulse ~107 us, ON unavailable/OFF 1.8 V. C4 same WARN with blank 200 us: scope ~205 us (image(20261228-164958).png), ON unavailable, OFF 1.5–1.8 V, continued pulses and fault0 explicitly confirmed. C5 1 V DISARM, blank 100 us, 1 Hz/1 ms: scope ~106 us (image(20261228-170156).png); operator reports single pulse, automatically disabled, MAX COL ON active, fault0, LIMIT on DIAG6. PASS for low-voltage cutoff/disarm; operator subsequently confirmed identical behaviour after deliberate re-enable. Scope timings approximate, not calibrated latency, and collector overshoot clips at selected scales. Earlier 1 V/div collector traces appeared overrange/distorted; do not infer peak from them.

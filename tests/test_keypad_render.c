@@ -130,7 +130,7 @@ int main(void){
     const HmiPage sp[]={HMI_SETTINGS,HMI_LIMIT_SET,HMI_LIMIT_REACTIONS};
     for(unsigned i=0;i<3;++i){
         UiRow header=render(sp[i],0,0,1200,true);
-        assert(header.text[HMI_DIAG_VALUE_END-3u]=='1'+i);
+        assert(header.text[HMI_DIAG_VALUE_END-3u]==(char)('1'+i));
         assert(!memcmp(header.text+HMI_DIAG_VALUE_END-2u,"/3",2));
         assert(hmi_set_next_page(sp[i])==sp[(i+1)%3]);
         assert(hmi_set_next_hit(sp[i],120,20)&&hmi_set_next_hit(sp[i],120,240)&&hmi_set_next_hit(sp[i],150,300));

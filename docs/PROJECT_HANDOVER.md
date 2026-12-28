@@ -1,3 +1,11 @@
+## E27 hardware acceptance A–C — 2026-12-28
+
+A PASS: HMI 2.1.11, Main 2.0.8, caps 007F, DIAG populated, SET counter/navigation and reactions function at UI level, capacitance/calibration appear retained. Accidental HMI flash onto Main corrected; apparent retention verified, exact coefficients not independently compared. E28 backlog: SET title and counter typography, colour and alignment consistent with MEAS/DIAG. No firmware changes yet. Avoid HMI-only power cycles (user setup impractical); prefer Main-only or whole-system cycles.
+
+B PASS: 10 J/100 W turn green, retained after Main and HMI power cycles. USB report e24-run-20261228-113554.json: energy_mj=10000, power_dw=1000, policy=0, storage=1, active/latched/invalid/trip=0, unknown=7 (no pulse measurements), slots=7, queue peak/deferred=0. Normal persistence validated; physical journal rollover not yet tested.
+
+C PASS: e24-run-20261228-113700.json, inhibited 300 s, 30 periodic samples, Main uptime delta 301 s, peer unchanged, no reset/fault/pulses/rises/falls, PA11 low. Main valid RX 2960->8980; pre-existing frame/loss/timeout each 2->2, other errors zero. All HMI DMA/CRC/frame/loss/gap/timeout counters zero including empty IRQ. Forwarded Main frames 1273->216185 (+214912), zero USB/wave/stream/decode losses. Max block 25714 cycles, DMA lag 1. Idle UART regression appears resolved; loaded/long endurance tests pending. Next: short physically isolated logic-only profile rehearsal; both limits must be deliberately OFF for the isolated test and restored afterwards. No overnight until user agrees. Physical journal rollover and actual limit reaction tests remain; collector deferred; ST-LINK NRST reset unverified. Do not enable HV.
+
 ## E27 validation status — 2026-12-28
 
 Code revisions validated by CI (both native and pinned Arm link builds passed):

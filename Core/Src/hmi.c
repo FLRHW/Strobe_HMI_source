@@ -321,14 +321,14 @@ static void limit_action(uint8_t b,uint32_t now){
         if(!(link_diag.main_caps&128u))return;
         if(b<2u){
             if(hmi_limit_keypad_open(&keypad,b?HMI_COL_BLANK_CHANNEL:HMI_COL_LIMIT_CHANNEL,b?x.blank_us:x.col_dv))change_page(HMI_KEYPAD,now);
-        }else{x.policy=e30_col_next(x.policy);(void)e25_app_config(x,now);}
+        }else if(hmi_reaction_enabled(x,2u)){x.policy=e30_col_next(x.policy);(void)e25_app_config(x,now);}
         return;
     }
     if(page!=HMI_LIMIT_SET)return;
     if(!(b&1u)){
         if(hmi_limit_keypad_open(&keypad,b?HMI_POWER_LIMIT_CHANNEL:HMI_ENERGY_LIMIT_CHANNEL,b?x.power_dw:x.energy_mj/100u))
             change_page(HMI_KEYPAD,now);
-    }else{
+    }else if(hmi_reaction_enabled(x,b/2u)){
         x.policy^=1u<<(b/2u);(void)e25_app_config(x,now);
     }
 }

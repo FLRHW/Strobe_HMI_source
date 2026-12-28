@@ -125,7 +125,13 @@ int main(void){
     lim=render(HMI_LIMIT_SET,3,0,1200,true);assert(!strcmp(lim.text,"MAX POWER: 9999.0 W"));
     e25_ui[5]=E23_ENERGY;assert(render(HMI_LIMIT_SET,1,0,1200,true).color==RED);
     e25_ui[5]=0;e25_saved.energy_mj=0;lim=render(HMI_LIMIT_SET,1,0,1200,true);assert(!strcmp(lim.text,"MAX ENERGY: OFF"));
-    assert(!strcmp(render(HMI_LIMIT_SET,2,0,1200,true).text,"E REACTION: DISARM"));
+    lim=render(HMI_LIMIT_SET,2,0,1200,true);assert(!strcmp(lim.text,"E REACTION: OFF")&&lim.color==UI_MUTED);
+    assert(!hmi_reaction_enabled(e25_saved,0));
+    e25_saved.energy_mj=100;assert(!strcmp(render(HMI_LIMIT_SET,2,0,1200,true).text,"E REACTION: DISARM"));
+    e25_saved.power_dw=0;lim=render(HMI_LIMIT_SET,4,0,1200,true);assert(!strcmp(lim.text,"P REACTION: OFF")&&lim.color==UI_MUTED);
+    assert(!hmi_reaction_enabled(e25_saved,1));e25_saved.power_dw=10;
+    lim=render(HMI_LIMIT_REACTIONS,3,0,1200,true);assert(!strcmp(lim.text,"REACTION: OFF")&&lim.color==UI_MUTED);
+    assert(!hmi_reaction_enabled(e25_saved,2));
     assert(!strcmp(render(HMI_LIMIT_SET,4,0,1200,true).text,"P REACTION: DISARM"));
     e25_saved.col_dv=200;e25_saved.blank_us=20;e25_saved.policy|=4;
     assert(!strcmp(render(HMI_LIMIT_REACTIONS,1,0,1200,true).text,"MAX VON: 20.0 V"));
@@ -135,6 +141,12 @@ int main(void){
     assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"REACTION: WARN"));
     e25_saved.policy=e30_col_next(e25_saved.policy);
     assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"REACTION: LIMIT"));
+    for(unsigned i=0;i<3;i++){
+        uint32_t policy=e25_saved.policy;e25_saved.col_dv=0;
+        lim=render(HMI_LIMIT_REACTIONS,3,0,1200,true);assert(!strcmp(lim.text,"REACTION: OFF")&&lim.color==UI_MUTED);
+        assert(e25_saved.policy==policy&&!hmi_reaction_enabled(e25_saved,2));e25_saved.col_dv=200;
+        assert(hmi_reaction_enabled(e25_saved,2)&&e25_saved.policy==policy);e25_saved.policy=e30_col_next(policy);
+    }
     HmiKeypad ck;int32_t cv;
     assert(hmi_limit_keypad_open(&ck,HMI_COL_LIMIT_CHANNEL,200)&&hmi_keypad_value(&ck,&cv)&&cv==200);
     assert(hmi_limit_keypad_open(&ck,HMI_COL_BLANK_CHANNEL,200)&&hmi_keypad_value(&ck,&cv)&&cv==200);

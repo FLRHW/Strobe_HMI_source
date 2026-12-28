@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """E24 isolated logic-only unattended profile soak; never resets a faulted board."""
 import argparse
+from copy import deepcopy
 import json
 import os
 import struct
@@ -60,6 +61,7 @@ class BenchMonitor(Monitor):
         self.measurements = {}
         self.invalid_reports = {}
         self.first_invalid = {}
+        self.first_invalid_raw = {}
 
     def reconnect(self):
         self.buf.clear();self.at.clear()
@@ -104,7 +106,7 @@ class BenchMonitor(Monitor):
                 self.limits["policy"]=(self.limits["policy"]&7)|((self.limits["policy"]>>28)&8);self.limits["storage"]&=3
             if v[0]==MAGIC and v[1] in (25,26,28):
                 op=v[1]
-                row=dict(id=v[3],uptime=uptime,words=list(v[4:]))
+                row=dict(id=v[3],peer=v[2],uptime=uptime,words=list(v[4:]))
                 self.measurements[op]=row
                 flags=v[5] if op!=28 else v[4]
                 for name,bit in {25:(("cap_energy",8),),26:(("lamp_energy",1),("cap_power",16)),28:(("lamp_power",1),)}[op]:
@@ -112,6 +114,12 @@ class BenchMonitor(Monitor):
                         self.invalid_reports[name]=self.invalid_reports.get(name,0)+1
                         if name not in self.first_invalid:
                             self.first_invalid[name]=row
+                # Only correlate raw diagnostics with the same session and pulse ID.
+                raw=self.measurements.get(28)
+                if raw:
+                    for name, first in self.first_invalid.items():
+                        if name not in self.first_invalid_raw and (first["peer"],first["id"])==(raw["peer"],raw["id"]):
+                            self.first_invalid_raw[name]=raw
             if v[:2]==(MAGIC,34):
                 self.edge_fault=dict(zip("width_bad period_bad arr_bad stage_bad overrun scan_count_bad pin_bad max_width_error max_period_error max_entry_cnt max_isr_cycles last_width_ticks".split(),v[4:]),fault=v[3])
         if boot==MAIN and self.seq is not None:
@@ -140,7 +148,7 @@ class BenchMonitor(Monitor):
             self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
-        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits,hmi_dma=self.hmi_dma,usb_flow=self.usb_flow,first_gap=self.first_gap,usb_drop_max=self.usb_drop_max,max_feed_gap_ms=round(self.max_feed_gap_ms,3),measurements=self.measurements,invalid_reports=self.invalid_reports,first_invalid=self.first_invalid)
+        return deepcopy(dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits,hmi_dma=self.hmi_dma,usb_flow=self.usb_flow,first_gap=self.first_gap,usb_drop_max=self.usb_drop_max,max_feed_gap_ms=round(self.max_feed_gap_ms,3),measurements=self.measurements,invalid_reports=self.invalid_reports,first_invalid=self.first_invalid,first_invalid_raw=self.first_invalid_raw))
 
 
 HMI_DMA_ERRORS=("te","both","phase","snapshot","ring","crc","frame","type","loss","gaps","timeout")
@@ -188,7 +196,7 @@ class StartReadiness:
         if flow_fresh and flow.get("blockers",0)&3:
             raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
         synced=not self.require_sync or self.synced_at is not None
-        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e) and flow.get("blockers")==0
+        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f) and flow.get("blockers")==0
                and now-status_at<.5 and status.get("configured") and not status.get("pending")
                and status.get("result")==0
                and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
@@ -272,7 +280,13 @@ def self_test():
     check(m.limits["policy"]==8 and m.limits["col_dv"]==200 and m.limits["blank_us"]==200,"E30 WARN decode")
     m.frame(0x34,106,104,MAIN,struct.pack("<16I",MAGIC,25,7,1,2,259,0,1,0,0,0,0,0,0,0,0))
     check(m.invalid_reports["cap_energy"]==1 and m.first_invalid["cap_energy"]["id"]==1,"E30 invalid report capture")
-    print("E24/E25/E27/E28/E30 profile monitor self-test PASS")
+    saved=m.snapshot()
+    m.frame(0x34,107,105,MAIN,struct.pack("<16I",MAGIC,28,7,1,*range(12)))
+    check(28 not in saved["measurements"] and not saved["first_invalid_raw"],"E31 snapshots immutable")
+    check(m.first_invalid_raw["cap_energy"]["id"]==1,"E31 matching raw diagnostics")
+    m.frame(0x34,108,106,MAIN,struct.pack("<16I",MAGIC,25,7,2,2,259,0,1,0,0,0,0,0,0,0,0))
+    check(saved["invalid_reports"]["cap_energy"]==1 and m.invalid_reports["cap_energy"]==2,"E31 counter snapshot immutable")
+    print("E24/E25/E27/E28/E30/E31 profile monitor self-test PASS")
 
 
 def run(args):
@@ -411,11 +425,11 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
             if args.idle_seconds:
@@ -452,7 +466,7 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -589,6 +603,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e31",action="store_true",help="Require E31 pair and verify all limits OFF")
     ap.add_argument("--e30",action="store_true",help="Require E30 pair and verify all limits OFF")
     ap.add_argument("--e29",action="store_true",help="Require E29 pair and verify all limits OFF")
     ap.add_argument("--e28",action="store_true",help="Require HMI E28 / Main E27 and USB diagnostics")
@@ -602,7 +617,7 @@ if __name__=="__main__":
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
-    if args.e29 or args.e30:args.e28=True
+    if args.e29 or args.e30 or args.e31:args.e28=True
     if args.self_test:self_test()
     else:
         if args.idle_seconds and (not (args.e27 or args.e28) or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 or --e28 and >=10 seconds, no other test mode")

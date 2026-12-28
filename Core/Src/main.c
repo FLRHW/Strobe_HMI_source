@@ -9,6 +9,7 @@
 #include "e19_diag.h"
 #include "e20_recovery.h"
 #include "hmi_diag_data.h"
+#include "hmi_link_diag.h"
 #include "e25_hmi.h"
 extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u
@@ -74,7 +75,7 @@ bool e25_pending,e25_rejected;
 static bool e25_seen,e25_synced;
 static uint32_t e25_stamp,e25_sent,e25_sent_session;
 bool e25_fresh(uint32_t now){return connected&&!paused&&e25_seen&&(uint32_t)(now-e25_stamp)<2500u;}
-static bool e30_pair(void){return link_diag.main_valid&&link_diag.main_version[0]==2u&&link_diag.main_version[1]==0u&&link_diag.main_version[2]==10u;}
+static bool e30_pair(void){return link_diag.main_valid&&link_diag.main_version[0]==2u&&link_diag.main_version[1]==0u&&link_diag.main_version[2]==11u;}
 bool e25_editable(uint32_t now){return e30_pair()&&e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
     e10_ui_state==E10_INHIBITED&&!command_op&&!local_op&&!cal_busy&&!e15_ui_cal_open;}
 bool e25_arm_ready(uint32_t now){return e30_pair()&&e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
@@ -247,7 +248,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010eu,e24_arm_stage,e28_start_denied,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010fu,e24_arm_stage,e28_start_denied,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
@@ -255,7 +256,7 @@ static void usb_report(void){
 #endif
     /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010eu);
+        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010fu);
         uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
             link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
             link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
@@ -264,7 +265,7 @@ static void usb_report(void){
         if(n)(void)e06_offer(&usbq,b,n-1u);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010eu);
+        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010fu);
         uint32_t flow[]={E06_FIFO_N,e06_used(&usbq),usbq.peak,usbq.offered_frames,
             usbq.dropped_frames,usbq.dropped_bytes,usbq.accepted_bytes,usb_busy,usb_fail,usb_stall_max,
 #ifdef DEBUG
@@ -367,7 +368,6 @@ static void receive_frame(SWFrame *f)
     if(gaps){link_diag.local[D_GAP]+=gaps;seq_bad+=gaps;if(connected&&!paused&&!e20_recover(&rx_recovery,miliseconds,E20_GAP,gaps)){note_recovery(D_SEQUENCE);new_session();return;}}
     last_main_ms=miliseconds;
     if(f->type==SW_TELEMETRY&&connected&&sw_telemetry_valid(f->p)){
-        if(((sw_get16(f->p+26)&~sw_get16(f->p+28))&5u)!=5u)++link_diag.invalid_samples;
         e06_app_telemetry(f->p,f->boot,f->uptime);
     }else if(e10_packet_valid(f)){
         const uint8_t *p=f->p;uint32_t op=sw_get32(p+4),peer=sw_get32(p+8),id=sw_get32(p+12);
@@ -451,6 +451,7 @@ static void receive_frame(SWFrame *f)
             for(unsigned j=0;j<12;++j)e18_ui_extra[j]=sw_get32(p+16+4*j);
             e18_ui_extra_id=id;e18_ui_extra_ms=miliseconds;e18_ui_reports|=4u;
         }else if(op==E16_MEASURE&&peer==session&&connected){
+            if(hmi_diag_invalid_pulse(e16_ui_id,id,sw_get32(p+20)))++link_diag.invalid_samples;
             for(unsigned j=0;j<12;++j)e16_ui[j]=sw_get32(p+16+4*j);
             e16_ui_id=id;e16_ui_ms=miliseconds;e18_ui_reports|=1u;e18_ui_age=f->uptime-e16_ui[6];
         }else if(op==E17_MEASURE&&peer==session&&connected){

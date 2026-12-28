@@ -805,10 +805,12 @@ int main(void)
         assert(hmi_diag_peer_note(&peer,22)&&peer.changes==1);
         assert(hmi_diag_peer_note(&peer,0)&&peer.changes==2);
         assert(!hmi_diag_peer_note(&peer,0));
-        uint8_t payload[110]={0};
-        assert(hmi_diag_invalid_sample(payload));
-        sw_put16(payload+26,5);assert(!hmi_diag_invalid_sample(payload));
-        sw_put16(payload+28,1);assert(hmi_diag_invalid_sample(payload));
+        assert(!hmi_diag_invalid_pulse(0,0,0));
+        assert(!hmi_diag_invalid_pulse(0,1,7));
+        assert(hmi_diag_invalid_pulse(1,2,3));
+        assert(!hmi_diag_invalid_pulse(2,2,3));
+        assert(hmi_diag_invalid_pulse(2,3,4));
+        assert(hmi_diag_invalid_pulse(UINT32_MAX,1,0));
         assert(!hmi_diag_fresh(false,5,0)&&hmi_diag_fresh(true,5,UINT32_MAX-2u));
         assert(!hmi_diag_fresh(true,3000,0));
         assert(hmi_diag_next(HD_MAIN)==HD_INFO&&hmi_diag_next(HD_INFO)==HD_STOP&&hmi_diag_next(HD_STOP)==HD_OVERVIEW&&hmi_diag_tab_hit(239,275)&&hmi_diag_tab_hit(0,0)&&!hmi_diag_tab_hit(0,276)&&!hmi_diag_tab_hit(240,10));
@@ -841,4 +843,5 @@ int main(void)
     test_ui_navigation();
     puts("HMI logic, encoder, parameter, measurement, USB/status, touch and UI navigation tests passed");
 }
+
 

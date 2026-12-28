@@ -319,14 +319,15 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 const char *name=row==1?"MAX VON: ":row==2?"BLANKING: ":"REACTION: ";
                 put(&r,0,name);uint8_t col=(uint8_t)strlen(name);
                 if(!known&&!e25_pending)put(&r,col,"---");
-                else if(row==3)put(&r,col,x.policy&4u?"DISARM":x.policy&E30_COL_WARN?"WARN":"LIMIT");
+                else if(row==3)put(&r,col,!hmi_reaction_enabled(x,2u)?"OFF":x.policy&4u?"DISARM":x.policy&E30_COL_WARN?"WARN":"LIMIT");
                 else if(row==1&&!x.col_dv)put(&r,col,"OFF");
                 else{
                     char field[13];hmi_ui_number(field,row==1?x.col_dv:x.blank_us,row==1?5:6,row==1?1:0,true,-1);
                     const char *q=field;while(*q==' ')++q;put(&r,col,q);put(&r,col+strlen(q),row==1?" V":" " HMI_US_UNIT);
                 }
                 bool alert=known&&((e25_ui[4]|e25_ui[5]|e25_ui[7]|e25_ui[8])&E29_COL);
-                r.color=alert?RED:!known||p->locked?UI_MUTED:e25_pending?YELLOW:!editable?UI_MUTED:
+                bool off=row==3&&!hmi_reaction_enabled(x,2u);
+                r.color=off?UI_MUTED:alert?RED:!known||p->locked?UI_MUTED:e25_pending?YELLOW:!editable?UI_MUTED:
                     !(e25_ui[3]&E25_SAVE)||e25_rejected?YELLOW:GREEN;
             }
             return r;
@@ -340,7 +341,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 bool power=row>=3u;uint32_t v=power?x.power_dw:x.energy_mj/100u;
                 const char *name=power?"MAX POWER: ":"MAX ENERGY: ";
                 if(!(row&1u)){put(&r,0,power?"P REACTION: ":"E REACTION: ");put(&r,12,
-                    (!known||!(e25_ui[3]&E25_SAVE))&&!e25_pending?"---":x.policy&(power?2u:1u)?"DISARM":"WARN");}
+                    (!known||!(e25_ui[3]&E25_SAVE))&&!e25_pending?"---":!hmi_reaction_enabled(x,power?1u:0u)?"OFF":x.policy&(power?2u:1u)?"DISARM":"WARN");}
                 else{
                     put(&r,0,name);uint8_t col=(uint8_t)strlen(name);
                     if((!known||!(e25_ui[3]&E25_SAVE))&&!e25_pending)put(&r,col,"---");
@@ -350,7 +351,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
                 }
                 uint8_t bit=power?E23_POWER:E25_ENERGY_MASK;
                 bool alert=known&&((e25_ui[4]|e25_ui[5]|e25_ui[7]|e25_ui[8])&bit);
-                r.color=alert?RED:!known||p->locked?UI_MUTED:e25_pending?YELLOW:!editable?UI_MUTED:
+                bool off=!(row&1u)&&!hmi_reaction_enabled(x,power?1u:0u);
+                r.color=off?UI_MUTED:alert?RED:!known||p->locked?UI_MUTED:e25_pending?YELLOW:!editable?UI_MUTED:
                     !(e25_ui[3]&E25_SAVE)||e25_rejected?YELLOW:GREEN;
             }
             return r;

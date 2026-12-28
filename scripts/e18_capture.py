@@ -141,7 +141,7 @@ class BaseAnalyzer:
                 self.estimates.append(d)
             elif op==E18:
                 d=dict(zip("peer id flags lamp_power_dw col_on_dv col_off_dv end duration count bad generation r0 r1 r2".split(),v[2:]))
-                check(d["flags"]<=7 and d["bad"]<=d["count"]<=320 and not any(d[k] for k in ("r0","r1","r2")),"E18 report bounds")
+                check(d["flags"]<=7 and d["bad"]<=d["count"]<=320 and d["r0"]<=4095 and d["r1"]<=4095,"E18 report bounds")
                 check(not d["duration"] or 500000<=d["duration"]<=20000000,"E18 averaging length")
                 for flag,key in ((1,"lamp_power_dw"),(2,"col_on_dv"),(4,"col_off_dv")):
                     check(d["flags"]&flag or not d[key],"E18 invalid value "+key)
@@ -741,3 +741,4 @@ def main():
     return 0 if report["pass_all"] else 1
 
 if __name__=="__main__":raise SystemExit(main())
+

@@ -1,3 +1,7 @@
+## E30 source candidate — 2026-12-28
+
+E30 source changes implemented on this branch, see [E30_TEST.md](E30_TEST.md) for decisions, migration, validation and limitations. HMI 2.1.14 / Main 2.0.10, paired logic-only candidate. Local native tests passed, target CI pending and physical E30 unvalidated. No HV release. Previous E29 backlog below is superseded by implemented E30 details; overnight deferred.
+
 ## E30 collector reaction policy proposal — 2026-12-28
 
 Owner proposes three distinct MAX VON reactions, superseding the earlier unresolved two-mode WARN truncation decision:

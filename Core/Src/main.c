@@ -74,9 +74,10 @@ bool e25_pending,e25_rejected;
 static bool e25_seen,e25_synced;
 static uint32_t e25_stamp,e25_sent,e25_sent_session;
 bool e25_fresh(uint32_t now){return connected&&!paused&&e25_seen&&(uint32_t)(now-e25_stamp)<2500u;}
-bool e25_editable(uint32_t now){return e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
+static bool e30_pair(void){return link_diag.main_valid&&link_diag.main_version[0]==2u&&link_diag.main_version[1]==0u&&link_diag.main_version[2]==10u;}
+bool e25_editable(uint32_t now){return e30_pair()&&e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
     e10_ui_state==E10_INHIBITED&&!command_op&&!local_op&&!cal_busy&&!e15_ui_cal_open;}
-bool e25_arm_ready(uint32_t now){return e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
+bool e25_arm_ready(uint32_t now){return e30_pair()&&e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
 
 void e15_app_prepare(void){
     e15_ui_arm_token=0;local_op=E15_ARM_PREP;local_arg=configured_id;local_ref=0;
@@ -198,7 +199,7 @@ static void usb_commands(void){
     if(e25_pending&&(uint32_t)(miliseconds-e25_sent)>=8000u){
         e25_pending=false;e25_rejected=true;e25_synced=false;
     }
-    if(e25_fresh(miliseconds)&&!e25_pending&&!e25_synced&&(e25_ui[3]&E25_SAVE)&&
+    if(e30_pair()&&e25_fresh(miliseconds)&&!e25_pending&&!e25_synced&&(e25_ui[3]&E25_SAVE)&&
        !command_op&&!local_op&&e10_ui_state==E10_INHIBITED)
         issue_command(E25_SYNC,e25_saved.energy_mj,e25_pack(e25_saved));
     uint8_t actions=CDC_TakeE10Requests();
@@ -246,7 +247,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010du,e24_arm_stage,e28_start_denied,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010eu,e24_arm_stage,e28_start_denied,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
@@ -254,7 +255,7 @@ static void usb_report(void){
 #endif
     /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010du);
+        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010eu);
         uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
             link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
             link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
@@ -263,7 +264,7 @@ static void usb_report(void){
         if(n)(void)e06_offer(&usbq,b,n-1u);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010du);
+        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010eu);
         uint32_t flow[]={E06_FIFO_N,e06_used(&usbq),usbq.peak,usbq.offered_frames,
             usbq.dropped_frames,usbq.dropped_bytes,usbq.accepted_bytes,usb_busy,usb_fail,usb_stall_max,
 #ifdef DEBUG
@@ -378,7 +379,7 @@ static void receive_frame(SWFrame *f)
             link_diag.main_stamp=miliseconds;link_diag.main_valid=link_diag.main_reset_valid=true;
         }else if(op==E25_STATUS&&peer==session&&connected){
             uint32_t pol=sw_get32(p+24),stored=sw_get32(p+28);
-            E25Settings x={sw_get32(p+16),sw_get32(p+20),pol&7u,pol>>3,stored>>2};
+            E25Settings x=e30_col_unpack(sw_get32(p+16),sw_get32(p+20),pol,stored>>2);
             uint32_t storage=stored&3u;
             if(!e25_settings_valid(x)||(storage&~(E25_SAVE|E25_FULL)))return;
             if(!e25_equal(x,e25_saved))e25_synced=false;

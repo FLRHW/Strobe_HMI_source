@@ -113,7 +113,7 @@ static void measurement_regression(void){
     assert(!memcmp(recovery.text,"Last rec:",9)&&!memcmp(recovery.text+HMI_DIAG_VALUE_END-4,"NONE",4));
     assert(render(HMI_SETTINGS,3,HD_STOP,1200,false).color==UI_MUTED);
     inspect=1;finish_dashboard(HMI_HOME);assert(home_buttons==31u&&home_measured==3u);
-    inspect=2;finish_dashboard(HMI_DIAG);assert(diag_rx_color==GREEN&&diag_counter_color==UI_SETPOINT);
+    inspect=2;finish_dashboard(HMI_DIAG);assert(diag_rx_color==UI_SETPOINT&&diag_counter_color==UI_SETPOINT);
     inspect=0;
     puts("Dashboard: independent report IDs, invalid flags, idle history, link loss, counter alignment and geometry PASS");
 }
@@ -122,18 +122,24 @@ int main(void){
     limit_online=true;e25_saved=(E25Settings){9999000,99990,3,0,0};e25_ui[3]=E25_SAVE;
     UiRow lim=render(HMI_LIMIT_SET,1,0,1200,true);
     assert(!strcmp(lim.text,"MAX ENERGY: 9999.0 J")&&lim.color==GREEN);
-    lim=render(HMI_LIMIT_SET,2,0,1200,true);assert(!strcmp(lim.text,"MAX POWER: 9999.0 W"));
+    lim=render(HMI_LIMIT_SET,3,0,1200,true);assert(!strcmp(lim.text,"MAX POWER: 9999.0 W"));
     e25_ui[5]=E23_ENERGY;assert(render(HMI_LIMIT_SET,1,0,1200,true).color==RED);
     e25_ui[5]=0;e25_saved.energy_mj=0;lim=render(HMI_LIMIT_SET,1,0,1200,true);assert(!strcmp(lim.text,"MAX ENERGY: OFF"));
-    assert(!strcmp(render(HMI_LIMIT_SET,3,0,1200,true).text,"ENERGY: DISARM"));
-    assert(!strcmp(render(HMI_LIMIT_SET,4,0,1200,true).text,"POWER: DISARM"));
-    e25_saved.col_dv=300;e25_saved.blank_us=20;e25_saved.policy|=4;
-    assert(!strcmp(render(HMI_LIMIT_REACTIONS,1,0,1200,true).text,"MAX COL ON: 30.0 V"));
-    assert(!strcmp(render(HMI_LIMIT_REACTIONS,2,0,1200,true).text,"COL BLANK: 20 " HMI_US_UNIT));
-    assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"COL: DISARM"));
+    assert(!strcmp(render(HMI_LIMIT_SET,2,0,1200,true).text,"E REACTION: DISARM"));
+    assert(!strcmp(render(HMI_LIMIT_SET,4,0,1200,true).text,"P REACTION: DISARM"));
+    e25_saved.col_dv=200;e25_saved.blank_us=20;e25_saved.policy|=4;
+    assert(!strcmp(render(HMI_LIMIT_REACTIONS,1,0,1200,true).text,"MAX VON: 20.0 V"));
+    assert(!strcmp(render(HMI_LIMIT_REACTIONS,2,0,1200,true).text,"BLANKING: 20 " HMI_US_UNIT));
+    assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"REACTION: DISARM"));
+    e25_saved.policy=e30_col_next(e25_saved.policy);
+    assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"REACTION: WARN"));
+    e25_saved.policy=e30_col_next(e25_saved.policy);
+    assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"REACTION: LIMIT"));
     HmiKeypad ck;int32_t cv;
-    assert(hmi_limit_keypad_open(&ck,HMI_COL_LIMIT_CHANNEL,10000)&&hmi_keypad_value(&ck,&cv)&&cv==10000);
-    assert(hmi_limit_keypad_open(&ck,HMI_COL_BLANK_CHANNEL,999999)&&hmi_keypad_value(&ck,&cv)&&cv==999999);
+    assert(hmi_limit_keypad_open(&ck,HMI_COL_LIMIT_CHANNEL,200)&&hmi_keypad_value(&ck,&cv)&&cv==200);
+    assert(hmi_limit_keypad_open(&ck,HMI_COL_BLANK_CHANNEL,200)&&hmi_keypad_value(&ck,&cv)&&cv==200);
+    assert(!hmi_limit_keypad_open(&ck,HMI_COL_LIMIT_CHANNEL,201));
+    assert(!hmi_limit_keypad_open(&ck,HMI_COL_BLANK_CHANNEL,201));
     const HmiPage sp[]={HMI_SETTINGS,HMI_LIMIT_SET,HMI_LIMIT_REACTIONS};
     for(unsigned i=0;i<3;++i){
         UiRow header=render(sp[i],0,0,1200,true);

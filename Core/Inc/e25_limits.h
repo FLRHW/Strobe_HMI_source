@@ -10,11 +10,26 @@ enum {E25_SAVE=1,E25_FULL=2};
 #define E25_ENERGY_MASK (E23_ENERGY|E23_PRED_ENERGY)
 #define E29_COL 16u
 #define E25_ALL (E25_ENERGY_MASK|E23_POWER|E29_COL)
-#define E25_POLICY_MASK 7u
+#define E25_POLICY_MASK 15u
+#define E30_COL_WARN 8u
+#define E30_COL_MAX_DV 200u
+#define E30_BLANK_MAX_US 200u
 #define E25_POW_MASK 0x1ffffu
 typedef struct {uint32_t energy_mj,power_dw,policy,col_dv,blank_us;} E25Settings;
+/* Legacy WARN=0 maps to LIMIT. New advisory WARN uses bit 3;
+ * DISARM retains bit 2. Never allow both bits. */
 static inline bool e25_settings_valid(E25Settings x){
-    return x.energy_mj<=9999000u&&x.energy_mj%100u==0&&x.power_dw<=99990u&&!(x.policy&~E25_POLICY_MASK)&&x.col_dv<=10000u&&x.blank_us<=999999u;
+    return x.energy_mj<=9999000u&&x.energy_mj%100u==0&&x.power_dw<=99990u&&!(x.policy&~E25_POLICY_MASK)&&
+        (x.policy&12u)!=12u&&x.col_dv<=E30_COL_MAX_DV&&x.blank_us<=E30_BLANK_MAX_US;
+}
+static inline uint32_t e30_col_pack(E25Settings x){
+    return (x.policy&7u)|(x.col_dv<<3)|((x.policy&E30_COL_WARN)<<28);
+}
+static inline E25Settings e30_col_unpack(uint32_t e,uint32_t p,uint32_t c,uint32_t b){
+    return (E25Settings){e,p,(c&7u)|((c>>28)&E30_COL_WARN),(c&0x7fffffffu)>>3,b};
+}
+static inline uint32_t e30_col_next(uint32_t policy){
+    return (policy&3u)|(policy&4u?E30_COL_WARN:policy&E30_COL_WARN?0u:4u);
 }
 static inline bool e25_equal(E25Settings x,E25Settings y){
     return x.energy_mj==y.energy_mj&&x.power_dw==y.power_dw&&x.policy==y.policy&&x.col_dv==y.col_dv&&x.blank_us==y.blank_us;
@@ -101,13 +116,13 @@ static inline uint32_t e25_crc(const uint32_t *w){
     return ~c;
 }
 static inline bool e25_record_encode(E25Record *r,E25Settings x){
-    if(!e25_settings_valid(x)||x.col_dv||x.blank_us||(x.policy&4u))return false;
+    if(!e25_settings_valid(x)||x.col_dv||x.blank_us||(x.policy&12u))return false;
     *r=(E25Record){{E25_NV_MAGIC,x.energy_mj,x.power_dw,0,0,x.policy,~E25_NV_MAGIC,0}};
     r->w[7]=e25_crc(r->w);return true;
 }
 static inline bool e25_record_decode(const E25Record *r,E25Settings *x){
     E25Settings t={r->w[1],r->w[2],r->w[5],0,0};
-    if(r->w[0]!=E25_NV_MAGIC||r->w[3]||r->w[4]||(t.policy&4u)||r->w[6]!=~E25_NV_MAGIC||
+    if(r->w[0]!=E25_NV_MAGIC||r->w[3]||r->w[4]||(t.policy&12u)||r->w[6]!=~E25_NV_MAGIC||
        r->w[7]!=e25_crc(r->w)||!e25_settings_valid(t))return false;
     *x=t;return true;
 }

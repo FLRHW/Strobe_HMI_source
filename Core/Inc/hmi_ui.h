@@ -323,7 +323,7 @@ static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t
     return true;
 }
 static inline bool hmi_limit_keypad_open(HmiKeypad *k,uint8_t ch,uint32_t value){
-    uint32_t max=ch==HMI_COL_LIMIT_CHANNEL?10000u:ch==HMI_COL_BLANK_CHANNEL?999999u:99990u;
+    uint32_t max=ch==HMI_COL_LIMIT_CHANNEL?200u:ch==HMI_COL_BLANK_CHANNEL?200u:99990u;
     if(!hmi_limit_channel(ch)||value>max)return false;
     *k=(HmiKeypad){.channel=ch,.maximum=max,.focus=12,.replace_first=true};
     char field[13];hmi_ui_number(field,value,ch==HMI_COL_BLANK_CHANNEL?6:5,hmi_keypad_fraction(k),true,-1);

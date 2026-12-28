@@ -1,3 +1,13 @@
+## E27 validation status — 2026-12-28
+
+Code revisions validated by CI (both native and pinned Arm link builds passed):
+- Main 2.0.8: 37c45d8072b4d08606aa1589e88fcd258eb17be1, run 52283314696; flash 49720 / 53248 bytes, RAM 30912 / 32768 bytes.
+- HMI 2.1.11: 2b9fdc7d17d86a5bbc39080cdfd445fae2e68820, run 52283590927; flash 59644 / 63488 bytes, RAM 25872 / 32768 bytes.
+
+HMI op39 carries firmware version in word 3, so read-only checks do not need to start a bench session. Idle diagnostic checks both Main and HMI error deltas and stores snapshots every 10 seconds; empty IRQ alone is not a failure. Supervisor E27 switch and SWD clock option tested through native Python regressions, not on target. Earlier HMI CI failed only a new test assertion signedness warning; corrected. Latest CI passed all tests. These are offline/compile results, not silicon validation.
+
+Next: flash both branches dev2-check/e27 in Debug without mass erase; HV isolated/discharged and external calibration source disconnected. Confirm 2.1.11/2.0.8/007F. Check SET navigation and limits 10 J/100 W, read back in USB with --e27 --read-limits before and after Main-only restart; verify saved capacitance/calibration. If successful, run --e27 --idle-seconds 300 with output inhibited. Return JSON reports and any changed DIAG counters. Do not launch the overnight test yet. ST-LINK hardware reset requires confirmed NRST wiring; reset behavior still unvalidated. Leave existing limits/protections enabled until explicitly testing logic-only profiles with both software limits OFF and HV physically disconnected. No new collector settings yet.
+
 ## E27 — 2026-12-28 (approved corrective revision)
 
 Hardware E26: HMI 2.1.10 / Main 2.0.7; limits stayed OFF/yellow, changing to 10 J rebooted Main (uptime 135 s then 8 s). SWD read 0x0800D000..0x0800FFFF via HOTPLUG 1000 kHz: six slots each contained only the first doubleword (magic 0x4532364A and sequence 1), remainder erased. Legacy valid capacitance 5 uF and calibration records must be retained. E26 did not validate the target-specific G4 EOPIE dependency; its native journal model passed but silicon aborted after programming the first doubleword. E27 enables EOPIE under interrupt mask, checks READY/EOP/errors, clears source and pending IRQ before unmasking, also for page erase. Preserve journal addresses and old records; do not mass erase. No automatic output rearm after fault. Collector settings deferred.

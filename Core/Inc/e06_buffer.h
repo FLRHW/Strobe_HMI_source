@@ -2,11 +2,15 @@
 #ifndef E06_BUFFER_H
 #define E06_BUFFER_H
 #include "e05c_results.h"
+#ifndef E06_FIFO_N
 #define E06_FIFO_N 2048u
+#endif
+_Static_assert(E06_FIFO_N>=256u&&(E06_FIFO_N&(E06_FIFO_N-1u))==0u,"USB FIFO power of two");
 typedef struct {
     uint32_t head,tail,offered_frames,offered_bytes,dropped_frames,dropped_bytes,accepted_bytes,peak;
     uint8_t buf[E06_FIFO_N];
 } E06Fifo;
+static inline void e06_reset(E06Fifo *q){memset(q,0,offsetof(E06Fifo,buf));}
 static inline uint32_t e06_used(const E06Fifo *q){return q->head-q->tail;}
 static inline int e06_offer(E06Fifo *q,const uint8_t *p,uint32_t n){
     uint32_t used=e06_used(q);++q->offered_frames;q->offered_bytes+=n+1u;
@@ -61,3 +65,4 @@ static inline uint32_t e06_dump_accept(E06Dump *d,volatile E06MainSummary *dst,c
     ++r->errors;return 0;
 }
 #endif
+

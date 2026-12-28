@@ -155,7 +155,8 @@ static void accept_telemetry(const HmiTelemetry *t) {
 static uint32_t e07_local_boot,e07_visible_id;
 #ifdef DEBUG
 #include "e22_bench.h"
-bool e22_app_ready(void){return page==HMI_HOME&&!parameters.locked;}
+uint32_t e28_ui_blockers(void){return (page!=HMI_HOME?1u:0u)|(parameters.locked?2u:0u);}
+bool e22_app_ready(void){return !e28_ui_blockers();}
 bool e22_app_set(uint32_t f,uint32_t w){
     if(!e22_app_ready()||!e22_profile(f,w))return false;
     /* Atomic from the foreground UART service's perspective. No clipping. */

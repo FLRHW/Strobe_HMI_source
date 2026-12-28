@@ -130,13 +130,13 @@ int main(void){
     const HmiPage sp[]={HMI_SETTINGS,HMI_LIMIT_SET,HMI_LIMIT_REACTIONS};
     for(unsigned i=0;i<3;++i){
         UiRow header=render(sp[i],0,0,1200,true);
-        assert(header.text[HMI_DIAG_VALUE_END-3u]==(char)('1'+i));
-        assert(!memcmp(header.text+HMI_DIAG_VALUE_END-2u,"/3",2));
+        const char *title=i==1?"LIMIT SETTINGS":"SETTINGS";
+        assert(!memcmp(header.text+(UI_COLS-strlen(title))/2u,title,strlen(title))&&header.color==UI_TITLE);
         assert(hmi_set_next_page(sp[i])==sp[(i+1)%3]);
         assert(hmi_set_next_hit(sp[i],120,20)&&hmi_set_next_hit(sp[i],120,240)&&hmi_set_next_hit(sp[i],150,300));
         assert(!hmi_set_next_hit(sp[i],120,217)&&!hmi_set_next_hit(sp[i],210,300));
         assert(hmi_set_count(sp[i])==(i==2?0u:4u));
-        finish_dashboard(sp[i]);
+        inspect=2;diag_counter_color=0;finish_dashboard(sp[i]);assert(diag_counter_color==UI_SETPOINT);inspect=0;
     }
     e25_ui[3]=0;assert(!strcmp(render(HMI_LIMIT_SET,1,0,1200,true).text,"MAX ENERGY: ---"));
     e25_ui[3]=E25_SAVE;finish_dashboard(HMI_LIMITS);

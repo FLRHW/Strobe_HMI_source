@@ -10,6 +10,7 @@ import termios
 from datetime import datetime
 from pathlib import Path
 from e21_validate import Monitor, delta
+from e28_report import ReportWriter, atomic_json
 from e18_capture import Port, MAIN, USB, MAGIC, check
 
 # (centihertz, microseconds); Main E21 actual bounds, distinct workload corners.
@@ -47,6 +48,10 @@ class BenchMonitor(Monitor):
         self.edge_fault = None
         self.limits = None
         self.hmi_dma = None
+        self.usb_flow = None
+        self.first_gap = None
+        self.usb_drop_max = 0
+        self.max_feed_gap_ms = 0.
         self.diagnostic = False
         self.stream_errors = 0
         self.usb_bytes = 0
@@ -62,7 +67,9 @@ class BenchMonitor(Monitor):
     def feed(self,data):
         if not data:return
         self.usb_bytes+=len(data)
-        self.last_bytes=time.monotonic()
+        now=time.monotonic()
+        if self.last_bytes:self.max_feed_gap_ms=max(self.max_feed_gap_ms,(now-self.last_bytes)*1000)
+        self.last_bytes=now
         if self.sync_pending:
             # A new fd can start partway through a COBS packet.
             i=data.find(b"\0")
@@ -77,9 +84,14 @@ class BenchMonitor(Monitor):
             if v[:2] == (MAGIC,39):
                 self.hmi_dma=dict(zip("te empty both phase snapshot ring crc frame type loss gaps timeout".split(),v[4:]),uptime=uptime,peer=v[2],version=v[3])
                 self.at[39]=time.monotonic()
+            if v[:2] == (MAGIC,40):
+                self.usb_flow=dict(zip("capacity used peak offered dropped dropped_bytes accepted busy fail stall_ms blockers denied".split(),v[4:]),version=v[3],peer=v[2])
+                self.usb_drop_max=max(self.usb_drop_max,self.usb_flow["dropped"])
+                self.at[40]=time.monotonic()
             if v[:2] == (MAGIC,33):
                 self.bench = dict(zip("active serial op result freq width age".split(),v[4:11]))
                 self.bench["version"],self.bench["arm_stage"]=v[11:13]
+                self.bench["denied"]=v[13]
                 self.at[33]=time.monotonic()
         if boot==MAIN and typ==0x34:
             v=struct.unpack("<16I",p)
@@ -87,12 +99,20 @@ class BenchMonitor(Monitor):
                 self.limits=dict(zip("energy_mj power_dw policy storage active latched unknown invalid_active invalid_latched trip".split(),v[4:14]),slots=v[3],peer=v[2],pulse_queue_peak=v[14],control_deferred=v[15])
             if v[:2]==(MAGIC,34):
                 self.edge_fault=dict(zip("width_bad period_bad arr_bad stage_bad overrun scan_count_bad pin_bad max_width_error max_period_error max_entry_cnt max_isr_cycles last_width_ticks".split(),v[4:]),fault=v[3])
-        if self.diagnostic and boot==MAIN and self.seq is not None:
+        if boot==MAIN and self.seq is not None:
             if seq!=(self.seq+1)&65535 or (uptime-self.uptime)&0xffffffff>=0x80000000:
-                self.stream_errors+=1
-                self.seq=self.uptime=self.wave_next=None
+                if self.first_gap is None:
+                    self.first_gap=dict(expected=(self.seq+1)&65535,received=seq,
+                        missing=(seq-self.seq-1)&65535,previous_uptime=self.uptime,uptime=uptime,type=typ)
+                if self.diagnostic:
+                    self.stream_errors+=1
+                    self.seq=self.uptime=self.wave_next=None
+                else:
+                    raise ValueError("Main sequence gap / uptime rollback: "+str(self.first_gap))
         super().frame(typ,seq,uptime,boot,p)
-        if boot==USB and typ==0x34 and struct.unpack_from("<I",p,4)[0]==32:self.at[32]=time.monotonic()
+        if boot==USB and typ==0x34 and struct.unpack_from("<I",p,4)[0]==32:
+            self.at[32]=time.monotonic()
+            self.usb_drop_max=max(self.usb_drop_max,self.usb["drops"])
         if boot==MAIN and typ==0x38:
             first,step,n=struct.unpack_from("<IHB",p)
             check(step==50 and 1<=n<=16,"waveform layout")
@@ -105,7 +125,7 @@ class BenchMonitor(Monitor):
             self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
-        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits,hmi_dma=self.hmi_dma)
+        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits,hmi_dma=self.hmi_dma,usb_flow=self.usb_flow,first_gap=self.first_gap,usb_drop_max=self.usb_drop_max,max_feed_gap_ms=round(self.max_feed_gap_ms,3))
 
 
 HMI_DMA_ERRORS=("te","both","phase","snapshot","ring","crc","frame","type","loss","gaps","timeout")
@@ -114,6 +134,28 @@ def hmi_dma_delta(now, old):
     check(now is not None and old is not None,"missing HMI DMA diagnostic")
     check(((now["uptime"]-old["uptime"])&0xffffffff)<0x80000000,"HMI uptime rollback")
     return {k:(now[k]-old[k])&0xffffffff for k in HMI_DMA_ERRORS+("empty",)}
+
+START_BLOCKERS=("HMI not on HOME","parameters locked","bench active","stream off","Main disconnected","link paused","NV not received","calibration busy/open","Main not inhibited","command pending","stale Main status")
+def blocker_text(mask):
+    return ", ".join(name for i,name in enumerate(START_BLOCKERS) if mask&(1<<i)) or "none"
+
+def classify_failure(first, latest, error):
+    # USB stats arrive asynchronously: later evidence is suggestive, not proof
+    # that the first missing frame was lost at precisely that layer.
+    if "BENCH START" in error or "bench precondition" in error:
+        return "BENCH_PRECONDITION"
+    if "sequence gap" not in error and "USB drop" not in error:
+        return "OTHER"
+    u=latest.get("usb") or {}
+    h0=first.get("hmi_dma") or {}
+    h1=latest.get("hmi_dma") or {}
+    d0=first.get("diag") or {}
+    d1=latest.get("diag") or {}
+    if any(h1.get(k,0)!=h0.get(k,0) for k in HMI_DMA_ERRORS) or any(d1.get(k,0)!=d0.get(k,0) for k in ("crc","frame","loss","seq_gap","timeout")):
+        return "UART_OR_SESSION_CHANGE"
+    if u.get("drops",0) or latest.get("usb_drop_max",0) or (latest.get("usb_flow") or {}).get("dropped",0):
+        return "USB_FORWARDING_LOSS_EVIDENCE"
+    return "UNATTRIBUTED_STREAM_GAP"
 
 def valid_profile(f,w):
     return 5<=f<=20000 and 10<=w<=800000 and w<=50*(1000000//f)
@@ -154,7 +196,11 @@ def self_test():
     check(hmi_dma_delta(m.hmi_dma,before)["empty"]==3 and not any(hmi_dma_delta(m.hmi_dma,before)[k] for k in HMI_DMA_ERRORS),"benign empty IRQ")
     m.hmi_dma["phase"]+=1
     check(hmi_dma_delta(m.hmi_dma,before)["phase"]==1,"hard DMA event")
-    print("E24/E25/E27 profile monitor self-test PASS")
+    m.frame(0x34,4,100,USB,struct.pack("<16I",MAGIC,40,7,0x02010c,4096,200,3000,100,2,200,10000,11,0,35,3,1))
+    check(m.usb_flow["capacity"]==4096 and m.usb_flow["stall_ms"]==35 and blocker_text(3)=="HMI not on HOME, parameters locked","E28 USB flow/precondition decode")
+    check(classify_failure({"hmi_dma":before},{"hmi_dma":before,"usb":{"drops":37}},"Main sequence gap")=="USB_FORWARDING_LOSS_EVIDENCE","gap classification")
+    check(classify_failure({"hmi_dma":before},{"hmi_dma":m.hmi_dma},"Main sequence gap")=="UART_OR_SESSION_CHANGE","UART classification")
+    print("E24/E25/E27/E28 profile monitor self-test PASS")
 
 
 def run(args):
@@ -165,14 +211,12 @@ def run(args):
     profiles=[PROFILES[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
     output=Path(args.out)
     check(not output.exists(),"output report already exists")
+    # Create the initial durable checkpoint before opening USB.
+    atomic_json(output,report)
+    writer=ReportWriter(output)
     def save():
-        tmp=output.with_suffix(output.suffix+".tmp")
-        with tmp.open("w") as file:
-            json.dump(report,file,indent=2)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(tmp,output)
-    save()
+        report["writer"]=writer.metrics()
+        writer.submit(report)
     p=None
     keep=False
     hmi_base=None
@@ -196,12 +240,14 @@ def run(args):
             next_keep=now+.5
         m.feed(p.read())
         if strict:
+            writer.check()
             check(not m.errors,"USB decode error")
             if m.status:check(not m.status["fault"],"Main fault "+str(m.status["fault"]))
             if m.metrics:
                 check(m.metrics["block_cycles"]<76800 and m.metrics["dma_lag"]<=1,"acquisition deadline/lag")
                 check(not any(m.metrics[k] for k in ("edge_errors","tx_errors","dropped")),"Main acquisition error")
-            if m.usb:check(not m.usb["drops"],"USB drop")
+            if m.usb:check(not m.usb["drops"] and not m.usb_drop_max,"USB drop")
+            if args.e28 and m.usb_flow:check(not m.usb_flow["dropped"],"USB drop (HMI FIFO)")
             if hmi_base is not None:
                 d=hmi_dma_delta(m.hmi_dma,hmi_base)
                 check(not any(d[k] for k in HMI_DMA_ERRORS),"HMI RX regression: "+str(d))
@@ -217,7 +263,7 @@ def run(args):
         stamp=m.at.get(33,0)
         p.send(line)
         wait(lambda:m.bench and m.at.get(33,0)>stamp and m.bench["serial"]!=prev and m.bench["op"]==op,5,line)
-        check(m.bench["result"]==expected,"unexpected HMI command result: "+line)
+        check(m.bench["result"]==expected,"unexpected HMI command result: "+line+(" ("+blocker_text(m.bench["denied"])+")" if op==START and args.e28 else ""))
     def set_profile(f,w,running):
         prior=m.status["configured"]
         same=bool(m.tele and m.tele["freq"]==f and m.tele["width"]==w and m.tele["accepted"])
@@ -264,13 +310,14 @@ def run(args):
         raise ValueError("USB stream silent after 3 startup attempts")
     try:
         start_stream()
-        if args.e27:
+        if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==0x02010b,"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x020008 if args.e27 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
             if args.idle_seconds:
@@ -305,8 +352,15 @@ def run(args):
         else:check(m.diag["version"]==0x020005 and m.diag["caps"]&16,"Main E24 required")
         if args.fresh_main:
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
+        if args.e28:
+            # Wait for transient Main command/NV readiness, but never bypass UI gates.
+            wait(lambda:m.usb_flow is not None and time.monotonic()-m.at.get(40,0)<2,3,"E28 USB flow status")
+            check(not m.usb_flow["blockers"]&3,"bench precondition: "+blocker_text(m.usb_flow["blockers"]))
+            deadline=time.monotonic()+5
+            while m.usb_flow["blockers"] and time.monotonic()<deadline:pump()
+            check(not m.usb_flow["blockers"],"bench precondition: "+blocker_text(m.usb_flow["blockers"]))
         command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -427,7 +481,10 @@ def run(args):
         if p is not None:
             try:p.close()
             except OSError:pass
-        save()
+        if report["result"]=="FAIL":
+            report["failure_class"]=classify_failure(report["first_failure"],report["final"],report.get("error",""))
+        report["writer"]=writer.metrics()
+        writer.finish(report)
         print("Report:",output,flush=True)
     return 0 if report["result"]=="PASS" else 1
 
@@ -440,6 +497,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e28",action="store_true",help="Require HMI E28 / Main E27 and USB diagnostics")
     ap.add_argument("--e27",action="store_true",help="Require E27 pair and monitor detailed HMI DMA counters")
     ap.add_argument("--e26",action="store_true",help="Require E26 debug pair")
     ap.add_argument("--fresh-main",action="store_true",help="Require freshly reset Main, zero pulses before arm")
@@ -452,8 +510,8 @@ if __name__=="__main__":
     args=ap.parse_args()
     if args.self_test:self_test()
     else:
-        if args.idle_seconds and (not args.e27 or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 and >=10 seconds, no other test mode")
-        if args.read_limits or args.e26 or args.e27:args.e25=True
+        if args.idle_seconds and (not (args.e27 or args.e28) or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 or --e28 and >=10 seconds, no other test mode")
+        if args.read_limits or args.e26 or args.e27 or args.e28:args.e25=True
         if not args.hv_isolated:ap.error("physical HV isolation confirmation required")
         if args.diagnostic_seconds<5:ap.error("minimum diagnostic window 5 seconds")
         if args.rehearsal:

@@ -82,6 +82,11 @@ jobs:
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e27_dma.c -o "$RUNNER_TEMP/test-e27"
           "$RUNNER_TEMP/test-e27"
+      - name: E28 usb regression
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e28_usb.c -o "$RUNNER_TEMP/test-e28"
+          "$RUNNER_TEMP/test-e28"
+          python3 tests/test_e28_report.py
       - name: Install pinned Arm GNU Toolchain
         shell: bash
         run: |

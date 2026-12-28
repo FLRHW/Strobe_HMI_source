@@ -261,14 +261,9 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         return r;
     }
     if(row==0){
-        if(hmi_set_page(page)){
-            put(&r,0,"SET");
-            put(&r,HMI_DIAG_VALUE_END-3u,page==HMI_SETTINGS?"1/3":page==HMI_LIMIT_SET?"2/3":"3/3");
-            return r;
-        }
         static const char *const dt[]={"DIAG OVERVIEW","HMI UART ERRORS","HMI FRAME COUNTS","MAIN LINK COUNTS","FIRMWARE / LINK","LAST DISARM"};
         static const char *const mt[]={"PULSE MEASUREMENTS","ENERGY ESTIMATES","SUPPLY MEASUREMENTS"};
-        const char *title=page==HMI_DIAG?dt[diag_tab]:page==HMI_MEAS?mt[meas_tab]:page==HMI_HOME?"1 kV STROBE":"SETTINGS";
+        const char *title=page==HMI_DIAG?dt[diag_tab]:page==HMI_MEAS?mt[meas_tab]:page==HMI_HOME?"1 kV STROBE":page==HMI_LIMIT_SET?"LIMIT SETTINGS":"SETTINGS";
         put(&r,(UI_COLS-strlen(title))/2u,title);return r;
     }
     if(page==HMI_HOME){
@@ -567,7 +562,21 @@ bool hmi_screen_service(HmiPage page, const HmiParameters *p,
         }
         UiRow r = row_for(page,row,p,m,link,t,enc,diag,diag_tab,meas_tab,request_id,now);
         uint16_t top=0,height=HMI_SET_HEIGHT;
-        if((page==HMI_DIAG&&row==1)||(hmi_set_page(page)&&row==0)){
+        if(hmi_set_page(page)&&row==0){
+            if(settings_half||(pending&bit)||cache[row].color!=r.color||memcmp(cache[row].text,r.text,UI_COLS)){
+                if(!settings_half){
+                    cache[row]=r;ILI9341_DrawStringD(UI_X,UI_Y,r.text,r.color,UI_BG);
+                    settings_half=true;cursor=row;
+                }else{
+                    ILI9341_DrawStringD(UI_X+CHARWIDTH*(HMI_DIAG_VALUE_END-3u),UI_Y+UI_PITCH,
+                        page==HMI_SETTINGS?"1/3":page==HMI_LIMIT_SET?"2/3":"3/3",UI_SETPOINT,UI_BG);
+                    settings_half=false;pending&=(uint16_t)~bit;
+                }
+                break;
+            }
+            continue;
+        }
+        if(page==HMI_DIAG&&row==1){
             if(settings_half||(pending&bit)||cache[row].color!=r.color||memcmp(cache[row].text,r.text,UI_COLS)){
                 if(!settings_half){
                     cache[row]=r;

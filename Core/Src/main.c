@@ -14,6 +14,7 @@ extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u
 #include "e05b_dma.h"
 
+#define E06_FIFO_N 4096u
 #include "e06_buffer.h"
 #pragma GCC pop_options
 
@@ -30,6 +31,7 @@ extern void e11_app_adopt_cap(uint32_t cap);
 #include "e22_bench.h"
 extern E22Command CDC_TakeE22Command(bool *keep);
 extern bool e22_app_ready(void);
+extern uint32_t e28_ui_blockers(void);
 extern bool e22_app_set(uint32_t f,uint32_t w);
 static bool e22_active,e22_report_pending;
 static uint8_t e24_arm_stage;
@@ -65,6 +67,7 @@ static E07Tuple requested;
 static uint8_t txbuf[SW_MAX_WIRE];
 uint32_t e10_ui_state=E10_WAIT,e10_ui_raw[3],e10_ui_raw_valid,e10_ui_raw_ms,e10_ui_last_status;
 static uint32_t ctl_op,poll_last;
+static uint32_t usb_stall_max,usb_backlog_since,usb_stall_active;
 E25Settings e25_saved,e25_wanted;
 uint32_t e25_ui[12];
 bool e25_pending,e25_rejected;
@@ -88,15 +91,18 @@ void hmi_link_rx_irq(void){link_rx_handle_irq();}
  * UserTxBufferFS is copied by CDC_Transmit_FS; count acceptance, not host delivery. */
 static void usb_service(uint32_t force){
     static uint32_t last_try;uint32_t now=miliseconds,n=e06_used(&usbq);
-    if(!n||now-last_try<1u)return;
+    if(!n){usb_stall_active=0;return;}
+    if(!usb_stall_active){usb_stall_active=1;usb_backlog_since=now;}
+    uint32_t stall=now-usb_backlog_since;if(stall>usb_stall_max)usb_stall_max=stall;
+    if(now-last_try<1u)return;
     if(!force&&n<512u&&now-last_try<5u)return;
     last_try=now;n=e06_contiguous(&usbq);if(n>512u)n=512u;
     uint8_t st=CDC_Transmit_FS(usbq.buf+(usbq.tail&(E06_FIFO_N-1u)),(uint16_t)n);
-    if(st==USBD_OK)e06_consume(&usbq,n);
+    if(st==USBD_OK){e06_consume(&usbq,n);usb_backlog_since=now;usb_stall_active=e06_used(&usbq)!=0;}
     else if(st==USBD_BUSY)++usb_busy;
     else ++usb_fail;
 }
-static void usb_forward(const uint8_t *p,uint32_t n){if(stream)(void)e06_offer(&usbq,p,n);}
+static void usb_forward(const uint8_t *p,uint32_t n){if(stream){if(e06_used(&usbq)>=512u)usb_service(1);(void)e06_offer(&usbq,p,n);if(e06_used(&usbq)>=512u)usb_service(1);}}
 static void note_recovery(uint8_t reason){
     if(connected){++link_diag.local[D_LOSS];++link_diag.peer_changes;}
     if(e10_ui_state>=E10_ARMED&&e10_ui_state<=E10_STOPPING)link_diag.hmi_reason=reason;
@@ -137,20 +143,29 @@ bool e25_app_config(E25Settings x,uint32_t now){
 void e25_app_ack(void){
     if(e25_fresh(miliseconds)&&!e25_pending&&!command_op)issue_command(E25_ACK,E25_ALL,0);
 }
+#ifdef DEBUG
+static uint32_t e28_start_blockers(void){
+    return e28_ui_blockers()|(e22_active?4u:0u)|(!stream?8u:0u)|
+        (!connected?16u:0u)|(paused?32u:0u)|(!nv_seen?64u:0u)|
+        (cal_busy||e15_ui_cal_open?128u:0u)|(e10_ui_state!=E10_INHIBITED?256u:0u)|
+        (command_op?512u:0u)|((uint32_t)(miliseconds-e10_ui_last_status)>=500u?1024u:0u);
+}
+static uint32_t e28_start_denied;
+#endif
 static void usb_commands(void){
     uint32_t epoch;uint8_t standard=CDC_TakeUsbRequests(&epoch);
     if(epoch!=usb_epoch){
 #ifdef DEBUG
         if(e22_active)new_session();
 #endif
-        stream=0;usb_epoch=epoch;usbq=(E06Fifo){0};}
+        stream=0;usb_epoch=epoch;e06_reset(&usbq);}
     if(standard&128u){
 #ifdef DEBUG
         if(e22_active)new_session();
 #endif
         stream=0;
     }
-    if((standard&64u)&&!stream){usbq=(E06Fifo){0};usb_seq=usb_fail=usb_busy=0;stream=1;usb_hello=1;usb_due=miliseconds;}
+    if((standard&64u)&&!stream){e06_reset(&usbq);usb_seq=usb_fail=usb_busy=usb_stall_max=usb_stall_active=0;stream=1;usb_hello=1;usb_due=miliseconds;}
 #ifdef DEBUG
     bool keep;E22Command bc=CDC_TakeE22Command(&keep);
     /* Expiry is evaluated before accepting a newly arrived heartbeat. */
@@ -161,11 +176,12 @@ static void usb_commands(void){
         if(bc.op==E22_END){
             if(e22_active)new_session();
             e22_result=E10_OK;
-        }else if(bc.op==E22_START&&!e22_active&&stream&&connected&&!paused&&nv_seen&&
-                 !cal_busy&&!e15_ui_cal_open&&e10_ui_state==E10_INHIBITED&&!command_op&&
-                 (uint32_t)(miliseconds-e10_ui_last_status)<500u&&e22_app_ready()){
+        }else if(bc.op==E22_START){
+            e28_start_denied=e28_start_blockers();
+            if(!e28_start_denied){
             e24_arm_stage=0;e22_active=true;e22_stamp=miliseconds;e22_result=E10_OK;
             uint32_t ui[4];e07_app_settings(ui);e22_freq=ui[1];e22_width=ui[0];
+            }
          }else if(bc.op==E24_AUTO_ARM&&e22_active&&!e24_arm_stage&&e22_app_ready()&&
                  !local_op&&!e15_ui_cal_open&&
                  (uint32_t)(miliseconds-e10_ui_last_status)<500u&&
@@ -230,7 +246,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010bu,e24_arm_stage,0,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010cu,e24_arm_stage,e28_start_denied,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
@@ -238,11 +254,25 @@ static void usb_report(void){
 #endif
     /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010bu);
+        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010cu);
         uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
             link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
             link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
         for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,rx[i]);
+        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+        if(n)(void)e06_offer(&usbq,b,n-1u);
+    }
+    if(e06_used(&usbq)<=E06_FIFO_N-128u){
+        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010cu);
+        uint32_t flow[]={E06_FIFO_N,e06_used(&usbq),usbq.peak,usbq.offered_frames,
+            usbq.dropped_frames,usbq.dropped_bytes,usbq.accepted_bytes,usb_busy,usb_fail,usb_stall_max,
+#ifdef DEBUG
+            e28_start_blockers(),e28_start_denied
+#else
+            UINT32_MAX,UINT32_MAX
+#endif
+        };
+        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,flow[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n)(void)e06_offer(&usbq,b,n-1u);
     }

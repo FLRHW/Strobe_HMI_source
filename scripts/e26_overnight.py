@@ -113,7 +113,7 @@ def run(args):
     manifest = folder / "summary.json"
     report = dict(result="RUNNING", started=stamp(), profiles=[], requested_profiles=args.profiles,
                   retries=args.retries, seconds_per_profile=args.seconds_per_profile,
-                  port=args.port, reset_backend=args.programmer, swd_khz=args.swd_khz, e27=args.e27)
+                  port=args.port, reset_backend=args.programmer, swd_khz=args.swd_khz, e27=args.e27,e28=args.e28)
     def checkpoint(results):
         report["profiles"] = results
         durable_json(manifest, report)
@@ -134,7 +134,7 @@ def run(args):
     def attempt(profile, index, fresh):
         path = folder / f"p{profile:02}-a{index}.json"
         log = path.with_suffix(".log")
-        argv = [sys.executable, "-u", str(WORKER), "--e27" if args.e27 else "--e26", "--hv-isolated",
+        argv = [sys.executable, "-u", str(WORKER), "--e28" if args.e28 else "--e27" if args.e27 else "--e26", "--hv-isolated",
                 "--port", args.port, "--profiles", str(profile),
                 "--seconds-per-profile", str(args.seconds_per_profile),
                 "--diagnostic-seconds", str(args.diagnostic_seconds), "--out", str(path)]
@@ -149,7 +149,7 @@ def run(args):
         detail = read_report(path)
         passed = classify(result, detail)
         outcome = dict(result="PASS" if passed else "FAIL", child=result,
-                       report=path.name, log=log.name, report_present=detail is not None,
+                       report=path.name, log=log.name, report_present=detail is not None, failure_class=(detail or {}).get("failure_class"),
                        error=None if passed else ((detail or {}).get("error") or "Worker failed or timed out"))
         print(f"  {outcome['result']}: {outcome['error'] or 'completed'}", flush=True)
         return outcome
@@ -172,6 +172,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", required=True, help="stable /dev/serial/by-id/ path")
     ap.add_argument("--programmer", default="STM32_Programmer_CLI", help="CubeProgrammer CLI executable")
+    ap.add_argument("--e28",action="store_true",help="Require E28 HMI and E27 Main")
     ap.add_argument("--e27",action="store_true",help="Require E27 firmware and HMI DMA diagnostics")
     ap.add_argument("--swd-khz",type=int,default=1000,help="SWD clock in kHz; Main NRST must be wired")
     ap.add_argument("--hv-isolated", action="store_true")

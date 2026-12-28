@@ -75,7 +75,7 @@ class BenchMonitor(Monitor):
         if boot == USB and typ == 0x34:
             v = struct.unpack("<16I",p)
             if v[:2] == (MAGIC,39):
-                self.hmi_dma=dict(zip("te empty both phase snapshot ring crc frame type loss gaps timeout".split(),v[4:]),uptime=uptime,peer=v[2])
+                self.hmi_dma=dict(zip("te empty both phase snapshot ring crc frame type loss gaps timeout".split(),v[4:]),uptime=uptime,peer=v[2],version=v[3])
                 self.at[39]=time.monotonic()
             if v[:2] == (MAGIC,33):
                 self.bench = dict(zip("active serial op result freq width age".split(),v[4:11]))
@@ -148,8 +148,8 @@ def self_test():
     check(m.buf==b"unframed","no resync after startup")
     m.frame(0x34,104,102,MAIN,struct.pack("<16I",MAGIC,37,7,3,20000,500,3,1,1,1,0,0,0,1,0,0))
     check(m.limits["energy_mj"]==20000 and m.limits["trip"]==1 and m.limits["slots"]==3,"E25 status decode")
-    m.frame(0x34,2,100,USB,struct.pack("<16I",MAGIC,39,7,2,*range(12)))
-    check(m.hmi_dma["te"]==0 and m.hmi_dma["empty"]==1 and m.hmi_dma["timeout"]==11,"E27 DMA status decode")
+    m.frame(0x34,2,100,USB,struct.pack("<16I",MAGIC,39,7,0x02010b,*range(12)))
+    check(m.hmi_dma["version"]==0x02010b and m.hmi_dma["te"]==0 and m.hmi_dma["empty"]==1 and m.hmi_dma["timeout"]==11,"E27 DMA status decode")
     before=dict(m.hmi_dma);m.hmi_dma["empty"]+=3
     check(hmi_dma_delta(m.hmi_dma,before)["empty"]==3 and not any(hmi_dma_delta(m.hmi_dma,before)[k] for k in HMI_DMA_ERRORS),"benign empty IRQ")
     m.hmi_dma["phase"]+=1
@@ -267,14 +267,14 @@ def run(args):
         if args.e27:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            wait(lambda:m.bench and time.monotonic()-m.at.get(33,0)<2,5,"E27 HMI version")
-            check(m.bench["version"]==0x02010b,"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==0x02010b,"Matching HMI firmware required")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
             check(m.diag["version"]==(0x020008 if args.e27 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
             if args.idle_seconds:
+                main_base=counter_baseline()
                 report["idle_baseline"]=m.snapshot()
                 save()
                 start=time.monotonic()
@@ -286,10 +286,12 @@ def run(args):
                     now=time.monotonic()
                     check(now-m.at.get(16,0)<1 and now-m.at.get(29,0)<3,"stale Main telemetry")
                     check(m.status["state"]==1 and m.status["pin_low"] and m.status["pulses"]==count and m.status["peer"]==peer,"idle state changed")
+                    delta(m.diag,main_base,{})
                     if now>=next_sample:
                         event("idle sample",elapsed=round(now-start,1),snapshot=m.snapshot())
                         print("Idle:",round(now-start),"s",hmi_dma_delta(m.hmi_dma,hmi_base),flush=True)
                         next_sample=now+10
+                delta(counter_baseline(),main_base,{})
                 report["idle_delta"]=hmi_dma_delta(m.hmi_dma,hmi_base)
                 report["result"]="PASS"
                 return 0

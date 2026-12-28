@@ -1,3 +1,7 @@
+## E30 target CI passed — 2026-12-28
+
+Exact source commit `358dbe3eaecdbd9281c8a8530ebed2a7becddd1f`, [Actions 52345557561](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/52345557561): all native regressions, pinned Arm target compile/link and memory checks PASS, zero compiler/linker warnings. Linker FLASH 61,220 / 63,488 B (2,268 B free); static RAM 27,952 / 32,768 B (4,816 B free) (not runtime peak stack). Main has only 476 B flash remaining, prioritize size reduction before significant additional code. E30 paired logic-only flash candidate ready for tests in E30_TEST.md; physical acquisition deadline/cutoff and displayed peaks remain unvalidated. Intermittent energy/power invalidity has diagnostic instrumentation, not proven fixed. No HV release. Overnight deferred.
+
 ## E30 source candidate — 2026-12-28
 
 E30 source changes implemented on this branch, see [E30_TEST.md](E30_TEST.md) for decisions, migration, validation and limitations. HMI 2.1.14 / Main 2.0.10, paired logic-only candidate. Local native tests passed, target CI pending and physical E30 unvalidated. No HV release. Previous E29 backlog below is superseded by implemented E30 details; overnight deferred.

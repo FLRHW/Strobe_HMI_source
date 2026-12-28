@@ -3,7 +3,7 @@
 
 #include "hmi_parameters.h"
 
-typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM, HMI_VCAL, HMI_ICAL, HMI_REVIEW, HMI_LIMITS, HMI_TOUCH_CAL, HMI_LIMIT_SET, HMI_LIMIT_REACTIONS /* reserved collector page */ } HmiPage;
+typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM, HMI_VCAL, HMI_ICAL, HMI_REVIEW, HMI_LIMITS, HMI_TOUCH_CAL, HMI_LIMIT_SET, HMI_LIMIT_REACTIONS } HmiPage;
 typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HOLD_MS 1000u
 #define HMI_BUTTON_DEBOUNCE_MS 30u
@@ -22,7 +22,7 @@ static inline bool hmi_set_button_hit(uint16_t x,uint16_t y,uint16_t top){
            y>=top && y<top+HMI_SET_HEIGHT;
 }
 
-/* Three SET pages; page 3 remains reserved for collector settings.
+/* Three SET pages; page 3 holds collector settings.
  * Page 1 and 2 have identical four-button geometry. */
 static inline bool hmi_set_page(HmiPage p){
     return p==HMI_SETTINGS||p==HMI_LIMIT_SET||p==HMI_LIMIT_REACTIONS;
@@ -31,7 +31,7 @@ static inline HmiPage hmi_set_next_page(HmiPage p){
     return p==HMI_SETTINGS?HMI_LIMIT_SET:p==HMI_LIMIT_SET?HMI_LIMIT_REACTIONS:HMI_SETTINGS;
 }
 static inline unsigned hmi_set_count(HmiPage p){
-    return p==HMI_SETTINGS||p==HMI_LIMIT_SET?4u:0u;
+    return p==HMI_SETTINGS||p==HMI_LIMIT_SET?4u:p==HMI_LIMIT_REACTIONS?3u:0u;
 }
 static inline bool hmi_set_next_hit(HmiPage p,uint16_t x,uint16_t y){
     if(!hmi_set_page(p)||x>=240u||y>=320u)return false;
@@ -247,6 +247,9 @@ static inline uint8_t hmi_digit_column(uint8_t digit, uint8_t fraction)
 #define HMI_ICAL_CHANNEL (PARAMS+3u)
 #define HMI_ENERGY_LIMIT_CHANNEL (PARAMS+4u)
 #define HMI_POWER_LIMIT_CHANNEL (PARAMS+5u)
+#define HMI_COL_LIMIT_CHANNEL (PARAMS+6u)
+#define HMI_COL_BLANK_CHANNEL (PARAMS+7u)
+static inline bool hmi_limit_channel(uint8_t ch){return ch>=HMI_ENERGY_LIMIT_CHANNEL&&ch<=HMI_COL_BLANK_CHANNEL;}
 #define HMI_CAP_CHANNEL (PARAMS+1u) /* separate from three physical encoders */
 #define HMI_CAP_Y (HMI_LOCK_Y+HMI_SET_PITCH)
 #define HMI_CAP_END (HMI_CAP_Y+HMI_SET_HEIGHT)
@@ -263,7 +266,7 @@ typedef struct {
 
 static inline uint8_t hmi_keypad_fraction(const HmiKeypad *k)
 {
-    return (k->channel == HMI_VCAL_CHANNEL || k->channel == HMI_ICAL_CHANNEL || k->channel == HMI_ENERGY_LIMIT_CHANNEL || k->channel == HMI_POWER_LIMIT_CHANNEL) ? 1u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
+    return (k->channel == HMI_VCAL_CHANNEL || k->channel == HMI_ICAL_CHANNEL || k->channel == HMI_ENERGY_LIMIT_CHANNEL || k->channel == HMI_POWER_LIMIT_CHANNEL || k->channel == HMI_COL_LIMIT_CHANNEL) ? 1u : k->channel == PERIOD ? (k->width_ms ? 3u : 0u) :
         k->channel == FREQUENCY ? 2u : 0u;
 }
 #define HMI_HOME_HIT_TOP 37u
@@ -320,9 +323,10 @@ static inline bool hmi_keypad_open(HmiKeypad *k, const HmiParameters *p, uint8_t
     return true;
 }
 static inline bool hmi_limit_keypad_open(HmiKeypad *k,uint8_t ch,uint32_t value){
-    if((ch!=HMI_ENERGY_LIMIT_CHANNEL&&ch!=HMI_POWER_LIMIT_CHANNEL)||value>99990u)return false;
-    *k=(HmiKeypad){.channel=ch,.maximum=99990u,.focus=12,.replace_first=true};
-    char field[13];hmi_ui_number(field,value,5,1,true,-1);
+    uint32_t max=ch==HMI_COL_LIMIT_CHANNEL?10000u:ch==HMI_COL_BLANK_CHANNEL?999999u:99990u;
+    if(!hmi_limit_channel(ch)||value>max)return false;
+    *k=(HmiKeypad){.channel=ch,.maximum=max,.focus=12,.replace_first=true};
+    char field[13];hmi_ui_number(field,value,ch==HMI_COL_BLANK_CHANNEL?6:5,hmi_keypad_fraction(k),true,-1);
     uint8_t i=0;while(field[i]==' ')++i;
     while(field[i])k->draft[k->length++]=field[i++];
     return true;
@@ -357,7 +361,7 @@ static inline void hmi_keypad_input(HmiKeypad *k, uint8_t key)
 }
 static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
 {
-    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL && k->channel != HMI_VCAL_CHANNEL && k->channel != HMI_ICAL_CHANNEL && k->channel != HMI_ENERGY_LIMIT_CHANNEL && k->channel != HMI_POWER_LIMIT_CHANNEL) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
+    if ((k->channel >= PARAMS && k->channel != HMI_CAP_CHANNEL && k->channel != HMI_VCAL_CHANNEL && k->channel != HMI_ICAL_CHANNEL && !hmi_limit_channel(k->channel)) || !k->length || k->length > HMI_KEYPAD_MAX) return false;
     uint8_t frac = hmi_keypad_fraction(k), after = 0;
     uint32_t n = 0, max = k->maximum;
     bool dot = false, digits = false;
@@ -376,7 +380,7 @@ static inline bool hmi_keypad_value(const HmiKeypad *k, int32_t *value)
         n *= 10u;
         ++after;
     }
-    if (n < (k->channel==HMI_CAP_CHANNEL?SW_CAP_MIN:(k->channel==HMI_VCAL_CHANNEL||k->channel==HMI_ICAL_CHANNEL||k->channel==HMI_ENERGY_LIMIT_CHANNEL||k->channel==HMI_POWER_LIMIT_CHANNEL)?0u:(uint32_t)hmi_parameter_min(k->channel)) || n > max) return false;
+    if (n < (k->channel==HMI_CAP_CHANNEL?SW_CAP_MIN:(k->channel==HMI_VCAL_CHANNEL||k->channel==HMI_ICAL_CHANNEL||hmi_limit_channel(k->channel))?0u:(uint32_t)hmi_parameter_min(k->channel)) || n > max) return false;
     *value = (int32_t)n;
     return true;
 }

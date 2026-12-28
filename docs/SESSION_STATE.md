@@ -1,3 +1,13 @@
+## E29 collector candidate — 2026-12-28
+
+E28 short supervisor rehearsal archive e26-rehearsal-123245.tar.gz: PASS; both profiles 4 and 5 passed 60 s on first attempt after corrected startup readiness; no retries required. Overnight remains deferred by operator, not a prerequisite for further development. E28 branches remain unchanged.
+
+E29 candidate paired versions Main 2.0.9 (caps 00FF), HMI 2.1.13; development branch dev2-check/e29. Collector threshold MAX COL ON 0–1000.0 V (0 OFF), COL BLANK 0–999999 us, independent WARN/DISARM. Main authoritative, persistent in 160-byte E26 journal snapshot without changing slot geometry; existing records decode with collector OFF/blank 0/WARN. **Do not downgrade Main after writing E29 journal data**: older decoders may select older compatible snapshots. Preserve calibration/capacitance and avoid mass erase. Both boards must be updated as a pair. No supply control added.
+
+WARN and DISARM are intended to truncate the active pulse if ADC2 collector rank exceeds the calibrated raw upper threshold after blanking; WARN preserves the scheduled next rising edge, DISARM inhibits further pulses until deliberate re-enable. This is an interrupt-based firmware path, not a dedicated hardware interlock. User explicitly chose to allow output with collector observation unavailable when configured blanking leaves insufficient pulse width, even with collector limit enabled. This planned exception produces UNKNOWN (not CLEAR) and retains historical latch. Unexpected invalid observation and enabled DISARM still inhibit. Missing or unsupported threshold calibration prevents arm. ADC period 2 us; candidate gate adds a 2 us acquisition guard and requires a further 4 us observation margin. Actual cutoff timing and edge/DMA interaction require scope validation on isolated logic-only setup. No HV authorization; release gate remains open until physical tests plus eventual endurance. No UI temporary placeholder messages.
+
+Native offline checks run locally: E29 threshold/window arithmetic and observation policy, legacy and extended journal round-trip, E25 policy, E26 interruption/rollover, E28 journal dump, USB monitor and supervisor startup/retry/report tests PASS. Full target CI and rendered HMI regression pending; do not flash candidate until both target builds and checks pass. Host tools support --e29, require all three stored limits OFF before automated normal arming. No HMI-only power cycle required.
+
 ## E28 PC startup fix CI — 2026-12-28
 
 CI run 52295350401, commit 5562a5dbca5f54ce394fff567e1a65a5c9f5efd5: all native (including startup race) and target build checks PASS. HMI/Main firmware versions unchanged, git pull only; hardware replay pending whenever convenient. Endurance deferred.

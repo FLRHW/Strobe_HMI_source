@@ -246,7 +246,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010cu,e24_arm_stage,e28_start_denied,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010du,e24_arm_stage,e28_start_denied,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
@@ -254,7 +254,7 @@ static void usb_report(void){
 #endif
     /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010cu);
+        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x02010du);
         uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
             link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
             link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
@@ -263,7 +263,7 @@ static void usb_report(void){
         if(n)(void)e06_offer(&usbq,b,n-1u);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010cu);
+        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x02010du);
         uint32_t flow[]={E06_FIFO_N,e06_used(&usbq),usbq.peak,usbq.offered_frames,
             usbq.dropped_frames,usbq.dropped_bytes,usbq.accepted_bytes,usb_busy,usb_fail,usb_stall_max,
 #ifdef DEBUG
@@ -330,7 +330,13 @@ static __attribute__((optimize("O2"))) void probe_service(void)
     if(!connected||command_op){
         uint32_t op=connected?command_op:E10_HELLO;
         e10_packet(p,op,session,command_id);
-        if(connected){sw_put32(p+16,command_arg);sw_put32(p+20,command_ref);}
+        if(connected){
+            sw_put32(p+16,command_arg);sw_put32(p+20,command_ref);
+            if(op==E25_CONFIG||op==E25_SYNC){
+                E25Settings x=op==E25_CONFIG?e25_wanted:e25_saved;
+                sw_put32(p+24,x.col_dv);sw_put32(p+28,x.blank_us);
+            }
+        }
         else hello_sent=1;
         type=SW_CONTROL;
     }else{
@@ -371,12 +377,14 @@ static void receive_frame(SWFrame *f)
             link_diag.stop_reason=(uint8_t)id;link_diag.stop_ms=sw_get32(p+56);link_diag.stop_pulses=sw_get32(p+60);
             link_diag.main_stamp=miliseconds;link_diag.main_valid=link_diag.main_reset_valid=true;
         }else if(op==E25_STATUS&&peer==session&&connected){
-            E25Settings x={sw_get32(p+16),sw_get32(p+20),sw_get32(p+24)};
-            uint32_t storage=sw_get32(p+28);
+            uint32_t pol=sw_get32(p+24),stored=sw_get32(p+28);
+            E25Settings x={sw_get32(p+16),sw_get32(p+20),pol&7u,pol>>3,stored>>2};
+            uint32_t storage=stored&3u;
             if(!e25_settings_valid(x)||(storage&~(E25_SAVE|E25_FULL)))return;
             if(!e25_equal(x,e25_saved))e25_synced=false;
             e25_saved=x;
             for(unsigned j=0;j<12u;++j)e25_ui[j]=sw_get32(p+16+4*j);
+            e25_ui[2]=x.policy;e25_ui[3]=storage;
             e25_seen=true;e25_stamp=miliseconds;
             if(e25_pending&&(((storage&E25_SAVE)&&e25_equal(x,e25_wanted))||session!=e25_sent_session)){
                 e25_rejected=!(storage&E25_SAVE)||!e25_equal(x,e25_wanted);

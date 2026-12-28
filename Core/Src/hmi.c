@@ -243,7 +243,7 @@ static void output_action(uint32_t now){
 static HmiPage key_back(void){
     return keypad.channel==HMI_VCAL_CHANNEL||keypad.channel==HMI_ICAL_CHANNEL?cal_return:
         keypad.channel==HMI_CAP_CHANNEL?HMI_SETTINGS:
-        keypad.channel==HMI_ENERGY_LIMIT_CHANNEL||keypad.channel==HMI_POWER_LIMIT_CHANNEL?HMI_LIMIT_SET:HMI_HOME;
+        keypad.channel>=HMI_COL_LIMIT_CHANNEL?HMI_LIMIT_REACTIONS:hmi_limit_channel(keypad.channel)?HMI_LIMIT_SET:HMI_HOME;
 }
 static void key_action(uint8_t key,uint32_t now){
     HmiPage back=key_back();
@@ -255,12 +255,14 @@ static void key_action(uint8_t key,uint32_t now){
                (dv==0||dv>=(e11_ui_mask==2u?10:100))){
                 e11_app_cal_request(4,e11_ui_mask,(uint32_t)dv*100u);change_page(back,now);
             }else {keypad.error=true;screen_ready=false;}
-        }else if(keypad.channel==HMI_ENERGY_LIMIT_CHANNEL||keypad.channel==HMI_POWER_LIMIT_CHANNEL){
+        }else if(hmi_limit_channel(keypad.channel)){
             int32_t v;E25Settings x=e25_saved;
             if(parameters.locked||!status_fresh(now)||!e25_editable(now)){change_page(back,now);return;}
             if(hmi_keypad_value(&keypad,&v)){
                 if(keypad.channel==HMI_ENERGY_LIMIT_CHANNEL)x.energy_mj=(uint32_t)v*100u;
-                else x.power_dw=(uint32_t)v;
+                else if(keypad.channel==HMI_POWER_LIMIT_CHANNEL)x.power_dw=(uint32_t)v;
+                else if(keypad.channel==HMI_COL_LIMIT_CHANNEL)x.col_dv=(uint32_t)v;
+                else x.blank_us=(uint32_t)v;
                 if(e25_app_config(x,now)){change_page(back,now);return;}
             }
             keypad.error=true;screen_ready=false;
@@ -313,8 +315,16 @@ static void set_next(uint32_t now){
     change_page(hmi_set_next_page(page),now);
 }
 static void limit_action(uint8_t b,uint32_t now){
-    if(page!=HMI_LIMIT_SET||parameters.locked||!status_fresh(now)||!e25_editable(now)||b>=4u)return;
+    if(parameters.locked||!status_fresh(now)||!e25_editable(now)||b>=hmi_set_count(page))return;
     E25Settings x=e25_saved;
+    if(page==HMI_LIMIT_REACTIONS){
+        if(!(link_diag.main_caps&128u))return;
+        if(b<2u){
+            if(hmi_limit_keypad_open(&keypad,b?HMI_COL_BLANK_CHANNEL:HMI_COL_LIMIT_CHANNEL,b?x.blank_us:x.col_dv))change_page(HMI_KEYPAD,now);
+        }else{x.policy^=4u;(void)e25_app_config(x,now);}
+        return;
+    }
+    if(page!=HMI_LIMIT_SET)return;
     if(b<2u){
         if(hmi_limit_keypad_open(&keypad,b?HMI_POWER_LIMIT_CHANNEL:HMI_ENERGY_LIMIT_CHANNEL,b?x.power_dw:x.energy_mj/100u))
             change_page(HMI_KEYPAD,now);

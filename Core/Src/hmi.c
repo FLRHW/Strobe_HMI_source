@@ -307,19 +307,18 @@ static void set_action(uint8_t b,uint32_t now){
     else if(b==2&&!parameters.locked&&link_diag.cap_editable&&status_fresh(now)&&e10_ui_state==1)change_page(HMI_CAL,now);
     else if(b==3&&(!link_status.recent||e10_ui_state==1)){change_page(HMI_TOUCH_CAL,now);hmi_touch_start(now);}
 }
-static bool set_page(HmiPage p){return p==HMI_SETTINGS||p==HMI_LIMIT_SET||p==HMI_LIMIT_REACTIONS;}
+static bool set_page(HmiPage p){return hmi_set_page(p);}
 static void set_next(uint32_t now){
-    change_page(page==HMI_SETTINGS?HMI_LIMIT_SET:page==HMI_LIMIT_SET?HMI_LIMIT_REACTIONS:HMI_SETTINGS,now);
+    change_page(hmi_set_next_page(page),now);
 }
 static void limit_action(uint8_t b,uint32_t now){
-    if(page==HMI_LIMIT_SET&&b==2){change_page(HMI_LIMIT_REACTIONS,now);return;}
-    if(parameters.locked||!status_fresh(now)||!e25_editable(now)||b>1)return;
+    if(page!=HMI_LIMIT_SET||parameters.locked||!status_fresh(now)||!e25_editable(now)||b>=4u)return;
     E25Settings x=e25_saved;
-    if(page==HMI_LIMIT_SET){
+    if(b<2u){
         if(hmi_limit_keypad_open(&keypad,b?HMI_POWER_LIMIT_CHANNEL:HMI_ENERGY_LIMIT_CHANNEL,b?x.power_dw:x.energy_mj/100u))
             change_page(HMI_KEYPAD,now);
-    }else if(page==HMI_LIMIT_REACTIONS){
-        x.policy^=1u<<b;(void)e25_app_config(x,now);
+    }else{
+        x.policy^=1u<<(b-2u);(void)e25_app_config(x,now);
     }
 }
 static void handle_touch(HmiTouchView touch,uint32_t now){
@@ -350,8 +349,8 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
         return;
     }
     if(set_page(page)){
-        if(y<48u||(y>=HMI_NAV_Y&&x>=120u&&x<180u)){set_next(now);return;}
-        unsigned n=page==HMI_SETTINGS?4u:page==HMI_LIMIT_SET?3u:2u;
+        if(hmi_set_next_hit(page,x,y)){set_next(now);return;}
+        unsigned n=hmi_set_count(page);
         for(uint8_t b=0;b<n;++b)if(hmi_set_button_hit(x,y,HMI_CAL_BUTTON_Y+b*HMI_SET_PITCH)){
             if(page==HMI_SETTINGS)set_action(b,now);else limit_action(b,now);
             return;
@@ -367,7 +366,7 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
     if(y>=HMI_NAV_Y&&x<240)change_page((HmiPage)(x/60u),now);
 }
 static uint8_t menu_count(void){
-    return page==HMI_SETTINGS?4:page==HMI_LIMIT_SET?3:page==HMI_LIMIT_REACTIONS?2:page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
+    return set_page(page)?hmi_set_count(page):page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
 }
 static void modal_back(uint32_t now){
     if(page==HMI_KEYPAD)change_page(key_back(),now);

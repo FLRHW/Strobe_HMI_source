@@ -230,12 +230,22 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010au,e24_arm_stage,0,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x02010bu,e24_arm_stage,0,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
     }
 #endif
+    /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
+    if(e06_used(&usbq)<=E06_FIFO_N-128u){
+        e10_packet(p,39u,session,++usb_seq);
+        uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
+            link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
+            link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
+        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,rx[i]);
+        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+        if(n)(void)e06_offer(&usbq,b,n-1u);
+    }
     usb_hello=0;usb_due=miliseconds+500u;
 }
 
@@ -428,11 +438,14 @@ static __attribute__((optimize("O2"))) void service(void)
     (void)link_rx_available();
     if(link_rx_hw_bad){++rx_bad;if(connected&&!paused&&!e20_recover(&rx_recovery,miliseconds,E20_UART,link_rx_hw_bad)){note_recovery(D_UART);new_session();}link_rx_hw_bad=0;}
     if(link_rx_dma_bad||link_rx_overruns||link_rx_snap_bad){
-        ++rx_bad;note_recovery(D_UART);link_diag.hw[HD_RX_DMA]+=link_rx_dma_bad;link_diag.hw[HD_RING]+=link_rx_overruns;link_rx_stop();link_rx_start();LL_GPIO_SetPinMode(GPIOB,LL_GPIO_PIN_6,LL_GPIO_MODE_ALTERNATE);
+        ++rx_bad;note_recovery(D_UART);link_diag.hw[HD_RING]+=link_rx_overruns;link_rx_stop();link_rx_start();LL_GPIO_SetPinMode(GPIOB,LL_GPIO_PIN_6,LL_GPIO_MODE_ALTERNATE);
         parser=(SWParser){0};main_peer=(SWPeer){0};if(!paused)new_session();
     }
     for(unsigned i=0;i<4;++i)link_diag.hw[i]=link_uart_flags[i];
     link_diag.hw[HD_TX_DMA]=tx_bad;
+    link_diag.hw[HD_RX_DMA]=link_dma_te;
+    link_diag.dma_empty=link_dma_empty;link_diag.dma_both=link_dma_both;
+    link_diag.dma_phase=link_dma_phase;link_diag.dma_snapshot=link_dma_snapshot;
     if(connected&&!paused&&(miliseconds-last_main_ms>1000u||miliseconds-e10_ui_last_status>1000u)){++link_diag.local[D_TIMEOUT];note_recovery(D_HEARTBEAT);new_session();}
     if(miliseconds-e10_ui_raw_ms>1000u){e10_ui_raw_valid=0;e11_ui_scale_mask=0;}
     if(miliseconds-e10_ui_last_status>1000u)e10_ui_state=E10_WAIT;

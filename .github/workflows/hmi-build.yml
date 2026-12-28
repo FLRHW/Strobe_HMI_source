@@ -78,6 +78,10 @@ jobs:
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e20_recovery.c -o "$RUNNER_TEMP/test-e20"
           "$RUNNER_TEMP/test-e20"
+      - name: E27 dma regression
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e27_dma.c -o "$RUNNER_TEMP/test-e27"
+          "$RUNNER_TEMP/test-e27"
       - name: Install pinned Arm GNU Toolchain
         shell: bash
         run: |

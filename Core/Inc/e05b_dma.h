@@ -2,6 +2,7 @@
  * HT/TC epochs prevent a modulo-only pointer from silently losing a lap. */
 #ifndef E05B_DMA_H
 #define E05B_DMA_H
+#include "e27_dma_epoch.h"
 #ifndef LINK_RX_N
 #define LINK_RX_N 1024u
 #endif
@@ -9,6 +10,9 @@
 _Static_assert(LINK_RX_N>=256u&&(LINK_RX_N&(LINK_RX_N-1u))==0u,"DMA ring power of 2");
 static volatile uint8_t link_rx_buf[LINK_RX_N];
 static volatile uint32_t link_rx_halves,link_rx_dma_bad;
+/* Lifetime counters survive link resets; only fatal latch/epoch reset. */
+static volatile uint32_t link_dma_te,link_dma_empty,link_dma_both,link_dma_phase;
+static uint32_t link_dma_snapshot;
 static uint32_t link_uart_flags[4];
 static uint32_t link_rx_tail,link_rx_overruns,link_rx_hw_bad,link_rx_snap_bad,link_rx_peak;
 static inline void link_rx_gpio(void){
@@ -48,10 +52,21 @@ static inline void link_rx_start(void){
     LL_DMA_EnableChannel(DMA1,LL_DMA_CHANNEL_4);LL_USART_EnableDMAReq_RX(USART1);
 }
 static inline void link_rx_handle_irq(void){
-    uint32_t ht=LL_DMA_IsActiveFlag_HT4(DMA1),tc=LL_DMA_IsActiveFlag_TC4(DMA1);
-    if(LL_DMA_IsActiveFlag_TE4(DMA1)||ht==tc||((link_rx_halves&1u)?!tc:!ht))++link_rx_dma_bad;
-    else ++link_rx_halves;
-    LL_DMA_ClearFlag_GI4(DMA1);
+    /* Read flags once. Clearing GIF would also clear any event which
+     * appeared after the snapshot. Clear only observed HT/TC/TE flags. */
+    uint32_t observed=DMA1->ISR&(DMA_ISR_HTIF4|DMA_ISR_TCIF4|DMA_ISR_TEIF4);
+    uint32_t f=((observed&DMA_ISR_HTIF4)?E27_HT:0u)|
+               ((observed&DMA_ISR_TCIF4)?E27_TC:0u)|
+               ((observed&DMA_ISR_TEIF4)?E27_TE:0u);
+    if(observed)DMA1->IFCR=observed;
+    __DSB(); /* ensure peripheral flag clear completes before exception exit */
+    switch(e27_dma_classify(f,link_rx_halves)){
+    case E27_DMA_ADVANCE:++link_rx_halves;break;
+    case E27_DMA_EMPTY:++link_dma_empty;break;
+    case E27_DMA_TE:++link_dma_te;++link_rx_dma_bad;break;
+    case E27_DMA_BOTH:++link_dma_both;++link_rx_dma_bad;break;
+    case E27_DMA_PHASE:++link_dma_phase;++link_rx_dma_bad;break;
+    }
 }
 static inline uint32_t link_rx_available(void){
     if(LL_USART_IsActiveFlag_ORE(USART1)||LL_USART_IsActiveFlag_FE(USART1)||
@@ -75,7 +90,8 @@ static inline uint32_t link_rx_available(void){
         if(n>link_rx_peak)link_rx_peak=n;
         return n;
     }
-    ++link_rx_snap_bad;return 0;
+    ++link_rx_snap_bad;++link_dma_snapshot;return 0;
 }
 static inline uint8_t link_rx_byte(void){uint8_t b=link_rx_buf[link_rx_tail&(LINK_RX_N-1u)];++link_rx_tail;return b;}
 #endif
+

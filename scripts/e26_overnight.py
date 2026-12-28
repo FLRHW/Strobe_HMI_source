@@ -113,7 +113,7 @@ def run(args):
     manifest = folder / "summary.json"
     report = dict(result="RUNNING", started=stamp(), profiles=[], requested_profiles=args.profiles,
                   retries=args.retries, seconds_per_profile=args.seconds_per_profile,
-                  port=args.port, reset_backend=args.programmer)
+                  port=args.port, reset_backend=args.programmer, swd_khz=args.swd_khz, e27=args.e27)
     def checkpoint(results):
         report["profiles"] = results
         durable_json(manifest, report)
@@ -125,7 +125,7 @@ def run(args):
         time.sleep(3)
         log = folder / f"p{profile:02}-a{index}-reset.log"
         print(f"Profile {profile}, attempt {index}: resetting Main", flush=True)
-        argv = [args.programmer, "-c", "port=SWD", "mode=UR", "reset=HWrst", "-hardRst"]
+        argv = [args.programmer, "-c", "port=SWD", "mode=UR", "reset=HWrst", f"freq={args.swd_khz}", "-hardRst"]
         try:
             r = run_process(argv, log, 30, grace=5)
             return dict(ok=r["code"] == 0 and not r["timeout"], log=log.name, **r)
@@ -134,7 +134,7 @@ def run(args):
     def attempt(profile, index, fresh):
         path = folder / f"p{profile:02}-a{index}.json"
         log = path.with_suffix(".log")
-        argv = [sys.executable, "-u", str(WORKER), "--e26", "--hv-isolated",
+        argv = [sys.executable, "-u", str(WORKER), "--e27" if args.e27 else "--e26", "--hv-isolated",
                 "--port", args.port, "--profiles", str(profile),
                 "--seconds-per-profile", str(args.seconds_per_profile),
                 "--diagnostic-seconds", str(args.diagnostic_seconds), "--out", str(path)]
@@ -150,7 +150,7 @@ def run(args):
         passed = classify(result, detail)
         outcome = dict(result="PASS" if passed else "FAIL", child=result,
                        report=path.name, log=log.name, report_present=detail is not None,
-                       error=None if passed else (detail or {}).get("error", "Worker failed or timed out"))
+                       error=None if passed else ((detail or {}).get("error") or "Worker failed or timed out"))
         print(f"  {outcome['result']}: {outcome['error'] or 'completed'}", flush=True)
         return outcome
     try:
@@ -172,6 +172,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", required=True, help="stable /dev/serial/by-id/ path")
     ap.add_argument("--programmer", default="STM32_Programmer_CLI", help="CubeProgrammer CLI executable")
+    ap.add_argument("--e27",action="store_true",help="Require E27 firmware and HMI DMA diagnostics")
+    ap.add_argument("--swd-khz",type=int,default=1000,help="SWD clock in kHz; Main NRST must be wired")
     ap.add_argument("--hv-isolated", action="store_true")
     ap.add_argument("--main-stlink", action="store_true", help="confirm ST-LINK wired to Main including NRST")
     ap.add_argument("--profiles", type=lambda x:[int(i) for i in x.split(",")], default=PROFILES)
@@ -190,7 +192,7 @@ def main():
         args.profiles=[4,5,1,2,3,6,7,8]
     if (not args.profiles or len(set(args.profiles))!=len(args.profiles)
         or any(i not in PROFILES for i in args.profiles) or args.seconds_per_profile<60
-        or args.diagnostic_seconds<5 or not 1<=args.retries<=5):
+        or args.diagnostic_seconds<5 or not 1<=args.retries<=5 or not 50<=args.swd_khz<=4000):
         ap.error("invalid profile/duration/retry arguments")
     def stop(signum,frame):
         raise KeyboardInterrupt(f"signal {signum}")

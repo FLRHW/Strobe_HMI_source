@@ -46,6 +46,7 @@ class BenchMonitor(Monitor):
         self.wave_gaps = 0
         self.edge_fault = None
         self.limits = None
+        self.hmi_dma = None
         self.diagnostic = False
         self.stream_errors = 0
         self.usb_bytes = 0
@@ -73,6 +74,9 @@ class BenchMonitor(Monitor):
     def frame(self, typ, seq, uptime, boot, p):
         if boot == USB and typ == 0x34:
             v = struct.unpack("<16I",p)
+            if v[:2] == (MAGIC,39):
+                self.hmi_dma=dict(zip("te empty both phase snapshot ring crc frame type loss gaps timeout".split(),v[4:]),uptime=uptime,peer=v[2])
+                self.at[39]=time.monotonic()
             if v[:2] == (MAGIC,33):
                 self.bench = dict(zip("active serial op result freq width age".split(),v[4:11]))
                 self.bench["version"],self.bench["arm_stage"]=v[11:13]
@@ -101,8 +105,15 @@ class BenchMonitor(Monitor):
             self.tele["measured_freq"]=struct.unpack_from("<I",p,100)[0] if valid&(1<<12) else None
 
     def snapshot(self):
-        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits)
+        return dict(super().snapshot(),bench=self.bench,wave_gaps=self.wave_gaps,edge_fault=self.edge_fault,stream_errors=self.stream_errors,usb_bytes=self.usb_bytes,limits=self.limits,hmi_dma=self.hmi_dma)
 
+
+HMI_DMA_ERRORS=("te","both","phase","snapshot","ring","crc","frame","type","loss","gaps","timeout")
+
+def hmi_dma_delta(now, old):
+    check(now is not None and old is not None,"missing HMI DMA diagnostic")
+    check(((now["uptime"]-old["uptime"])&0xffffffff)<0x80000000,"HMI uptime rollback")
+    return {k:(now[k]-old[k])&0xffffffff for k in HMI_DMA_ERRORS+("empty",)}
 
 def valid_profile(f,w):
     return 5<=f<=20000 and 10<=w<=800000 and w<=50*(1000000//f)
@@ -137,7 +148,13 @@ def self_test():
     check(m.buf==b"unframed","no resync after startup")
     m.frame(0x34,104,102,MAIN,struct.pack("<16I",MAGIC,37,7,3,20000,500,3,1,1,1,0,0,0,1,0,0))
     check(m.limits["energy_mj"]==20000 and m.limits["trip"]==1 and m.limits["slots"]==3,"E25 status decode")
-    print("E24/E25 profile monitor self-test PASS")
+    m.frame(0x34,2,100,USB,struct.pack("<16I",MAGIC,39,7,2,*range(12)))
+    check(m.hmi_dma["te"]==0 and m.hmi_dma["empty"]==1 and m.hmi_dma["timeout"]==11,"E27 DMA status decode")
+    before=dict(m.hmi_dma);m.hmi_dma["empty"]+=3
+    check(hmi_dma_delta(m.hmi_dma,before)["empty"]==3 and not any(hmi_dma_delta(m.hmi_dma,before)[k] for k in HMI_DMA_ERRORS),"benign empty IRQ")
+    m.hmi_dma["phase"]+=1
+    check(hmi_dma_delta(m.hmi_dma,before)["phase"]==1,"hard DMA event")
+    print("E24/E25/E27 profile monitor self-test PASS")
 
 
 def run(args):
@@ -158,6 +175,7 @@ def run(args):
     save()
     p=None
     keep=False
+    hmi_base=None
     next_keep=0.
     def event(label, **data):
         report["events"].append(dict(at=datetime.now().isoformat(),event=label,**data))
@@ -184,6 +202,10 @@ def run(args):
                 check(m.metrics["block_cycles"]<76800 and m.metrics["dma_lag"]<=1,"acquisition deadline/lag")
                 check(not any(m.metrics[k] for k in ("edge_errors","tx_errors","dropped")),"Main acquisition error")
             if m.usb:check(not m.usb["drops"],"USB drop")
+            if hmi_base is not None:
+                d=hmi_dma_delta(m.hmi_dma,hmi_base)
+                check(not any(d[k] for k in HMI_DMA_ERRORS),"HMI RX regression: "+str(d))
+                check(now-m.at.get(39,0)<3,"stale HMI DMA status")
     def wait(pred,secs,label):
         end=time.monotonic()+secs
         while time.monotonic()<end:
@@ -242,10 +264,35 @@ def run(args):
         raise ValueError("USB stream silent after 3 startup attempts")
     try:
         start_stream()
+        if args.e27:
+            wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
+            hmi_base=dict(m.hmi_dma)
+            wait(lambda:m.bench and time.monotonic()-m.at.get(33,0)<2,5,"E27 HMI version")
+            check(m.bench["version"]==0x02010b,"Matching HMI firmware required")
+            report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x020008 if args.e27 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
+            if args.idle_seconds:
+                report["idle_baseline"]=m.snapshot()
+                save()
+                start=time.monotonic()
+                next_sample=start
+                count=m.status["pulses"]
+                peer=m.status["peer"]
+                while time.monotonic()-start<args.idle_seconds:
+                    pump()
+                    now=time.monotonic()
+                    check(now-m.at.get(16,0)<1 and now-m.at.get(29,0)<3,"stale Main telemetry")
+                    check(m.status["state"]==1 and m.status["pin_low"] and m.status["pulses"]==count and m.status["peer"]==peer,"idle state changed")
+                    if now>=next_sample:
+                        event("idle sample",elapsed=round(now-start,1),snapshot=m.snapshot())
+                        print("Idle:",round(now-start),"s",hmi_dma_delta(m.hmi_dma,hmi_base),flush=True)
+                        next_sample=now+10
+                report["idle_delta"]=hmi_dma_delta(m.hmi_dma,hmi_base)
+                report["result"]="PASS"
+                return 0
             if args.read_limits:
                 report["result"]="PASS" if m.limits["storage"]&1 else "FAIL"
                 if report["result"]=="FAIL":report["error"]="Main limit journal invalid"
@@ -257,7 +304,7 @@ def run(args):
         if args.fresh_main:
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -272,6 +319,7 @@ def run(args):
         if args.lease_test:
             print("Withholding USB keepalive to test host-loss disarm.",flush=True)
             keep=False
+            hmi_base=None
             inhibited()
             report["lease_expiry"]=m.snapshot()
             print("PASS: lease expired, output inhibited, no automatic restart.",flush=True)
@@ -315,8 +363,10 @@ def run(args):
                 check(measured,"no valid measured width/frequency after transition")
                 delta(counter_baseline(),initial,{})
                 record["result"]="PASS";record["end"]=m.snapshot();save()
+            hmi_base=None
             command(END,"BENCH END")
             keep=False
+            hmi_base=None
             inhibited()
         report["result"]="PASS"
     except (Exception,KeyboardInterrupt) as exc:
@@ -371,7 +421,7 @@ def run(args):
         keep=False
         report["final"]=m.snapshot()
         report["finished"]=datetime.now().isoformat()
-        report["untested_profiles"]=args.profiles[len(report["profiles"]):] if not args.lease_test and not args.read_limits else []
+        report["untested_profiles"]=args.profiles[len(report["profiles"]):] if not args.lease_test and not args.read_limits and not args.idle_seconds else []
         if p is not None:
             try:p.close()
             except OSError:pass
@@ -388,9 +438,11 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e27",action="store_true",help="Require E27 pair and monitor detailed HMI DMA counters")
     ap.add_argument("--e26",action="store_true",help="Require E26 debug pair")
     ap.add_argument("--fresh-main",action="store_true",help="Require freshly reset Main, zero pulses before arm")
     ap.add_argument("--e25",action="store_true",help="Require E25 pair; verify both stored limits OFF before any arm")
+    ap.add_argument("--idle-seconds",type=int,default=0,help="E27 inhibited link monitor; never arms")
     ap.add_argument("--read-limits",action="store_true",help="Read E25 Main stored limits and exit without arming")
     ap.add_argument("--hv-isolated",action="store_true",help="assert HV source physically disconnected, stored energy discharged and calibration source disconnected")
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
@@ -398,7 +450,8 @@ if __name__=="__main__":
     args=ap.parse_args()
     if args.self_test:self_test()
     else:
-        if args.read_limits or args.e26:args.e25=True
+        if args.idle_seconds and (not args.e27 or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 and >=10 seconds, no other test mode")
+        if args.read_limits or args.e26 or args.e27:args.e25=True
         if not args.hv_isolated:ap.error("physical HV isolation confirmation required")
         if args.diagnostic_seconds<5:ap.error("minimum diagnostic window 5 seconds")
         if args.rehearsal:

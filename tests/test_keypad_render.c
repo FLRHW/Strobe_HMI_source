@@ -125,7 +125,21 @@ int main(void){
     lim=render(HMI_LIMIT_SET,2,0,1200,true);assert(!strcmp(lim.text,"MAX POWER: 9999.0 W"));
     e25_ui[5]=E23_ENERGY;assert(render(HMI_LIMIT_SET,1,0,1200,true).color==RED);
     e25_ui[5]=0;e25_saved.energy_mj=0;lim=render(HMI_LIMIT_SET,1,0,1200,true);assert(!strcmp(lim.text,"MAX ENERGY: OFF"));
-    finish_dashboard(HMI_LIMIT_SET);finish_dashboard(HMI_LIMIT_REACTIONS);finish_dashboard(HMI_LIMITS);
+    assert(!strcmp(render(HMI_LIMIT_SET,3,0,1200,true).text,"ENERGY: DISARM"));
+    assert(!strcmp(render(HMI_LIMIT_SET,4,0,1200,true).text,"POWER: DISARM"));
+    const HmiPage sp[]={HMI_SETTINGS,HMI_LIMIT_SET,HMI_LIMIT_REACTIONS};
+    for(unsigned i=0;i<3;++i){
+        UiRow header=render(sp[i],0,0,1200,true);
+        assert(header.text[HMI_DIAG_VALUE_END-3u]=='1'+i);
+        assert(!memcmp(header.text+HMI_DIAG_VALUE_END-2u,"/3",2));
+        assert(hmi_set_next_page(sp[i])==sp[(i+1)%3]);
+        assert(hmi_set_next_hit(sp[i],120,20)&&hmi_set_next_hit(sp[i],120,240)&&hmi_set_next_hit(sp[i],150,300));
+        assert(!hmi_set_next_hit(sp[i],120,217)&&!hmi_set_next_hit(sp[i],210,300));
+        assert(hmi_set_count(sp[i])==(i==2?0u:4u));
+        finish_dashboard(sp[i]);
+    }
+    e25_ui[3]=0;assert(!strcmp(render(HMI_LIMIT_SET,1,0,1200,true).text,"MAX ENERGY: ---"));
+    e25_ui[3]=E25_SAVE;finish_dashboard(HMI_LIMITS);
     HmiKeypad lk;int32_t val;
     assert(hmi_limit_keypad_open(&lk,HMI_ENERGY_LIMIT_CHANNEL,99990)&&hmi_keypad_value(&lk,&val)&&val==99990);
     assert(hmi_limit_keypad_open(&lk,HMI_POWER_LIMIT_CHANNEL,0)&&hmi_keypad_value(&lk,&val)&&val==0);

@@ -3,7 +3,7 @@
 
 #include "hmi_parameters.h"
 
-typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM, HMI_VCAL, HMI_ICAL, HMI_REVIEW, HMI_LIMITS, HMI_TOUCH_CAL, HMI_LIMIT_SET, HMI_LIMIT_REACTIONS } HmiPage;
+typedef enum { HMI_HOME, HMI_MEAS, HMI_SETTINGS, HMI_DIAG, HMI_CAL, HMI_KEYPAD, HMI_UNLOCK, HMI_ARM_CONFIRM, HMI_VCAL, HMI_ICAL, HMI_REVIEW, HMI_LIMITS, HMI_TOUCH_CAL, HMI_LIMIT_SET, HMI_LIMIT_REACTIONS /* reserved collector page */ } HmiPage;
 typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 #define HMI_NAV_HOLD_MS 1000u
 #define HMI_BUTTON_DEBOUNCE_MS 30u
@@ -20,6 +20,23 @@ typedef enum { HMI_PRESS_NONE, HMI_PRESS_SHORT, HMI_PRESS_LONG } HmiPress;
 static inline bool hmi_set_button_hit(uint16_t x,uint16_t y,uint16_t top){
     return x>=HMI_SET_X && x<HMI_SET_X+HMI_SET_WIDTH &&
            y>=top && y<top+HMI_SET_HEIGHT;
+}
+
+/* Three SET pages; page 3 remains reserved for collector settings.
+ * Page 1 and 2 have identical four-button geometry. */
+static inline bool hmi_set_page(HmiPage p){
+    return p==HMI_SETTINGS||p==HMI_LIMIT_SET||p==HMI_LIMIT_REACTIONS;
+}
+static inline HmiPage hmi_set_next_page(HmiPage p){
+    return p==HMI_SETTINGS?HMI_LIMIT_SET:p==HMI_LIMIT_SET?HMI_LIMIT_REACTIONS:HMI_SETTINGS;
+}
+static inline unsigned hmi_set_count(HmiPage p){
+    return p==HMI_SETTINGS||p==HMI_LIMIT_SET?4u:0u;
+}
+static inline bool hmi_set_next_hit(HmiPage p,uint16_t x,uint16_t y){
+    if(!hmi_set_page(p)||x>=240u||y>=320u)return false;
+    return y<48u||(y>=HMI_CAL_BUTTON_Y+3u*HMI_SET_PITCH+HMI_SET_HEIGHT&&y<HMI_NAV_Y)||
+        (y>=HMI_NAV_Y&&x>=120u&&x<180u);
 }
 
 typedef struct {

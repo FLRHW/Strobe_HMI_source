@@ -27,6 +27,11 @@ static inline bool hmi_set_button_hit(uint16_t x,uint16_t y,uint16_t top){
 static inline bool hmi_set_page(HmiPage p){
     return p==HMI_SETTINGS||p==HMI_LIMIT_SET||p==HMI_LIMIT_REACTIONS;
 }
+/* Only top-level navigation resolves SET to its remembered subpage.
+ * Explicit modal returns retain their requested destination. */
+static inline HmiPage hmi_top_page(HmiPage requested,HmiPage last_set){
+    return requested==HMI_SETTINGS&&hmi_set_page(last_set)?last_set:requested;
+}
 static inline HmiPage hmi_set_next_page(HmiPage p){
     return p==HMI_SETTINGS?HMI_LIMIT_SET:p==HMI_LIMIT_SET?HMI_LIMIT_REACTIONS:HMI_SETTINGS;
 }
@@ -93,6 +98,7 @@ static inline HmiPage hmi_page_next(HmiPage page)
 {
     if (page == HMI_CAL || page == HMI_UNLOCK || page == HMI_ARM_CONFIRM) return HMI_SETTINGS;
     if (page == HMI_KEYPAD) return HMI_HOME;
+    if (hmi_set_page(page)) return HMI_DIAG;
     return (HmiPage)((page + 1u) % 4u);
 }
 

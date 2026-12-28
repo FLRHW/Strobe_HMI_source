@@ -65,7 +65,7 @@ uint16_t adc_bkp[PARAMS];					// Copy of latest ADC values - requested period, f
 volatile uint16_t adc_out[PARAMS];
 static HmiMeasurements measurements;
 static HmiLinkStatus link_status;
-static HmiPage page = HMI_HOME;
+static HmiPage page = HMI_HOME, last_set_page = HMI_SETTINGS;
 static HmiNavButton buttons[PARAMS];
 static HmiPage button_origin[PARAMS];
 static bool button_eligible[PARAMS];
@@ -214,6 +214,7 @@ static void change_page(HmiPage next, uint32_t now)
     ++e06_ui.page_changes;last_activity=now;
     if (page == HMI_KEYPAD) keypad = (HmiKeypad){0};
     page = next;
+    if(hmi_set_page(next))last_set_page=next;
     reset_ui_input();
 }
 
@@ -374,7 +375,7 @@ static void handle_touch(HmiTouchView touch,uint32_t now){
     }
     if(page==HMI_MEAS&&(hmi_diag_tab_hit(x,y)||(y>=HMI_NAV_Y&&x>=60&&x<120))){meas_tab=hmi_view_next(meas_tab);reset_ui_input();return;}
     if(page==HMI_DIAG&&(hmi_diag_tab_hit(x,y)||(y>=HMI_NAV_Y&&x>=180))){diag_tab=hmi_diag_next(diag_tab);reset_ui_input();return;}
-    if(y>=HMI_NAV_Y&&x<240)change_page((HmiPage)(x/60u),now);
+    if(y>=HMI_NAV_Y&&x<240)change_page(hmi_top_page((HmiPage)(x/60u),last_set_page),now);
 }
 static uint8_t menu_count(void){
     return set_page(page)?hmi_set_count(page):page==HMI_VCAL?3:page==HMI_CAL||page==HMI_ICAL?2:0;
@@ -403,8 +404,8 @@ void e06_app_step(uint32_t active){
         if(event==HMI_TOUCH_TAP){++e06_ui.touch_taps;last_activity=now;handle_touch(touch,now);}
         /* Exercise real redraw paths even without operator input. Manual actions
            postpone automatic changes; modal edit pages are never auto-switched. */
-        if(active&&screen_ready&&page<=HMI_DIAG&&hmi_elapsed(now,last_activity,750u)){
-            ++e06_ui.auto_pages;change_page(hmi_page_next(page),now);
+        if(active&&screen_ready&&(page<=HMI_DIAG||set_page(page))&&hmi_elapsed(now,last_activity,750u)){
+            ++e06_ui.auto_pages;change_page(hmi_top_page(hmi_page_next(page),last_set_page),now);
         }
         // ADC EOS alone does not guarantee that the final DMA write arrived.
         // Start the next software-triggered scan only after both are complete.
@@ -432,7 +433,7 @@ void e06_app_step(uint32_t active){
             else if(screen_ready){
                 if(presses[SUPPLY]==HMI_PRESS_LONG){
                     if(set_page(page))change_page(HMI_DIAG,now);
-                    else if(page<=HMI_DIAG)change_page(hmi_page_next(page),now);
+                    else if(page<=HMI_DIAG)change_page(hmi_top_page(hmi_page_next(page),last_set_page),now);
                 }else if(presses[SUPPLY]==HMI_PRESS_SHORT){
                     if(page==HMI_DIAG){diag_tab=hmi_diag_next(diag_tab);reset_ui_input();}
                     else if(page==HMI_MEAS){meas_tab=hmi_view_next(meas_tab);reset_ui_input();}

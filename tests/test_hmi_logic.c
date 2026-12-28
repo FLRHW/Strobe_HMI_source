@@ -713,6 +713,16 @@ static void test_ui_navigation(void)
     assert(hmi_page_next(HMI_MEAS) == HMI_SETTINGS);
     assert(hmi_page_next(HMI_SETTINGS) == HMI_DIAG);
     assert(hmi_page_next(HMI_DIAG) == HMI_HOME);
+    const HmiPage remembered[]={HMI_SETTINGS,HMI_LIMIT_SET,HMI_LIMIT_REACTIONS};
+    for(unsigned i=0;i<3;i++){
+        HmiPage last=remembered[i];
+        assert(hmi_top_page(hmi_page_tap(HMI_HOME,120,300),last)==last);
+        assert(hmi_top_page(hmi_page_next(HMI_MEAS),last)==last);
+        assert(hmi_page_next(last)==HMI_DIAG);
+        assert(hmi_top_page(HMI_HOME,last)==HMI_HOME);
+        assert(hmi_top_page(HMI_DIAG,last)==HMI_DIAG);
+    }
+    assert(hmi_top_page(HMI_SETTINGS,HMI_HOME)==HMI_SETTINGS);
     assert(hmi_page_next(HMI_CAL) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,120,300) == HMI_SETTINGS);
     assert(hmi_page_tap(HMI_HOME,120,276) == HMI_SETTINGS);

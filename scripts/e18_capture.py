@@ -408,7 +408,12 @@ def validate_pulse(d,nv,scale,points):
     rising=bool(f&PRE and f&POST and d["post_dv"]>d["pre_dv"])
     check(bool(f&RISING_V)==rising,"rising bus flag")
     valid=bool(n and (f&(PRE|POST|CAP|PRE_EST|POST_EST|RISING_V))==(PRE|POST|CAP))
-    check(bool(f&ENERGY)==valid,"pulse energy validity")
+    # E32 can mark a strictly limited zero-floor one-code reversal valid
+    # for display with ENERGY + RISING_V. E31 recordings remain accepted.
+    quantized=bool(f&ENERGY and rising and n and
+                   (f&(PRE|POST|CAP|PRE_EST|POST_EST))==(PRE|POST|CAP) and
+                   d["raw_pre"]==0 and d["raw_post"]==1 and d["pre_dv"]==0 and d["post_dv"]<=3)
+    check(bool(f&ENERGY)==(valid or quantized),"pulse energy validity")
     mj=(nv["cap"]*(d["pre_dv"]**2-d["post_dv"]**2)+100000)//200000 if valid else 0
     check(d["energy_mj"]==mj,"pulse energy mismatch")
 
@@ -631,7 +636,7 @@ def verify_e17(a, config):
     h=[];prior={}
     for pid,p in sorted(pulses.items()):
         prior[pid]=(len(h),(sum(h)+len(h)//2)//len(h) if h else 0)
-        if p["flags"]&ENERGY:h=(h+[p["post_dv"]])[-4:]
+        if p["flags"]&ENERGY and not p["flags"]&RISING_V:h=(h+[p["post_dv"]])[-4:]
         else:h=[]
     for d in reports:
         p=pulses[d["id"]]

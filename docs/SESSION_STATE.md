@@ -1,3 +1,9 @@
+## E32 hardware validation progress — 2026-12-28
+
+- A: PASS, user confirmed.
+- B: PASS, report e24-run-20261228-191844.json, profiles 1,4,5 (60 s each), measured widths 400000/2000/10 us. 24378 final pulses = rises = falls, final inhibited/pin low, fault 0. No new communication losses, CRC/frame/sequence/timeout errors, USB/transport drops, or edge errors. HMI loss baseline 1 remained 1. Peak Main block 66788/76800 cycles (86.96%, 10012 cycles margin). Invalid commands PASS. Final reported width 10 us, measured frequency unavailable while inhibited. Three quantized_zero_reports (not necessarily three unique pulses); no invalid cap_energy/lamp_energy reports, but 17 cap_power and 18 lamp_power invalid reports across startup/profile transitions/soak; first invalid power reports occurred at startup. Do not infer all later invalid power reports are startup-related. 
+- C: manual display validation ongoing. No new firmware authorized/needed at this point. Overnight/HV validation deferred.
+
 # E32 — CI passed, hardware validation pending (2026-12-28)
 
 Source commit `7366e9b4fc3c71d6b80e1a06feb805353be7d26c`; [GitHub Actions run 52366118247](https://github.com/FLRHW/Strobe_HMI_source/actions/runs/52366118247) passed host regression tests and target build. FLASH 61568/63488 B (1920 free); SRAM 27948/32768 B (4820 free). No compiler warnings observed in job log. E32 source is ready for logic-only hardware validation per `docs/E32_TEST.md`. No release approval yet; HV validation and overnight soak remain deferred.

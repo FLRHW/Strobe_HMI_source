@@ -1,3 +1,10 @@
+## E28 offline validation completed — 2026-12-28
+
+- HMI code f746f96371905bfd9b2d6a43a7d54954d1aad882, firmware 2.1.12, CI run 52291035948 PASS. Target RAM 27936/32768 B (85.25%), FLASH 60212/63488 B (94.84%). Native UI, USB FIFO, async checkpoint, diagnostic decode/classification and prior regressions passed.
+- Main code d98867fdf5ddd49d795a9a77afd43baa02f29f4f, firmware source unchanged (2.0.8), CI run 52291038938 PASS, RAM 30912/32768 B, FLASH 49720/53248 B. Read-only journal inspector offline self-test passed. No Main reflash needed; pull branch for host tool only.
+
+Next hardware validation: flash only HMI Debug E28, preserve NV, keep HV physically disconnected/discharged and external cal source disconnected. Confirm versions 2.1.12 / 2.0.8 / 007F, SET title/count aligned, old settings retained. --e28 --read-limits tests readback. Verify rollover via read-only SWD HOTPLUG dump 0x0800D000 length 0x1000 (or existing 0x3000 dump format); inspect with native journal tool. No need Main reset/HMI-only cycle. For pulsing test deliberately set both limits OFF, HOME unlocked, output inhibited, run worker --e28 --profiles 1,4,5 --seconds-per-profile 60 (USB challenge auto-arm only with physical isolation). Re-enable desired limit settings afterwards, no HV. Return JSON. Confirm no new USB drops, UART regressions, or faults. If passes, plan supervisor rehearsal with ST-LINK Main NRST verified and then overnight only on user's approval. USB FIFO changes and asynchronous checkpoints have not yet been hardware-proven. No safety limit relaxation, no changes to UART or Main firmware; actual HV-energy/power reaction tests and collector settings still outstanding.
+
 ## E28 corrective development — 2026-12-28
 
 Approved after E27 A/B/C PASS and individual profile 1/4/5 PASS; first composite test failed after USB stream sequence gap with 37 subsequent USB drops, zero new UART errors or Main faults. E28 HMI FW 2.1.12; Main firmware unchanged at 2.0.8 / 007F (no Main reflash required if already running E27). Both repos branch dev2-check/e28; Main changes are host-only journal decoder/test and CI, not embedded source.

@@ -77,8 +77,9 @@ static void measurement_regression(void){
     e10_ui_state=3;e18_ui_reports=7;
     e16_ui_id=10;e17_ui_id=9;e18_ui_extra_id=8;
     e16_ui_ms=e17_ui_ms=e18_ui_extra_ms=1000;
-    e16_ui[1]=15;e17_ui[1]=1u|16u|128u;e18_ui_extra[0]=7;e18_ui_extra[8]=1;
+    e16_ui[1]=15;e17_ui[1]=1u|16u|128u;e18_ui_extra[0]=15u|(18u<<16);e18_ui_extra[8]=1;
     assert(render(HMI_MEAS,5,HV_PULSE,1200,true).color==GREEN);
+    assert(strstr(render(HMI_MEAS,5,HV_PULSE,1200,true).text,"VCE ON")&&strstr(render(HMI_MEAS,5,HV_PULSE,1200,true).text,"1.8"));
     assert(render(HMI_MEAS,6,HV_PULSE,1200,true).color==GREEN);
     assert(render(HMI_MEAS,5,HV_ENERGY,1200,true).color==GREEN);
     assert(render(HMI_MEAS,7,HV_ENERGY,1200,true).color==GREEN);
@@ -86,7 +87,7 @@ static void measurement_regression(void){
     assert(render(HMI_MEAS,5,HV_PULSE,2500,true).color==UI_MUTED);
     e10_ui_state=1;assert(render(HMI_MEAS,5,HV_PULSE,21000,true).color==GREEN);
     assert(render(HMI_MEAS,5,HV_PULSE,21000,false).color==UI_MUTED);
-    e18_ui_extra[0]&=~2u;assert(render(HMI_MEAS,5,HV_PULSE,1200,true).color==UI_MUTED);
+    e18_ui_extra[0]&=~8u;assert(render(HMI_MEAS,5,HV_PULSE,1200,true).color==UI_MUTED);
     e17_ui[1]&=~1u;assert(render(HMI_MEAS,5,HV_ENERGY,1200,true).color==UI_MUTED);
     e17_ui[1]&=~16u;assert(render(HMI_MEAS,7,HV_ENERGY,1200,true).color==UI_MUTED);
     e18_ui_reports=0;assert(render(HMI_MEAS,6,HV_PULSE,1200,true).color==UI_MUTED);
@@ -126,6 +127,9 @@ static void measurement_regression(void){
 }
 int main(void){
     measurement_regression();
+    limit_online=false;
+    assert(!strncmp(render(HMI_LIMITS,1,0,1200,true).text,"LIMIT DATA INVALID",18));
+    assert(!strncmp(render(HMI_LIMITS,1,0,1200,false).text,"NO UART LINK",12));
     limit_online=true;e25_saved=(E25Settings){9999000,99990,3,0,0};e25_ui[3]=E25_SAVE;
     UiRow lim=render(HMI_LIMIT_SET,1,0,1200,true);
     assert(!strcmp(lim.text,"MAX ENERGY: 9999.0 J")&&lim.color==GREEN);
@@ -141,7 +145,7 @@ int main(void){
     assert(!hmi_reaction_enabled(e25_saved,2));
     assert(!strcmp(render(HMI_LIMIT_SET,4,0,1200,true).text,"P REACTION: DISARM"));
     e25_saved.col_dv=200;e25_saved.blank_us=20;e25_saved.policy|=4;
-    assert(!strcmp(render(HMI_LIMIT_REACTIONS,1,0,1200,true).text,"MAX VON: 20.0 V"));
+    assert(!strcmp(render(HMI_LIMIT_REACTIONS,1,0,1200,true).text,"MAX VC ON: 20.0 V"));
     assert(!strcmp(render(HMI_LIMIT_REACTIONS,2,0,1200,true).text,"BLANKING: 20 " HMI_US_UNIT));
     assert(!strcmp(render(HMI_LIMIT_REACTIONS,3,0,1200,true).text,"REACTION: DISARM"));
     e25_saved.policy=e30_col_next(e25_saved.policy);

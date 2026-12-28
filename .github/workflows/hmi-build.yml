@@ -148,6 +148,9 @@ jobs:
               raise SystemExit("Firmware exceeds linker memory capacity")
           PY
 
+      - name: E33 linked symbols and stack inventory
+        run: python3 scripts/e33_build_inventory.py "$RUNNER_TEMP/hmi-build"
+
       - name: Verify tracked files unchanged
         if: always()
         shell: bash

@@ -180,9 +180,9 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
     }
     if(page==HMI_LIMITS){
         if(row==0)put(&r,4,"LIMIT STATUS");
-        bool known=e25_fresh(now);
+        bool known=fresh&&e25_fresh(now);
         if(row==1&&(!known||!(e25_ui[3]&E25_SAVE))){
-            put(&r,0,known?"LIMIT DATA INVALID":"NO UART LINK");r.color=RED;
+            put(&r,0,!fresh?"NO UART LINK":"LIMIT DATA INVALID");r.color=RED;
         }
         if(row>=2&&row<=9){
             uint8_t i=(row-2u)/2u,bit=(uint8_t)(i==3?E29_COL:1u<<i);
@@ -294,7 +294,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==2||row==3){valid=(f&(row==2?1u:2u))!=0;right_value(&r,row==2?"BUS PRE":"BUS POST",e16_ui[row],7,1,"V",valid,-1);}
             else if(meas_tab==HV_PULSE){
                 if(row==4){valid=f&4u;right_value(&r,"IPEAK",e16_ui[4],7,1,"A",valid,-1);}
-                if(row==5||row==6){valid=col&&(e18_ui_extra[0]&(row==5?2u:4u));right_value(&r,row==5?"VCOL ON":"VCOL OFF",e18_ui_extra[row==5?2:3],7,1,"V",valid,-1);}
+                if(row==5||row==6){valid=col&&(e18_ui_extra[0]&(row==5?8u:4u));right_value(&r,row==5?"VCE ON":"VCOL OFF",row==5?e18_ui_extra[0]>>16:e18_ui_extra[3],7,1,"V",valid,-1);}
                 if(row==7||row==8){measured(&r,m,link,row==7?HV_WIDTH:HV_FREQ);return r;}
                 if(row==10){valid=pulse&&e18_ui_age<0x80000000u;right_value(&r,"LAST PULSE",(e18_ui_age+now-e16_ui_ms)/100u,8,1,"s",valid,-1);r.color=UI_MUTED;return r;}
             }else{
@@ -316,7 +316,7 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             E25Settings x=e25_pending?e25_wanted:e25_saved;
             bool known=e25_fresh(now)&&(diag->main_caps&128u),editable=e25_editable(now)&&!p->locked;
             if(row>=1&&row<=3){
-                const char *name=row==1?"MAX VON: ":row==2?"BLANKING: ":"REACTION: ";
+                const char *name=row==1?"MAX VC ON: ":row==2?"BLANKING: ":"REACTION: ";
                 put(&r,0,name);uint8_t col=(uint8_t)strlen(name);
                 if(!known&&!e25_pending)put(&r,col,"---");
                 else if(row==3)put(&r,col,!hmi_reaction_enabled(x,2u)?"OFF":x.policy&4u?"DISARM":x.policy&E30_COL_WARN?"WARN":"LIMIT");
@@ -481,7 +481,7 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     uint8_t ch = k->channel < PARAMS ? k->channel : PERIOD;
     bool cap=k->channel==HMI_CAP_CHANNEL,ref=k->channel==HMI_VCAL_CHANNEL||k->channel==HMI_ICAL_CHANNEL;
     bool limit=hmi_limit_channel(k->channel);
-    if (row == 0) put(&r, 0, limit?(k->channel==HMI_ENERGY_LIMIT_CHANNEL?"MAX ENERGY (J)":k->channel==HMI_POWER_LIMIT_CHANNEL?"MAX POWER (W)":k->channel==HMI_COL_LIMIT_CHANNEL?"MAX VON (V)":"BLANKING (" HMI_US_UNIT ")"):ref?(k->channel==HMI_ICAL_CHANNEL?"REFERENCE (A)":"REFERENCE (V)"):cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
+    if (row == 0) put(&r, 0, limit?(k->channel==HMI_ENERGY_LIMIT_CHANNEL?"MAX ENERGY (J)":k->channel==HMI_POWER_LIMIT_CHANNEL?"MAX POWER (W)":k->channel==HMI_COL_LIMIT_CHANNEL?"MAX VC ON (V)":"BLANKING (" HMI_US_UNIT ")"):ref?(k->channel==HMI_ICAL_CHANNEL?"REFERENCE (A)":"REFERENCE (V)"):cap?"EDIT CAP (" "\xb5" "F)" : ch == PERIOD && !k->width_ms ? "EDIT WIDTH (" HMI_US_UNIT ")" : titles[ch]);
     if (row == 1) {
         put(&r, 0, "NEW:");
         put(&r, 5, k->length ? k->draft : "_");

@@ -13,9 +13,9 @@ version_parts=[int(re.search(r"#define HMI_FW_"+k+r" (\d+)u",header)[1]) for k i
 hmi_version=(version_parts[0]<<16)|(version_parts[1]<<8)|version_parts[2]
 # Make the actual pair and all three host checks agree; keep exact-version
 # rejection, never relax safety readiness to work around a version mismatch.
-assert src.count("HMI_FW_PACKED")==3
-assert [int(s,16) for s in re.findall(r"(0x[0-9a-f]+) if args\.e36",host)]==[hmi_version,main_version,hmi_version]
-assert main_version==0x020010 # Main E36 source defines this exact wire version
+assert src.count("HMI_FW_PACKED")==5
+assert [int(s,16) for s in re.findall(r"(0x[0-9a-f]+) if args\.e37",host)]==[hmi_version,main_version,hmi_version]
+assert main_version==0x020011 # Main E36 source defines this exact wire version
 body=src[src.index("bool e25_fresh("):src.index("void e15_app_prepare(")]
 state_enum=re.search(r"enum \{E10_WAIT=.*?\};",(root/"Core/Inc/e10_live.h").read_text())[0]
 save_enum=re.search(r"enum \{E25_SAVE=.*?\};",(root/"Core/Inc/e25_limits.h").read_text())[0]
@@ -26,6 +26,7 @@ preamble=state_enum+"\n"+save_enum+"\n"+r'''
 static HmiLinkDiagnostics link_diag;
 static uint32_t connected=1,paused=0,e25_stamp=100,e10_ui_state=E10_INHIBITED;
 static uint32_t command_op,local_op,cal_busy,e15_ui_cal_open;
+static uint32_t configured_id=1,request_id=1,requested_pending,main_arm_stamp,main_arm_blockers,last_denied_result;
 static uint32_t e25_ui[12]={0,0,0,E25_SAVE};
 static bool e25_seen=true,e25_synced=true,e25_pending=false,e25_rejected=false;
 static void version(uint32_t v){
@@ -35,11 +36,11 @@ static void version(uint32_t v){
 tests=r'''
 int main(void){
     link_diag.main_valid=true;version(HMI_REQUIRED_MAIN_FW);
-    assert(e30_pair()&&e25_editable(100)&&e25_arm_ready(100));
+    assert(e30_pair()&&e25_editable(100)&&e25_arm_ready(100)&&e37_blocker(100)==0);
     version(HMI_REQUIRED_MAIN_FW-1);
-    assert(!e30_pair()&&!e25_editable(100)&&!e25_arm_ready(100));
+    assert(!e30_pair()&&!e25_editable(100)&&!e25_arm_ready(100)&&e37_blocker(100)==2);
     version(HMI_REQUIRED_MAIN_FW+1);
-    assert(!e30_pair()&&!e25_editable(100)&&!e25_arm_ready(100));
+    assert(!e30_pair()&&!e25_editable(100)&&!e25_arm_ready(100)&&e37_blocker(100)==2);
     version(HMI_REQUIRED_MAIN_FW);link_diag.main_valid=false;
     assert(!e25_editable(100)&&!e25_arm_ready(100));link_diag.main_valid=true;
     assert(!e25_editable(2600)&&!e25_arm_ready(2600));
@@ -49,7 +50,9 @@ int main(void){
     e10_ui_state=E10_RUNNING;assert(!e25_editable(100));e10_ui_state=E10_INHIBITED;
     paused=1;assert(!e25_editable(100)&&!e25_arm_ready(100));paused=0;
     assert(e25_editable(100)&&e25_arm_ready(100));
-    puts("E36 actual pairing, edit/arm gates, wrong/unknown/stale peer and host version consistency PASS");
+    main_arm_blockers=64;assert(e37_blocker(100)==19);
+    main_arm_blockers=0;requested_pending=1;assert(e37_blocker(100)==12);
+    puts("E37 actual pairing, edit/arm gates, wrong/unknown/stale peer and host version consistency PASS");
 }
 '''
 with tempfile.TemporaryDirectory() as d:

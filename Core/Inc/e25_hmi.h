@@ -11,6 +11,7 @@ extern bool e25_pending,e25_rejected;
 bool e25_fresh(uint32_t now);
 bool e25_editable(uint32_t now);
 bool e25_arm_ready(uint32_t now);
+uint32_t e37_blocker(uint32_t now);
 bool e25_app_config(E25Settings x,uint32_t now);
 void e25_app_ack(void);
 #endif

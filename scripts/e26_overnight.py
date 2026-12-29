@@ -113,7 +113,7 @@ def run(args):
     manifest = folder / "summary.json"
     report = dict(result="RUNNING", started=stamp(), profiles=[], requested_profiles=args.profiles,
                   retries=args.retries, seconds_per_profile=args.seconds_per_profile,
-                  port=args.port, reset_backend=args.programmer, swd_khz=args.swd_khz, e27=args.e27,e28=args.e28,e29=getattr(args,"e29",False),e30=getattr(args,"e30",False),e31=getattr(args,"e31",False),e32=getattr(args,"e32",False),e33=getattr(args,"e33",False),e34=getattr(args,"e34",False),e35=getattr(args,"e35",False),e36=getattr(args,"e36",False))
+                  port=args.port, reset_backend=args.programmer, swd_khz=args.swd_khz, e27=args.e27,e28=args.e28,e29=getattr(args,"e29",False),e30=getattr(args,"e30",False),e31=getattr(args,"e31",False),e32=getattr(args,"e32",False),e33=getattr(args,"e33",False),e34=getattr(args,"e34",False),e35=getattr(args,"e35",False),e36=getattr(args,"e36",False),e37=getattr(args,"e37",False))
     def checkpoint(results):
         report["profiles"] = results
         durable_json(manifest, report)
@@ -134,7 +134,7 @@ def run(args):
     def attempt(profile, index, fresh):
         path = folder / f"p{profile:02}-a{index}.json"
         log = path.with_suffix(".log")
-        argv = [sys.executable, "-u", str(WORKER), "--e36" if getattr(args,"e36",False) else "--e35" if getattr(args,"e35",False) else "--e34" if getattr(args,"e34",False) else "--e33" if getattr(args,"e33",False) else "--e32" if getattr(args,"e32",False) else "--e31" if getattr(args,"e31",False) else "--e30" if getattr(args,"e30",False) else "--e29" if getattr(args,"e29",False) else "--e28" if args.e28 else "--e27" if args.e27 else "--e26", "--hv-isolated",
+        argv = [sys.executable, "-u", str(WORKER), "--e37" if getattr(args,"e37",False) else "--e36" if getattr(args,"e36",False) else "--e35" if getattr(args,"e35",False) else "--e34" if getattr(args,"e34",False) else "--e33" if getattr(args,"e33",False) else "--e32" if getattr(args,"e32",False) else "--e31" if getattr(args,"e31",False) else "--e30" if getattr(args,"e30",False) else "--e29" if getattr(args,"e29",False) else "--e28" if args.e28 else "--e27" if args.e27 else "--e26", "--hv-isolated",
                 "--port", args.port, "--profiles", str(profile),
                 "--seconds-per-profile", str(args.seconds_per_profile),
                 "--diagnostic-seconds", str(args.diagnostic_seconds), "--out", str(path)]
@@ -172,6 +172,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", required=True, help="stable /dev/serial/by-id/ path")
     ap.add_argument("--programmer", default="STM32_Programmer_CLI", help="CubeProgrammer CLI executable")
+    ap.add_argument("--e37",action="store_true",help="Require E37 pair")
     ap.add_argument("--e36",action="store_true",help="Require E36 pair")
     ap.add_argument("--e35",action="store_true",help="Require E35 pair")
     ap.add_argument("--e34",action="store_true",help="Require E34 170 MHz Main / HMI pair")

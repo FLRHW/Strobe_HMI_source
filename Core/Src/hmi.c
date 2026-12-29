@@ -72,6 +72,7 @@ static bool button_eligible[PARAMS];
 static bool screen_ready;
 static uint8_t home_armed; /* independent bit per released encoder */
 static HmiEncoderDiag encoder_diag;
+void e37_encoder_diag(uint32_t out[4]){out[0]=encoder_diag.fresh;for(unsigned i=0;i<PARAMS;++i)out[i+1u]=encoder_diag.raw[i];}
 HmiLinkDiagnostics link_diag;
 static uint8_t diag_tab,meas_tab;
 static uint32_t adc_last_ms, adc_diag_ms;

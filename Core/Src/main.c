@@ -24,6 +24,7 @@ extern volatile uint32_t miliseconds;
 extern void e07_app_request(uint32_t boot,uint32_t id);
 extern void e07_app_settings(uint32_t out[4]);
 extern void e10_app_invalidate(void);
+extern void e37_encoder_diag(uint32_t out[4]);
 extern uint8_t CDC_TakeE10Requests(void);
 extern uint8_t CDC_TakeE20Requests(void);
 extern void e11_app_adopt_cap(uint32_t cap);
@@ -73,6 +74,8 @@ uint32_t e25_ui[12];
 bool e25_pending,e25_rejected;
 static bool e25_seen,e25_synced;
 static uint32_t e25_stamp,e25_sent,e25_sent_session;
+static uint32_t main_arm_blockers,main_arm_stamp,last_recovery,last_recovery_ms;
+static uint32_t last_denied_op,last_denied_result;
 bool e25_fresh(uint32_t now){return connected&&!paused&&e25_seen&&(uint32_t)(now-e25_stamp)<2500u;}
 static bool e30_pair(void){
     uint32_t version=((uint32_t)link_diag.main_version[0]<<16)|
@@ -83,6 +86,26 @@ bool e25_editable(uint32_t now){return e30_pair()&&e25_fresh(now)&&!e25_pending&
     e10_ui_state==E10_INHIBITED&&!command_op&&!local_op&&!cal_busy&&!e15_ui_cal_open;}
 bool e25_arm_ready(uint32_t now){return e30_pair()&&e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
 
+/* Priority-coded current reason. Actual Main guard stays authoritative. */
+uint32_t e37_blocker(uint32_t now){
+    if(!connected||paused)return 1u;
+    if(!e30_pair())return link_diag.main_valid?2u:3u;
+    if(!e25_fresh(now))return 4u;
+    if(e25_rejected)return 5u;
+    if(e25_pending)return 6u;
+    if(!(e25_ui[3]&E25_SAVE))return 7u;
+    if(e25_ui[3]&E25_FULL)return 8u;
+    if(!e25_synced)return 9u;
+    if(cal_busy||e15_ui_cal_open)return 10u;
+    if(e10_ui_state!=E10_INHIBITED)return 0u;
+    if(command_op||local_op)return 11u;
+    if(!configured_id||requested_pending||configured_id!=request_id)return 12u;
+    if(now-main_arm_stamp<2500u&&main_arm_blockers){
+        for(unsigned i=0;i<7u;++i)if(main_arm_blockers&(1u<<i))return 13u+i;
+    }
+    if(last_denied_result)return 20u;
+    return 0u;
+}
 void e15_app_prepare(void){
     e15_ui_arm_token=0;local_op=E15_ARM_PREP;local_arg=configured_id;local_ref=0;
 }
@@ -109,7 +132,7 @@ static void usb_service(uint32_t force){
 }
 static void usb_forward(const uint8_t *p,uint32_t n){if(stream){if(e06_used(&usbq)>=512u)usb_service(1);(void)e06_offer(&usbq,p,n);if(e06_used(&usbq)>=512u)usb_service(1);}}
 static void note_recovery(uint8_t reason){
-    if(connected){++link_diag.local[D_LOSS];++link_diag.peer_changes;}
+    if(connected){++link_diag.local[D_LOSS];++link_diag.peer_changes;last_recovery=reason;last_recovery_ms=miliseconds;}
     if(e10_ui_state>=E10_ARMED&&e10_ui_state<=E10_STOPPING)link_diag.hmi_reason=reason;
 }
 static void new_session(void){
@@ -117,7 +140,7 @@ static void new_session(void){
     e24_arm_stage=0;
     if(e22_active){e22_active=false;e22_report_pending=true;}
 #endif
-    link_diag.cap_editable=false;e25_seen=e25_synced=false;
+    link_diag.cap_editable=false;e25_seen=e25_synced=false;main_arm_stamp=main_arm_blockers=last_denied_op=last_denied_result=0;
     rx_recovery=(E20Recovery){0};bench_inject=0;
     session+=1u;if(!session)session=0xe1711000u;
     local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
@@ -187,7 +210,11 @@ static void usb_commands(void){
             e24_arm_stage=0;e22_active=true;e22_stamp=miliseconds;e22_result=E10_OK;
             uint32_t ui[4];e07_app_settings(ui);e22_freq=ui[1];e22_width=ui[0];
             }
-         }else if(bc.op==E24_AUTO_ARM&&e22_active&&!e24_arm_stage&&e22_app_ready()&&
+         }else if(bc.op==E37_WATCHDOG&&!e22_active&&!e28_start_blockers()&&
+                 !local_op&&!e15_ui_arm_token&&e25_arm_ready(miliseconds)&&
+                 issue_command(44u,0x57444737u,0)){
+            e22_result=E10_OK;
+        }else if(bc.op==E24_AUTO_ARM&&e22_active&&!e24_arm_stage&&e22_app_ready()&&
                  !local_op&&!e15_ui_cal_open&&
                  (uint32_t)(miliseconds-e10_ui_last_status)<500u&&
                  issue_command(E15_ARM_PREP,configured_id,0)){
@@ -278,6 +305,26 @@ static void usb_report(void){
 #endif
         };
         for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,flow[i]);
+        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+        if(n)(void)e06_offer(&usbq,b,n-1u);
+    }
+    if(e06_used(&usbq)<=E06_FIFO_N-128u){
+        e10_packet(p,42u,session,++usb_seq);sw_put32(p+12,HMI_FW_PACKED);
+        const uint32_t more[]={link_diag.local[D_RX],link_diag.local[D_DUP],link_diag.hw[HD_ORE],
+            link_diag.hw[HD_FE],link_diag.hw[HD_NE],link_diag.hw[HD_PE],link_diag.hw[HD_TX_DMA],
+            link_diag.local_reset,last_recovery,last_recovery_ms,e37_blocker(miliseconds),
+            (last_denied_op<<16)|last_denied_result};
+        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,more[i]);
+        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+        if(n)(void)e06_offer(&usbq,b,n-1u);
+    }
+    if(e06_used(&usbq)<=E06_FIFO_N-128u){
+        e10_packet(p,43u,session,++usb_seq);sw_put32(p+12,HMI_FW_PACKED);
+        uint32_t adc[4];e37_encoder_diag(adc);
+        const uint32_t more[]={link_diag.peer_changes,link_diag.invalid_samples,link_diag.telemetry_rate,
+            miliseconds-last_main_ms,link_diag.hmi_reason,adc[0],adc[1],adc[2],adc[3],
+            e11_ui_cap,e11_ui_generation,e11_ui_saved_mask};
+        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,more[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n)(void)e06_offer(&usbq,b,n-1u);
     }
@@ -394,6 +441,8 @@ static void receive_frame(SWFrame *f)
                 e25_rejected=!(storage&E25_SAVE)||!e25_equal(x,e25_wanted);
                 e25_pending=false;e25_synced=false;
             }
+        }else if(op==41u&&peer==session&&connected){
+            main_arm_blockers=sw_get32(p+60)&0xffffu;main_arm_stamp=miliseconds;
         }else if(op==E21_TIMING){
             /* Read-only timing report is forwarded to USB; no control effect. */
         }else if(op==E10_STATUS){
@@ -416,6 +465,8 @@ static void receive_frame(SWFrame *f)
                     ctl_op=sw_get32(p+24);
                     if(command_op&&id==command_id&&ctl_op==command_op){
                         uint32_t result=sw_get32(p+20);
+                        if(result!=E10_OK){last_denied_op=command_op;last_denied_result=result;}
+                        else if(command_op==last_denied_op)last_denied_op=last_denied_result=0;
                         if(command_op==E15_ARM_PREP)e15_ui_arm_token=result==E10_OK?id:0;
                         if(command_op==E25_SYNC)e25_synced=result==E10_OK;
                         if(command_op==E25_CONFIG&&result!=E10_OK){e25_pending=false;e25_rejected=true;e25_synced=false;}

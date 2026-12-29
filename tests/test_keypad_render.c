@@ -9,6 +9,7 @@ static bool limit_online;
 bool e25_fresh(uint32_t now){(void)now;return limit_online;}
 bool e25_editable(uint32_t now){return e25_fresh(now);}
 bool e25_arm_ready(uint32_t now){return e25_fresh(now);}
+uint32_t e37_blocker(uint32_t now){(void)now;return 0;}
 uint32_t e16_ui[12],e16_ui_id,e16_ui_ms;
 uint32_t e17_ui[12],e17_ui_id,e17_ui_ms;
 uint32_t e18_ui_fault,e18_ui_pulses,e18_ui_age,e18_ui_saved_count[2],e18_ui_saved_max[2];

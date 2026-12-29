@@ -19,11 +19,16 @@ def run(args):
                   snapshots=[], measurements=[], errors=[], decode_errors=0)
     monitor = BenchMonitor()
     monitor.diagnostic = True
+    report["startup_attempts"] = 0
     pending = bytearray()
     last = {}
     port = None
     start = time.monotonic()
     next_snapshot = 0.0
+    next_progress = 0.0
+    ready_at = None
+    last_main_at = None
+    next_start = start
 
     def save():
         tmp = path.with_suffix(".tmp")
@@ -31,11 +36,14 @@ def run(args):
         tmp.replace(path)
 
     def frame(data):
+        nonlocal last_main_at
         try:
             typ, seq, uptime, boot, payload = decode(data)
         except (ValueError, struct.error):
             report["decode_errors"] += 1
             return
+        if boot == MAIN:
+            last_main_at = time.monotonic()
         if boot == MAIN and typ == 0x34:
             v = struct.unpack("<16I", payload)
             if v[0] == MAGIC and v[1] in (25, 26, 28):
@@ -54,10 +62,26 @@ def run(args):
 
     try:
         port = Port(args.port)
-        port.send("STREAM START")
-        print("Recording only; this script never controls output.", flush=True)
-        while time.monotonic()-start < args.seconds:
-            pending.extend(port.read())
+        print("Waiting for telemetry; leave output disabled until READY.", flush=True)
+        while ready_at is None or time.monotonic()-ready_at < args.seconds:
+            now = time.monotonic()
+            if ready_at is None:
+                if now-start >= 10:
+                    raise RuntimeError("No complete Main telemetry after 10 s; check USB and Main link")
+                if now >= next_start:
+                    port.send("STREAM START")
+                    report["startup_attempts"] += 1
+                    next_start = now+2
+            elif now-last_main_at > 5:
+                raise RuntimeError("Main telemetry stopped for 5 s")
+            data = port.read()
+            if data:
+                now = time.monotonic()
+                monitor.usb_bytes += len(data)
+                if monitor.last_bytes:
+                    monitor.max_feed_gap_ms = max(monitor.max_feed_gap_ms,(now-monitor.last_bytes)*1000)
+                monitor.last_bytes = now
+            pending.extend(data)
             while (i := pending.find(0)) >= 0:
                 packet = bytes(pending[:i])
                 del pending[:i+1]
@@ -66,20 +90,27 @@ def run(args):
             if len(pending) > 4096:
                 pending.clear()
                 report["decode_errors"] += 1
-            elapsed = time.monotonic()-start
+            now = time.monotonic()
+            if ready_at is None and monitor.status and monitor.diag:
+                ready_at = now
+                report["ready_host_s"] = round(now-start,3)
+                print("READY: recording only; this script never controls output.", flush=True)
+            elapsed = now-start
             if elapsed >= next_snapshot:
                 report["snapshots"].append(dict(host_s=round(elapsed, 3),
                     telemetry=monitor.snapshot()))
                 next_snapshot = elapsed+1
-                if int(elapsed) % 10 == 0:
+                if elapsed >= next_progress:
+                    next_progress = elapsed+10
                     status = monitor.status or {}
                     print(f"{elapsed:.0f}s: pulses={status.get('pulses')}, fault={status.get('fault')}", flush=True)
                     save()
-        report["complete"] = bool(monitor.status and monitor.diag)
+        report["complete"] = ready_at is not None
     except KeyboardInterrupt:
         report["interrupted"] = True
     except Exception as exc:
         report["error"] = str(exc)
+        print("FAIL:", report["error"], flush=True)
     finally:
         if port is not None:
             port.close()

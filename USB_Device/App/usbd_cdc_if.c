@@ -23,6 +23,7 @@
 
 /* USER CODE BEGIN INCLUDE */
 #include "hmi_usb.h"
+#include "e42_control.h"
 #include "stm32g4xx.h"
 #include <string.h>
 
@@ -102,6 +103,7 @@ uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 static volatile E22Command e22_pending;
 static volatile bool e22_keep;
 #endif
+static volatile E42Command e42_pending;
 static HmiUsbCommand usb_parser;
 static volatile uint8_t e10_requests,e20_requests;
 static char e10_line[24];static uint8_t e10_len,e10_bad;
@@ -109,6 +111,10 @@ static void e10_feed(uint8_t c){
     if(c=='\n'){
         static const char *const names[]={"BENCH ARM","BENCH DISARM","CAL ZERO","BENCH PAUSE","BENCH RESUME","CAL TEST REF","SAVE CAP","SAVE CAL"};
         uint8_t n=e10_len;if(n&&e10_line[n-1]=='\r')--n;
+        if(!e10_bad){
+            E42Command c=e42_parse(e10_line,n);
+            if(c.op==E42_DISABLE||(!e42_pending.op&&c.op))e42_pending=c;
+        }
         #ifdef DEBUG
         if(!e10_bad){
             E22Command c=e22_parse(e10_line,n);
@@ -193,7 +199,7 @@ static int8_t CDC_Init_FS(void)
 {
   /* USER CODE BEGIN 3 */
   usb_parser = (HmiUsbCommand){0};
-  usb_requests = 0;e10_requests=e10_len=e10_bad=0;
+  usb_requests = 0;e10_requests=e10_len=e10_bad=0;e42_pending=(E42Command){0};
   #ifdef DEBUG
   e22_pending=(E22Command){0};e22_keep=false;
   #endif
@@ -213,7 +219,7 @@ static int8_t CDC_DeInit_FS(void)
 {
   /* USER CODE BEGIN 4 */
   usb_parser = (HmiUsbCommand){0};
-  usb_requests = 0;e10_requests=e10_len=e10_bad=0;
+  usb_requests = 0;e10_requests=e10_len=e10_bad=0;e42_pending=(E42Command){0};
   #ifdef DEBUG
   e22_pending=(E22Command){0};e22_keep=false;
   #endif
@@ -397,6 +403,11 @@ uint8_t CDC_TakeUsbRequests(uint32_t *epoch)
 }
 
 
+E42Command CDC_TakeE42Command(void){
+    uint32_t mask=__get_PRIMASK();__disable_irq();
+    E42Command c=e42_pending;e42_pending=(E42Command){0};
+    __set_PRIMASK(mask);return c;
+}
 uint8_t CDC_TakeE10Requests(void){
     uint32_t primask=__get_PRIMASK();__disable_irq();
     uint8_t r=e10_requests;e10_requests=0;__set_PRIMASK(primask);return r;
@@ -421,3 +432,4 @@ E22Command CDC_TakeE22Command(bool *keep){
 /**
   * @}
   */
+

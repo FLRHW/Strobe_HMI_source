@@ -167,6 +167,16 @@ bool e22_app_set(uint32_t f,uint32_t w){
     return true;
 }
 #endif
+/* Production reduction only. No arm, supply/capacitance change or lock bypass. */
+#include "e42_control.h"
+bool e42_app_reduce(uint32_t f,uint32_t w){
+    if(page!=HMI_HOME||parameters.locked||
+       !e42_nonincrease(f,w,(uint32_t)parameters.requested[FREQUENCY],(uint32_t)parameters.requested[PERIOD]))return false;
+    HmiParameters next=parameters;
+    if(!hmi_parameter_set(&next,FREQUENCY,(int32_t)f)||!hmi_parameter_set(&next,PERIOD,(int32_t)w))return false;
+    parameters=next;
+    return true;
+}
 void e07_app_settings(uint32_t out[4]){
     for(unsigned i=0;i<3;++i)out[i]=(uint32_t)parameters.requested[i];
     out[3]=parameters.capacitance_uF;

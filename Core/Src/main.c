@@ -10,6 +10,7 @@
 #include "e20_recovery.h"
 #include "hmi_diag_data.h"
 #include "e25_hmi.h"
+#include "e42_control.h"
 extern HmiLinkDiagnostics link_diag;
 #define LINK_RX_N 4096u
 #include "e05b_dma.h"
@@ -27,6 +28,10 @@ extern void e10_app_invalidate(void);
 extern void e37_encoder_diag(uint32_t out[4]);
 extern uint8_t CDC_TakeE10Requests(void);
 extern uint8_t CDC_TakeE20Requests(void);
+extern E42Command CDC_TakeE42Command(void);
+extern bool e42_app_reduce(uint32_t f,uint32_t w);
+static E42Command e42_last;
+static uint32_t e42_result;
 extern void e11_app_adopt_cap(uint32_t cap);
 #ifdef DEBUG
 #include "e22_bench.h"
@@ -190,7 +195,7 @@ static void usb_commands(void){
 #ifdef DEBUG
         if(e22_active)new_session();
 #endif
-        stream=0;usb_epoch=epoch;e06_reset(&usbq);}
+        stream=0;usb_epoch=epoch;e42_last=(E42Command){0};e06_reset(&usbq);}
     if(standard&128u){
 #ifdef DEBUG
         if(e22_active)new_session();
@@ -261,6 +266,33 @@ static void usb_commands(void){
         }
     }
 #endif
+    E42Command reduction=CDC_TakeE42Command();
+    if(reduction.op){
+        e42_last=reduction;e42_result=E42_NOT_READY;
+        if(reduction.op==E42_DISABLE){
+            /* Cancel an uncommitted manual ARM and use the ordinary DISARM path. */
+            e15_ui_arm_token=0;local_op=0;
+#ifdef DEBUG
+            e24_arm_stage=0;
+            if(e22_active)new_session();
+#endif
+            if(issue_command(E10_DISARM,0,0))e42_result=E42_ACCEPTED;
+        }else if(stream&&connected&&!paused&&e25_arm_ready(miliseconds)&&
+            e10_ui_state==E10_RUNNING&&!e18_ui_fault&&!cal_busy&&!e15_ui_cal_open&&
+            !command_op&&!local_op&&configured_id&&configured_id==request_id&&!requested_pending&&
+            (uint32_t)(miliseconds-e10_ui_last_status)<500u
+#ifdef DEBUG
+            &&!e22_active
+#endif
+            ){
+            uint32_t ui[4];e07_app_settings(ui);
+            E07Tuple current={ui[0],ui[1],ui[2],ui[3]};
+            if(!memcmp(&requested,&current,sizeof current)){
+                if(!e42_nonincrease(reduction.f,reduction.w,ui[1],ui[0]))e42_result=E42_BAD_PROFILE;
+                else e42_result=e42_app_reduce(reduction.f,reduction.w)?E42_ACCEPTED:E42_LOCAL_DENIED;
+            }
+        }
+    }
     if(local_op){
 #ifdef DEBUG
         if(e22_active&&e24_arm_stage&&local_op==E10_DISARM){new_session();return;}
@@ -324,6 +356,10 @@ static void usb_report(void){
             miliseconds-last_main_ms,link_diag.hmi_reason,adc[0],adc[1],adc[2],adc[3],
             e11_ui_cap,e11_ui_generation,e11_ui_saved_mask};
         (void)usb_control_report(43u,HMI_FW_PACKED,more);
+    }
+    if(e42_last.op&&e06_used(&usbq)<=E06_FIFO_N-128u){
+        const uint32_t result[12]={e42_last.tag,e42_last.op,e42_result,e42_last.f,e42_last.w};
+        (void)usb_control_report(45u,0,result);
     }
     usb_hello=0;usb_due=miliseconds+500u;
 }

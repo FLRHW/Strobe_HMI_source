@@ -182,14 +182,14 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
         if(row==0)put(&r,4,"LIMIT STATUS");
         bool known=fresh&&e25_fresh(now);
         if(row==1){
-            static const char *const why[]={"","NO UART LINK","FW VERSION MISMATCH","MAIN FW UNKNOWN",
+            static const char *const why[]={"","NO UART LINK","PROTOCOL MISMATCH","MAIN FW UNKNOWN",
                 "LIMIT DATA INVALID","LIMIT SAVE REJECTED","LIMIT SAVE PENDING","LIMIT DATA INVALID",
                 "STORAGE FULL","LIMIT SYNC PENDING","CALIBRATION ACTIVE","COMMAND PENDING","SETTINGS PENDING",
                 "ADC DATA NOT READY","CALIBRATION ACTIVE","LIMIT CAL INVALID","LIMIT SYNC PENDING",
                 "CAP NOT SAVED","SETTINGS PENDING","VCOL CAL INVALID","MAIN CMD REJECTED"};
             uint32_t b=e37_blocker(now);
             if(!fresh||!known||b||p->locked||!(e25_ui[3]&E25_SAVE)){
-                put(&r,0,!fresh?"NO UART LINK":b&&b<sizeof why/sizeof *why?why[b]:p->locked?"PARAMETERS LOCKED":"LIMIT DATA INVALID");r.color=RED;
+                put(&r,0,b==2u?why[b]:!fresh?"NO UART LINK":b&&b<sizeof why/sizeof *why?why[b]:p->locked?"PARAMETERS LOCKED":"LIMIT DATA INVALID");r.color=RED;
             }
         }
         if(row>=2&&row<=9){
@@ -287,8 +287,8 @@ static UiRow row_for(HmiPage page, uint8_t row, const HmiParameters *p,
             if(row==8){
                 bool known=e25_fresh(now),alarm=known&&((e25_ui[4]|e25_ui[5]|e25_ui[7]|e25_ui[8])!=0);
                 bool invalid=known&&!(e25_ui[3]&E25_SAVE);
-                bool blocked=e37_blocker(now)!=0;
-                put(&r,0,main_fault?"MAIN FAULT":!fresh?"NO UART LINK":alarm?"LIMIT WARNING":invalid?"LIMIT DATA INVALID":blocked?"LIMIT STATUS":known&&!e25_ui[6]?"LIMITS OK":"LIMIT STATUS");
+                uint32_t blocker=e37_blocker(now);bool blocked=blocker!=0;
+                put(&r,0,main_fault?"MAIN FAULT":blocker==2u?"LIMIT STATUS":!fresh?"NO UART LINK":alarm?"LIMIT WARNING":invalid?"LIMIT DATA INVALID":blocked?"LIMIT STATUS":known&&!e25_ui[6]?"LIMITS OK":"LIMIT STATUS");
                 r.color=!fresh||main_fault||alarm||invalid||blocked?RED:known&&!e25_ui[6]?GREEN:UI_MUTED;
             }
             else {put(&r,0,e10_ui_state>=2&&e10_ui_state<=4?"DISABLE OUTPUT":"ENABLE OUTPUT");r.color=!fresh||main_fault?UI_MUTED:e10_ui_state>=2&&e10_ui_state<=4?YELLOW:e25_arm_ready(now)?WHITE:UI_MUTED;}

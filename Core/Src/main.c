@@ -77,19 +77,22 @@ static uint32_t e25_stamp,e25_sent,e25_sent_session;
 static uint32_t main_arm_blockers,main_arm_stamp,last_recovery,last_recovery_ms;
 static uint32_t last_denied_op,last_denied_result;
 bool e25_fresh(uint32_t now){return connected&&!paused&&e25_seen&&(uint32_t)(now-e25_stamp)<2500u;}
-static bool e30_pair(void){
-    uint32_t version=((uint32_t)link_diag.main_version[0]<<16)|
-                     ((uint32_t)link_diag.main_version[1]<<8)|link_diag.main_version[2];
-    return link_diag.main_valid&&version==HMI_REQUIRED_MAIN_FW;
+static uint32_t contract_peer;
+static bool e30_pair(uint32_t now){
+    return connected&&!paused&&contract_peer==session&&link_diag.main_valid&&
+        (uint32_t)(now-link_diag.main_stamp)<2500u&&
+        e39_compatible(link_diag.main_contract,link_diag.main_caps);
 }
-bool e25_editable(uint32_t now){return e30_pair()&&e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
+bool e25_editable(uint32_t now){return e30_pair(now)&&e25_fresh(now)&&!e25_pending&&!(e25_ui[3]&E25_FULL)&&
     e10_ui_state==E10_INHIBITED&&!command_op&&!local_op&&!cal_busy&&!e15_ui_cal_open;}
-bool e25_arm_ready(uint32_t now){return e30_pair()&&e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
+bool e25_arm_ready(uint32_t now){return e30_pair(now)&&e25_fresh(now)&&e25_synced&&!e25_pending&&!e25_rejected&&(e25_ui[3]&E25_SAVE);}
 
 /* Priority-coded current reason. Actual Main guard stays authoritative. */
 uint32_t e37_blocker(uint32_t now){
+    if(!paused&&link_diag.main_valid&&(uint32_t)(now-link_diag.main_stamp)<2500u&&
+       !e39_compatible(link_diag.main_contract,link_diag.main_caps))return 2u;
     if(!connected||paused)return 1u;
-    if(!e30_pair())return link_diag.main_valid?2u:3u;
+    if(!e30_pair(now))return 3u;
     if(!e25_fresh(now))return 4u;
     if(e25_rejected)return 5u;
     if(e25_pending)return 6u;
@@ -140,7 +143,7 @@ static void new_session(void){
     e24_arm_stage=0;
     if(e22_active){e22_active=false;e22_report_pending=true;}
 #endif
-    link_diag.cap_editable=false;e25_seen=e25_synced=false;main_arm_stamp=main_arm_blockers=last_denied_op=last_denied_result=0;
+    contract_peer=0;link_diag.cap_editable=false;e25_seen=e25_synced=false;main_arm_stamp=main_arm_blockers=last_denied_op=last_denied_result=0;
     rx_recovery=(E20Recovery){0};bench_inject=0;
     session+=1u;if(!session)session=0xe1711000u;
     local_op=local_arg=local_ref=0;e15_ui_arm_token=e15_ui_cal_open=0;
@@ -152,6 +155,7 @@ static void new_session(void){
 }
 static bool issue_command(uint32_t op,uint32_t arg,uint32_t ref){
     if(!connected||paused||!nv_seen)return false;
+    if(op!=E10_DISARM&&!e30_pair(miliseconds))return false;
     if((op==E10_CAL_CAPTURE||op==E11_CAL_SAVE||op==E11_CAP_SAVE)&&(e10_ui_state!=E10_INHIBITED||cal_busy))return false;
     if((op==E10_ARM||op==E15_ARM_PREP)&&(!e25_arm_ready(miliseconds)||cal_busy||!configured_id||requested_pending||configured_id!=request_id||e10_ui_state!=E10_INHIBITED))return false;
     if(command_op&&op!=E10_DISARM)return false;
@@ -176,7 +180,7 @@ static uint32_t e28_start_blockers(void){
     return e28_ui_blockers()|(e22_active?4u:0u)|(!stream?8u:0u)|
         (!connected?16u:0u)|(paused?32u:0u)|(!nv_seen?64u:0u)|
         (cal_busy||e15_ui_cal_open?128u:0u)|(e10_ui_state!=E10_INHIBITED?256u:0u)|
-        (command_op?512u:0u)|((uint32_t)(miliseconds-e10_ui_last_status)>=500u?1024u:0u);
+        (command_op?512u:0u)|((uint32_t)(miliseconds-e10_ui_last_status)>=500u?1024u:0u)|(!e30_pair(miliseconds)?2048u:0u);
 }
 static uint32_t e28_start_denied;
 #endif
@@ -230,7 +234,7 @@ static void usb_commands(void){
     if(e25_pending&&(uint32_t)(miliseconds-e25_sent)>=8000u){
         e25_pending=false;e25_rejected=true;e25_synced=false;
     }
-    if(e30_pair()&&e25_fresh(miliseconds)&&!e25_pending&&!e25_synced&&(e25_ui[3]&E25_SAVE)&&
+    if(e30_pair(miliseconds)&&e25_fresh(miliseconds)&&!e25_pending&&!e25_synced&&(e25_ui[3]&E25_SAVE)&&
        !command_op&&!local_op&&e10_ui_state==E10_INHIBITED)
         issue_command(E25_SYNC,e25_saved.energy_mj,e25_pack(e25_saved));
     uint8_t actions=CDC_TakeE10Requests();
@@ -265,37 +269,38 @@ static void usb_commands(void){
         if(sent||local_op==E10_ARM||local_op==E15_ARM_PREP||!connected)local_op=0;
     }
 }
+/* Shared report encoding saves duplicated flash; the report packet and
+ * FIFO admission rules are unchanged. id==0 means use sequence as before. */
+static __attribute__((noinline)) bool usb_control_report(uint32_t op,uint32_t id,const uint32_t words[12]){
+    uint8_t p[64],b[SW_MAX_WIRE];
+    ++usb_seq;e10_packet(p,op,session,id?id:usb_seq);
+    for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,words[i]);
+    uint8_t n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
+    if(n)(void)e06_offer(&usbq,b,n-1u);
+    return n!=0;
+}
 static void usb_report(void){
     if(!stream||(!usb_hello&&(int32_t)(miliseconds-usb_due)<0))return;
     if(e06_used(&usbq)>E06_FIFO_N-128u)return;
-    uint8_t p[64],b[SW_MAX_WIRE];e10_packet(p,E10_USB_STATUS,session,++usb_seq);
+    
     uint32_t words[]={connected,paused,rx_bad,seq_bad,tx_bad,link_rx_peak,max_gap,max_app,
         usbq.dropped_frames,usbq.peak,usb_fail,probe_missed};
-    for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,words[i]);
-    uint8_t n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
-    if(n)(void)e06_offer(&usbq,b,n-1u);
+    (void)usb_control_report(E10_USB_STATUS,0,words);
 #ifdef DEBUG
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
             e22_active?(uint32_t)(miliseconds-e22_stamp):0u,HMI_FW_PACKED,e24_arm_stage,e28_start_denied,0,0};
-        for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
-        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
-        if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
+        if(usb_control_report(E22_USB_STATUS,0,bench))e22_report_pending=false;
     }
 #endif
     /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,HMI_FW_PACKED);
         uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
             link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
             link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
-        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,rx[i]);
-        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
-        if(n)(void)e06_offer(&usbq,b,n-1u);
+        (void)usb_control_report(39u,HMI_FW_PACKED,rx);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,HMI_FW_PACKED);
         uint32_t flow[]={E06_FIFO_N,e06_used(&usbq),usbq.peak,usbq.offered_frames,
             usbq.dropped_frames,usbq.dropped_bytes,usbq.accepted_bytes,usb_busy,usb_fail,usb_stall_max,
 #ifdef DEBUG
@@ -304,29 +309,21 @@ static void usb_report(void){
             UINT32_MAX,UINT32_MAX
 #endif
         };
-        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,flow[i]);
-        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
-        if(n)(void)e06_offer(&usbq,b,n-1u);
+        (void)usb_control_report(40u,HMI_FW_PACKED,flow);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,42u,session,++usb_seq);sw_put32(p+12,HMI_FW_PACKED);
         const uint32_t more[]={link_diag.local[D_RX],link_diag.local[D_DUP],link_diag.hw[HD_ORE],
             link_diag.hw[HD_FE],link_diag.hw[HD_NE],link_diag.hw[HD_PE],link_diag.hw[HD_TX_DMA],
             link_diag.local_reset,last_recovery,last_recovery_ms,e37_blocker(miliseconds),
             (last_denied_op<<16)|last_denied_result};
-        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,more[i]);
-        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
-        if(n)(void)e06_offer(&usbq,b,n-1u);
+        (void)usb_control_report(42u,HMI_FW_PACKED,more);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,43u,session,++usb_seq);sw_put32(p+12,HMI_FW_PACKED);
         uint32_t adc[4];e37_encoder_diag(adc);
         const uint32_t more[]={link_diag.peer_changes,link_diag.invalid_samples,link_diag.telemetry_rate,
             miliseconds-last_main_ms,link_diag.hmi_reason,adc[0],adc[1],adc[2],adc[3],
             e11_ui_cap,e11_ui_generation,e11_ui_saved_mask};
-        for(unsigned i=0;i<12u;++i)sw_put32(p+16+4*i,more[i]);
-        n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
-        if(n)(void)e06_offer(&usbq,b,n-1u);
+        (void)usb_control_report(43u,HMI_FW_PACKED,more);
     }
     usb_hello=0;usb_due=miliseconds+500u;
 }
@@ -389,7 +386,7 @@ static __attribute__((optimize("O2"))) void probe_service(void)
                 sw_put32(p+24,x.col_dv);sw_put32(p+28,x.blank_us);
             }
         }
-        else hello_sent=1;
+        else {sw_put32(p+16,E39_CONTRACT);hello_sent=1;}
         type=SW_CONTROL;
     }else{
         uint32_t ui[4];e07_app_settings(ui);E07Tuple t={ui[0],ui[1],ui[2],ui[3]};
@@ -422,11 +419,17 @@ static void receive_frame(SWFrame *f)
     }else if(e10_packet_valid(f)){
         const uint8_t *p=f->p;uint32_t op=sw_get32(p+4),peer=sw_get32(p+8),id=sw_get32(p+12);
         if(op==E19_DIAG){
+            if(connected&&peer!=session)return; /* never refresh contract with another peer */
             for(unsigned i=0;i<8;++i)link_diag.main[i]=sw_get32(p+16+4*i);
             uint32_t v=sw_get32(p+48);link_diag.main_version[0]=(uint8_t)(v>>16);link_diag.main_version[1]=(uint8_t)(v>>8);link_diag.main_version[2]=(uint8_t)v;
             link_diag.main_caps=(uint16_t)(v>>24);link_diag.main_reset=(uint16_t)sw_get32(p+52);
+            link_diag.main_contract=(uint16_t)(sw_get32(p+52)>>16);
+            contract_peer=peer;
             link_diag.stop_reason=(uint8_t)id;link_diag.stop_ms=sw_get32(p+56);link_diag.stop_pulses=sw_get32(p+60);
             link_diag.main_stamp=miliseconds;link_diag.main_valid=link_diag.main_reset_valid=true;
+            if(connected&&!e39_compatible(link_diag.main_contract,link_diag.main_caps)){
+                note_recovery(D_HELLO);new_session();return;
+            }
         }else if(op==E25_STATUS&&peer==session&&connected){
             uint32_t pol=sw_get32(p+24),stored=sw_get32(p+28);
             E25Settings x=e30_col_unpack(sw_get32(p+16),sw_get32(p+20),pol,stored>>2);
@@ -487,7 +490,7 @@ static void receive_frame(SWFrame *f)
             e11_ui_scale_mask=sw_get32(p+40);e11_ui_scaled[0]=sw_get32(p+44);e11_ui_scaled[1]=sw_get32(p+48);
             e11_ui_slots=sw_get32(p+52);uint32_t r=sw_get32(p+56);if(r)e11_ui_save_result=r;
             if(!nv_seen){nv_seen=1;e11_app_adopt_cap(cap);next_probe=miliseconds;}
-            link_diag.cap_editable=true;
+            link_diag.cap_editable=e30_pair(miliseconds);
         }else if(op==E10_CAL_RESULT&&peer==session&&cal_busy&&id==command_id){
             cal_busy=0;e11_ui_cal_result=sw_get32(p+16)==E10_OK?1u:2u;
             e11_ui_ref=sw_get32(p+24);if(sw_get32(p+20)==2u&&sw_get32(p+16)==E10_OK&&(sw_get32(p+56)&2u))e18_ui_current_draft=e11_ui_ref;e11_ui_cal_raw[0]=sw_get32(p+36);e11_ui_cal_raw[1]=sw_get32(p+40);
@@ -540,6 +543,7 @@ static __attribute__((optimize("O2"))) void service(void)
     link_diag.hw[HD_RX_DMA]=link_dma_te;
     link_diag.dma_empty=link_dma_empty;link_diag.dma_both=link_dma_both;
     link_diag.dma_phase=link_dma_phase;link_diag.dma_snapshot=link_dma_snapshot;
+    if(connected&&!paused&&contract_peer==session&&miliseconds-link_diag.main_stamp>=2500u){note_recovery(D_HEARTBEAT);new_session();}
     if(connected&&!paused&&(miliseconds-last_main_ms>1000u||miliseconds-e10_ui_last_status>1000u)){++link_diag.local[D_TIMEOUT];note_recovery(D_HEARTBEAT);new_session();}
     if(miliseconds-e10_ui_raw_ms>1000u){e10_ui_raw_valid=0;e11_ui_scale_mask=0;}
     if(miliseconds-e10_ui_last_status>1000u)e10_ui_state=E10_WAIT;

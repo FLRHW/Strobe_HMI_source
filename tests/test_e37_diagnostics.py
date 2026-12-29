@@ -38,3 +38,10 @@ assert watchdog_transition_verified(before,new,0x020012,0x020117)
 assert not watchdog_transition_verified(before,new)
 assert not watchdog_transition_verified(before,after,0x020012,0x020117)
 print("E38 exact watchdog pairing PASS")
+
+new["diag"].update(version=0x020013,contract=0x3901,caps=255)
+new["hmi_detail"]["version"]=0x020118
+assert watchdog_transition_verified(before,new,0x020013,0x020118)
+new["diag"]["contract"]=0
+assert not watchdog_transition_verified(before,new,0x020013,0x020118)
+print("E39 watchdog contract PASS")

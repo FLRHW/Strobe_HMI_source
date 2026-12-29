@@ -4,10 +4,9 @@
 #include <stdbool.h>
 #define HMI_FW_MAJOR 2u
 #define HMI_FW_MINOR 1u
-#define HMI_FW_PATCH 23u
+#define HMI_FW_PATCH 24u
 #define HMI_FW_PACKED ((HMI_FW_MAJOR<<16)|(HMI_FW_MINOR<<8)|HMI_FW_PATCH)
-/* Exact matching Main release required by limit ownership and arming. */
-#define HMI_REQUIRED_MAIN_FW 0x020012u
+#include "e39_contract.h"
 enum { HD_ORE, HD_FE, HD_NE, HD_PE, HD_RX_DMA, HD_TX_DMA, HD_RING, HD_HW_COUNT };
 enum { HD_OVERVIEW, HD_UART, HD_FRAMES, HD_MAIN, HD_INFO, HD_STOP, HD_PAGE_COUNT };
 typedef struct {
@@ -17,7 +16,7 @@ typedef struct {
     uint32_t status_stamp,status_uptime,status_fault,status_pulses;
     bool status_seen;
     uint8_t stop_reason,hmi_reason;
-    uint16_t local_reset,main_reset,main_caps;
+    uint16_t local_reset,main_reset,main_caps,main_contract;
     uint8_t main_version[3];
     bool main_valid,main_reset_valid,cap_editable;
 } HmiLinkDiagnostics;

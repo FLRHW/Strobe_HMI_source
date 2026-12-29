@@ -59,7 +59,7 @@ class Monitor:
             self.fault_detail = dict(zip(FAULT_DETAIL.split(),v[4:]),fault=ident)
         elif op == 29:
             self.diag = dict(zip(COUNTERS.split(),v[4:12]), reason=ident,
-                             version=v[12]&0xffffff, caps=v[12]>>24, reset=v[13],
+                             version=v[12]&0xffffff, caps=v[12]>>24, reset=v[13]&0xffff, contract=v[13]>>16,
                              stop_ms=v[14],stop_pulses=v[15])
         elif op == 30:
             self.timing = dict(zip(TIMING.split(),v[4:]),fault=ident)

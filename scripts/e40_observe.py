@@ -13,6 +13,19 @@ from e18_capture import Port, MAIN, USB, MAGIC, decode
 from e24_overnight import BenchMonitor
 
 
+def capture_chunk(payload):
+    cid, pid, anchor, off, n, rise, pre, count = struct.unpack_from("<IIIHBBHH", payload)
+    if (not cid or not pid or count != 128 or pre != 32 or rise > 1 or
+            off >= count or off % 15 or n != min(15, count-off)):
+        raise ValueError("invalid capture metadata")
+    samples = list(struct.iter_unpack("<3H", payload[20:20+6*n]))
+    if len(samples) != n or any(v > 4095 for row in samples for v in row):
+        raise ValueError("invalid capture samples")
+    return dict(capture_id=cid, pulse_id=pid, anchor_scan=anchor,
+                offset=off, rising=bool(rise), pre_scans=pre,
+                total_scans=count, samples=samples)
+
+
 def run(args):
     path = Path("e40-observe-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".json")
     report = dict(duration_s=args.seconds, note=args.note, complete=False,
@@ -20,6 +33,10 @@ def run(args):
     monitor = BenchMonitor()
     monitor.diagnostic = True
     report["startup_attempts"] = 0
+    if args.raw_captures:
+        report["capture_chunks"] = []
+        report["capture_format"] = dict(scan_period_us=2, channels=["bus","current","collector"])
+        report["capture_decode_errors"] = 0
     pending = bytearray()
     last = {}
     port = None
@@ -44,6 +61,15 @@ def run(args):
             return
         if boot == MAIN:
             last_main_at = time.monotonic()
+        if args.raw_captures and boot == MAIN and typ == 0x39:
+            try:
+                chunk = capture_chunk(payload)
+                chunk.update(uptime_ms=uptime, sequence=seq,
+                             host_s=round(time.monotonic()-start,3),
+                             peer=(monitor.status or {}).get("peer"))
+                report["capture_chunks"].append(chunk)
+            except (ValueError, struct.error):
+                report["capture_decode_errors"] += 1
         if boot == MAIN and typ == 0x34:
             v = struct.unpack("<16I", payload)
             if v[0] == MAGIC and v[1] in (25, 26, 28):
@@ -126,6 +152,7 @@ def main():
     ap.add_argument("--port", required=True)
     ap.add_argument("--seconds", type=int, default=60, choices=range(5,121), metavar="5..120")
     ap.add_argument("--note", default="")
+    ap.add_argument("--raw-captures", action="store_true", help="record existing 500 kscan/s ADC edge captures")
     return run(ap.parse_args())
 
 

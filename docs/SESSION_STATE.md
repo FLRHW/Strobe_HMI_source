@@ -1,3 +1,7 @@
+## E41 isolated hardware regression — 2026-12-29
+
+Report e24-run-20261229-190357.json: PASS profiles 4 and 5 (200 Hz, 2000 us and 10 us, 60 s requested each). Actual counter deltas 12200/12179 over 61.000/60.899 s snapshots. Measured 199.99/200.00 Hz, 2000/10 us. Both profiles had zero steady-state invalid measurement reports and 255/254 valid NEXT E reports. Main/HMI 2.0.21/2.1.26, CAPS 00FF, calibration record unchanged (cap 2 uF, mask 7, generation 2). Peak block 69099/87040 cycles (79.4%; 17941 cycles/105.5 us margin), no unexpected disarm or reset, no new UART errors or data drops; one final waveform gap at normal bench termination/session transition. Output inhibited and pin low at completion, no fault. Existing loss/timeout 1/1 unchanged. Logic-only regression accepted; energized current-tail/residual numerical comparison and keypad manual confirmation still pending. No repeat isolated profiles required solely for E41. Passive capture only, no automatic arm/setpoint increase. Electrical protection not established by this report.
+
 ## E41 — 2026-12-29 (development branch dev2-check/e41, HMI 2.1.26)
 
 - E40 2 uF local capture at approximately 400 V, 1 Hz, 20 us: 14 complete rising/falling ADC pairs. Host replay uses actual calibration knots and nominal current scaling; mean guarded lamp integral 76.7 mJ, E41 extended integral 139.3 mJ, capacitor energy 144.2 mJ, BUS POST 114.6 V. Replay, not hardware validation or high-current calibration.

@@ -158,10 +158,7 @@ static inline uint32_t hmi_est_width(uint32_t width, uint32_t freq)
 
 /* Preserve fixed positions, fractional digits and the units digit.
  * Reveal a selected leading zero so coarse encoder edits remain visible. */
-#ifndef HMI_UI_FORMAT_FN
-#define HMI_UI_FORMAT_FN static inline
-#endif
-HMI_UI_FORMAT_FN void hmi_ui_number(char out[13], uint32_t value, uint8_t count,
+static inline void hmi_ui_number(char out[13], uint32_t value, uint8_t count,
     uint8_t fraction, bool valid, int8_t selected)
 {
     if (count == 0 || count > 10 || fraction >= count) {
@@ -190,7 +187,7 @@ HMI_UI_FORMAT_FN void hmi_ui_number(char out[13], uint32_t value, uint8_t count,
  * Always preserve at least one blank between label and value. */
 #define HMI_DIAG_COLS 21u
 #define HMI_DIAG_VALUE_END 18u
-HMI_UI_FORMAT_FN bool hmi_ui_diag_field(char out[HMI_DIAG_COLS + 1u],
+static inline bool hmi_ui_diag_field(char out[HMI_DIAG_COLS + 1u],
                                     const char *label, const char *value)
 {
     uint8_t l = 0, v = 0;
@@ -206,7 +203,7 @@ HMI_UI_FORMAT_FN bool hmi_ui_diag_field(char out[HMI_DIAG_COLS + 1u],
 
 /* Counters normally fit; explicitly show overflow rather than losing digits
  * or overwriting the colon. ">" followed by nines is a display lower bound. */
-HMI_UI_FORMAT_FN bool hmi_ui_diag_count(char out[HMI_DIAG_COLS + 1u],
+static inline bool hmi_ui_diag_count(char out[HMI_DIAG_COLS + 1u],
                                     const char *label, uint32_t count)
 {
     char value[13];

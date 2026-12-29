@@ -1,8 +1,5 @@
 /* Stage 3 row-based dashboard. RGB565 palette is intentionally provisional. */
 #pragma GCC optimize ("Os")
-/* Share numeric rendering across the many display rows instead of cloning
- * constant-argument versions under LTO. UI only; never the UART path. */
-#define HMI_UI_FORMAT_FN static __attribute__((noipa))
 #include "hmi_screen.h"
 #include "e19_diag.h"
 #include "hmi_telemetry_view.h"
@@ -67,12 +64,12 @@ static bool key_header_valid[3];
 
 static bool settings_half; /* finish same cached label/color across two DMA strips */
 
-static __attribute__((noipa)) void put(UiRow *r, uint8_t col, const char *s)
+static void put(UiRow *r, uint8_t col, const char *s)
 {
     while (col < UI_COLS && *s) r->text[col++] = *s++;
 }
 
-static __attribute__((noipa)) void right_value(UiRow *r, const char *label, uint32_t value,
+static void right_value(UiRow *r, const char *label, uint32_t value,
                         uint8_t count, uint8_t fraction, const char *unit, bool valid, int8_t selected)
 {
     char formatted[13];

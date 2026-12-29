@@ -97,6 +97,11 @@ jobs:
       - name: E40 automated calibration retention and reasons
         run: python3 tests/test_e40_report.py
 
+      - name: E40 lossless font bitmap regression
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc Core/Src/fonts.c tests/test_e40_font.c -o "$RUNNER_TEMP/test-e40-font"
+          "$RUNNER_TEMP/test-e40-font"
+
       - name: Install pinned Arm GNU Toolchain
         shell: bash
         run: |

@@ -214,7 +214,7 @@ class StartReadiness:
         if flow_fresh and flow.get("blockers",0)&3:
             raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
         synced=not self.require_sync or self.synced_at is not None
-        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113,0x020114) and flow.get("blockers")==0
+        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113,0x020114,0x020115) and flow.get("blockers")==0
                and now-status_at<.5 and status.get("configured") and not status.get("pending")
                and status.get("result")==0
                and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
@@ -473,7 +473,7 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x020114 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
@@ -521,7 +521,7 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x020114 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])

@@ -1,3 +1,7 @@
+## E37 target build checkpoint — 2026-12-29
+
+Both complete CI suites PASS, including new tests and target compile/link with pinned GNU Arm 14.3.1 -Os, Debug. Main source d5b3445fd92ccb57fa74beebf38f9cfea3cd2d2c, run 52500668263: flash 44800/53248 (8448 free), linker RAM 31064/32768 (1704 free). HMI source 60e1540e874550189bddba668df75bdc39e39766, run 52500672740: flash 62896/63488 (592 free), linker RAM 27976/32768 (4792 free). HMI flash 99.07%; prioritize code-size optimization before more feature growth. Static allocation is not measured stack high water; Main RAM margin remains tight. Hardware unvalidated. Proceed paired flash and isolated Test A/B/C as recorded below; no additional oscilloscope repetition unless timing deviation, overnight or HV tests. Docs-only commit.
+
 ## E37 development — 2026-12-29
 
 Branch dev2-check/e37 in both firmware repositories, based on E36 (Main 2.0.16/HMI 2.1.21). E37 Main 2.0.17, HMI 2.1.22, MAIN CAPS 00FFH (legacy packed capability field is eight bits). Clock 170 MHz Main, identical acquisition/collector/limits/pulse generator and watchdog timing, no relaxation of protective policy. No HV testing; overnight remains deferred at owner's request.

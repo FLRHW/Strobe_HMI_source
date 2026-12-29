@@ -237,7 +237,7 @@ class StartReadiness:
         if flow_fresh and flow.get("blockers",0)&3:
             raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
         synced=not self.require_sync or self.synced_at is not None
-        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113,0x020114,0x020115,0x020116) and flow.get("blockers")==0
+        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113,0x020114,0x020115,0x020116,0x020117) and flow.get("blockers")==0
                and now-status_at<.5 and status.get("configured") and not status.get("pending")
                and status.get("result")==0
                and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
@@ -356,7 +356,7 @@ def watchdog_reset_verified(diag,status):
                 and not status.get("fault") and status.get("pulses")==0
                 and status.get("rises")==0 and status.get("falls")==0)
 
-def watchdog_transition_verified(before,after):
+def watchdog_transition_verified(before,after, main_version=0x020011, hmi_version=0x020116):
     old=before.get("status") or {}
     st=after.get("status") or {}
     d=after.get("diag") or {}
@@ -375,7 +375,7 @@ def watchdog_transition_verified(before,after):
         and after.get("diag_peer")==st["peer"]==limits.get("peer")==h1.get("peer")==nv.get("peer")
         and ack.get("op")==WATCHDOG and ack.get("result")==0 and not ack.get("active") and ack.get("serial")!=old_ack.get("serial")
         and all(k in old_nv and old_nv[k]==nv.get(k) for k in ("cap","mask","generation","slots"))
-        and d.get("version")==0x020011 and h1.get("version")==0x020116
+        and d.get("version")==main_version and h1.get("version")==hmi_version
         and h1.get("uptime",0)>h0.get("uptime",0)
         and after.get("diag_uptime") is not None and after["diag_uptime"]<=st.get("uptime",0)+100
         and limits.get("storage",0)&1 and all(k in old_limits and old_limits[k]==limits.get(k) for k in keys)
@@ -523,11 +523,11 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x020011 if args.e37 else 0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x020012 if args.e38 else 0x020011 if args.e37 else 0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             if args.e37:
                 wait(lambda:m.main_uart and m.hmi_detail and m.hmi_overview and m.nv and m.nv["peer"]==m.status["peer"] and m.main_uart["peer"]==m.status["peer"] and m.hmi_detail["peer"]==m.status["peer"] and time.monotonic()-m.at.get(41,0)<3 and time.monotonic()-m.at.get(42,0)<2,5,"E37 detailed diagnostics")
@@ -544,6 +544,7 @@ def run(args):
                 before=m.snapshot()
                 check(before["status"]["uptime"]>3000,"Main uptime too short to prove fresh reset")
                 check(before["limits"]["storage"]&1,"invalid journal before watchdog test")
+                pair=(0x020012,0x020117) if args.e38 else (0x020011,0x020116)
                 event("watchdog preflight",snapshot=before)
                 m.diagnostic=True
                 hmi_base=None
@@ -553,14 +554,17 @@ def run(args):
                 end=time.monotonic()+15
                 while time.monotonic()<end:
                     pump(False)
-                    if watchdog_transition_verified(before,m.snapshot()):
+                    if watchdog_transition_verified(before,m.snapshot(),*pair):
                         break
                 else:raise ValueError("fresh IWDG reset/inhibited state not verified")
                 event("watchdog reset observed",snapshot=m.snapshot())
-                end=time.monotonic()+3
+                recovered_peer=m.status["peer"]
+                end=time.monotonic()+(10 if args.e38 else 3)
                 while time.monotonic()<end:
                     pump(False)
-                    check(watchdog_transition_verified(before,m.snapshot()),"post-watchdog state changed")
+                    check(watchdog_transition_verified(before,m.snapshot(),*pair) and m.status["peer"]==recovered_peer,"post-watchdog state changed")
+                    now=time.monotonic()
+                    check(now-m.at.get(16,0)<1 and now-m.at.get(29,0)<3 and now-m.at.get(41,0)<3 and now-m.at.get(42,0)<3,"post-watchdog telemetry stale")
                 report["watchdog_reset_verified"]=True
                 report["result"]="PASS"
                 print("PASS: new IWDG reset, stored limits and calibration metadata retained, output inhibited, zero post-reset pulses.",flush=True)
@@ -606,7 +610,7 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -755,6 +759,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e38",action="store_true",help="Require E38 pair and detailed diagnostics")
     ap.add_argument("--e37",action="store_true",help="Require E37 pair and detailed diagnostics")
     ap.add_argument("--watchdog-test",action="store_true",help="One inhibited debug-only IWDG test; never arms")
     ap.add_argument("--e36",action="store_true",help="Require E36 pair and verify all limits OFF")
@@ -777,10 +782,11 @@ if __name__=="__main__":
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
+    if args.e38:args.e37=True # inherit detailed diagnostics, with exact E38 versions
     if args.e29 or args.e30 or args.e31 or args.e32 or args.e33 or args.e34 or args.e35 or args.e36 or args.e37:args.e28=True
     if args.self_test:self_test()
     else:
-        if args.watchdog_test and not (args.e37 and args.read_limits and not args.lease_test and not args.idle_seconds and not args.rehearsal):ap.error("watchdog test requires --e37 --read-limits, no other mode")
+        if args.watchdog_test and not (args.e37 and args.read_limits and not args.lease_test and not args.idle_seconds and not args.rehearsal):ap.error("watchdog test requires --e37 or --e38 with --read-limits, no other mode")
         if args.expect_watchdog_reset and not (args.e36 and args.read_limits):ap.error("watchdog verification requires --e36 --read-limits")
         if args.idle_seconds and (not (args.e27 or args.e28) or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 or --e28 and >=10 seconds, no other test mode")
         if args.read_limits or args.e26 or args.e27 or args.e28:args.e25=True

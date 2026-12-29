@@ -29,3 +29,12 @@ for group,key,value in [("status","pulses",1),("status","rises",1),("status","fa
 for key in ("main_reboot","diag_peer","diag_uptime","bench","nv"):
     bad=copy.deepcopy(after);del bad[key];assert not watchdog_transition_verified(before,bad)
 print("E37 detailed diagnostic decoding, fresh watchdog transition and rejection tests PASS")
+
+# E38 keeps strict matching, not simply accepting any diagnostic-capable pair.
+new=copy.deepcopy(after)
+new["diag"]["version"]=0x020012
+new["hmi_detail"]["version"]=0x020117
+assert watchdog_transition_verified(before,new,0x020012,0x020117)
+assert not watchdog_transition_verified(before,new)
+assert not watchdog_transition_verified(before,after,0x020012,0x020117)
+print("E38 exact watchdog pairing PASS")

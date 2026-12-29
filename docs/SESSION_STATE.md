@@ -1,3 +1,7 @@
+## E42 CI result — 2026-12-29
+
+GitHub Actions push run 52596301355, job 162750403579, tested code 75e5ccc7ce5919df5e7844df384f12526870b9cd: PASS all native/host regressions and pinned ARM compile/link, zero warnings. HMI flash 61980/63488 bytes (1508 free; +1040 vs E41), static SRAM 28020/32768 (4748 free; +40). HMI version 2.1.27 / unchanged Main 2.0.21. Initial isolated bench qualification only remains pending; no full E41 regression or Main reflash requested. Offline actual 16-pair E41 replay matched transmitted lamp energy within 0.491 mJ and CAP within 0.507 mJ (approximate float algorithm and FW integer rounding). No electrical protection qualification inferred. Further HMI additions should consider flash headroom.
+
 ## E42 candidate — 2026-12-29
 
 Owner confirms E41 keypad range correct; E41 acceptance complete at tested conditions. E42 HMI 2.1.27 candidate, Main stays E41 2.0.21. See [E42_AUTOMATION.md](E42_AUTOMATION.md) for guarded production USB reduction/DISARM, exact-profile capture and approximate raw replay. Native parser/profile/host/version tests and real E41 replay passed locally. Exact ARM CI and isolated hardware qualification pending. No energized test requested for initial acceptance. No Main code or safety/measurement change.

@@ -59,7 +59,7 @@ class Monitor:
             self.fault_detail = dict(zip(FAULT_DETAIL.split(),v[4:]),fault=ident)
         elif op == 29:
             self.diag = dict(zip(COUNTERS.split(),v[4:12]), reason=ident,
-                             version=v[12]&0xffffff, caps=v[12]>>24,
+                             version=v[12]&0xffffff, caps=v[12]>>24, reset=v[13],
                              stop_ms=v[14],stop_pulses=v[15])
         elif op == 30:
             self.timing = dict(zip(TIMING.split(),v[4:]),fault=ident)
@@ -230,3 +230,4 @@ if __name__=="__main__":
     else:
         if args.duration<10:ap.error("duration must be at least 10 seconds")
         raise SystemExit(run(args))
+

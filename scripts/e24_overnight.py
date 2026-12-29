@@ -214,7 +214,7 @@ class StartReadiness:
         if flow_fresh and flow.get("blockers",0)&3:
             raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
         synced=not self.require_sync or self.synced_at is not None
-        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113) and flow.get("blockers")==0
+        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113,0x020114) and flow.get("blockers")==0
                and now-status_at<.5 and status.get("configured") and not status.get("pending")
                and status.get("result")==0
                and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
@@ -318,8 +318,20 @@ def self_test():
     check(next_reason_summary({0:255,2:5},{0:5,2:3})["busy_ok"],"E35 warm-up exclusion")
     check(not next_reason_summary({0:5,2:250},{})["busy_ok"],"E35 busy regression")
     check(next_reason_summary({4:250},{})["busy_ok"],"E35 real invalid data remains distinct")
-    print("E24/E25/E27/E28/E30/E31/E32/E33/E34/E35 profile monitor self-test PASS")
+    safe=dict(state=1,pin_low=1,fault=0,pulses=0,rises=0,falls=0)
+    check(watchdog_reset_verified({"reset":0x20},safe),"E36 watchdog-reset proof")
+    check(not watchdog_reset_verified({"reset":0x10},safe),"E36 ordinary reset rejected")
+    check(not watchdog_reset_verified({"reset":0x20},dict(safe,rises=1)),"E36 post-reset pulse rejected")
+    check(not watchdog_reset_verified({"reset":0x20},dict(safe,pin_low=0)),"E36 unsafe pin rejected")
+    print("E24/E25/E27/E28/E30/E31/E32/E33/E34/E35/E36 profile monitor self-test PASS")
 
+
+def watchdog_reset_verified(diag,status):
+    # RCC_CSR.IWDGRSTF bit 29 transmitted as CSR >> 24.
+    return bool(diag and status and diag.get("reset",0)&0x20
+                and status.get("state")==1 and status.get("pin_low")==1
+                and not status.get("fault") and status.get("pulses")==0
+                and status.get("rises")==0 and status.get("falls")==0)
 
 def acquisition_deadline(e34):
     return 87040 if e34 else 76800
@@ -328,8 +340,8 @@ def run(args):
     print("LOGIC ONLY: HV physically isolated, stored energy discharged, calibration source disconnected.",flush=True)
     check(args.hv_isolated,"--hv-isolated is required (physical isolation, not software HV OFF)")
     m=BenchMonitor()
-    block_deadline=acquisition_deadline(args.e34 or args.e35)
-    report={"result":"RUNNING","main_clock_hz":170000000 if args.e34 or args.e35 else 150000000,"block_deadline_cycles":block_deadline,"seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"e25":args.e25,"read_limits":args.read_limits,"started":datetime.now().isoformat()}
+    block_deadline=acquisition_deadline(args.e34 or args.e35 or args.e36)
+    report={"result":"RUNNING","main_clock_hz":170000000 if args.e34 or args.e35 or args.e36 else 150000000,"block_deadline_cycles":block_deadline,"seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"e25":args.e25,"read_limits":args.read_limits,"started":datetime.now().isoformat()}
     profiles=[PROFILES[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
     output=Path(args.out)
     check(not output.exists(),"output report already exists")
@@ -461,11 +473,11 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x020114 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
             if args.idle_seconds:
@@ -494,6 +506,13 @@ def run(args):
                 report["result"]="PASS" if m.limits["storage"]&1 else "FAIL"
                 if report["result"]=="FAIL":report["error"]="Main limit journal invalid"
                 print("Stored limits:",m.limits,flush=True)
+                print("Main reset flags: %04XH, uptime: %d ms, pulses: %d" %
+                      (m.diag["reset"],m.status["uptime"],m.status["pulses"]),flush=True)
+                if args.expect_watchdog_reset:
+                    report["watchdog_reset_verified"]=watchdog_reset_verified(m.diag,m.status)
+                    if not report["watchdog_reset_verified"]:
+                        report["result"]="FAIL";report["error"]="IWDG reset / inhibited zero-pulse state not verified"
+                    print("Watchdog reset:", "PASS" if report["watchdog_reset_verified"] else "FAIL",flush=True)
                 return int(report["result"]!="PASS")
             check(m.limits["storage"]&1 and not m.limits["energy_mj"] and not m.limits["power_dw"] and not m.limits.get("col_dv"),
                   "E25 soak requires verified valid stored energy, power and collector limits OFF")
@@ -502,7 +521,7 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x020114 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -556,14 +575,14 @@ def run(args):
                         if args.e25:
                             check(now-m.at.get(37,0)<3 and m.limits["peer"]==peer and m.limits["storage"]&1 and not m.limits["energy_mj"] and not m.limits["power_dw"] and not m.limits.get("col_dv") and not m.limits["trip"],"E25 limits state changed")
                         delta(m.diag,initial,{})
-                        if args.e35 and next_baseline is None:
+                        if (args.e35 or args.e36) and next_baseline is None:
                             next_baseline=dict(m.next_reason_counts)
                             record["next_steady_baseline"]=next_baseline
                         record["progress"]=m.snapshot();save();sample=now+10
                 check(pulse_progress(m.status["pulses"]-count,((m.status["uptime"]-start_uptime)&0xffffffff)/1000,f),"final pulse frequency mismatch")
                 check(measured,"no valid measured width/frequency after transition")
                 delta(counter_baseline(),initial,{})
-                if args.e35:
+                if args.e35 or args.e36:
                     check(next_baseline is not None,"E35 NEXT E warm-up missing")
                     summary=next_reason_summary(m.next_reason_counts,next_baseline)
                     record["next_steady"]=summary;save()
@@ -636,7 +655,7 @@ def run(args):
             try:p.close()
             except OSError:pass
         if report["result"]=="FAIL":
-            report["failure_class"]=classify_failure(report["first_failure"],report["final"],report.get("error",""))
+            report["failure_class"]=classify_failure(report.get("first_failure",report["final"]),report["final"],report.get("error",""))
         report["writer"]=writer.metrics()
         writer.finish(report)
         print("Report:",output,flush=True)
@@ -651,6 +670,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e36",action="store_true",help="Require E36 pair and verify all limits OFF")
     ap.add_argument("--e35",action="store_true",help="Require E35 pair and verify all limits OFF")
     ap.add_argument("--e34",action="store_true",help="Require E34 170 MHz Main / HMI pair and verify all limits OFF")
     ap.add_argument("--e33",action="store_true",help="Require E33 pair and verify all limits OFF")
@@ -664,19 +684,21 @@ if __name__=="__main__":
     ap.add_argument("--fresh-main",action="store_true",help="Require freshly reset Main, zero pulses before arm")
     ap.add_argument("--e25",action="store_true",help="Require E25 pair; verify both stored limits OFF before any arm")
     ap.add_argument("--idle-seconds",type=int,default=0,help="E27 inhibited link monitor; never arms")
+    ap.add_argument("--expect-watchdog-reset",action="store_true",help="Read-only E36 verification of IWDG flag and inhibited zero-pulse state")
     ap.add_argument("--read-limits",action="store_true",help="Read E25 Main stored limits and exit without arming")
     ap.add_argument("--hv-isolated",action="store_true",help="assert HV source physically disconnected, stored energy discharged and calibration source disconnected")
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
-    if args.e29 or args.e30 or args.e31 or args.e32 or args.e33 or args.e34 or args.e35:args.e28=True
+    if args.e29 or args.e30 or args.e31 or args.e32 or args.e33 or args.e34 or args.e35 or args.e36:args.e28=True
     if args.self_test:self_test()
     else:
+        if args.expect_watchdog_reset and not (args.e36 and args.read_limits):ap.error("watchdog verification requires --e36 --read-limits")
         if args.idle_seconds and (not (args.e27 or args.e28) or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 or --e28 and >=10 seconds, no other test mode")
         if args.read_limits or args.e26 or args.e27 or args.e28:args.e25=True
         if not args.hv_isolated:ap.error("physical HV isolation confirmation required")
         if args.diagnostic_seconds<5:ap.error("minimum diagnostic window 5 seconds")
-        if args.e35 and not (args.lease_test or args.read_limits or args.idle_seconds or args.rehearsal) and args.seconds_per_profile<20:ap.error("E35 profiles require >=20 seconds to measure NEXT E after warm-up")
+        if (args.e35 or args.e36) and not (args.lease_test or args.read_limits or args.idle_seconds or args.rehearsal) and args.seconds_per_profile<20:ap.error("E35/E36 profiles require >=20 seconds to measure NEXT E after warm-up")
         if args.rehearsal:
             args.seconds_per_profile=60
             args.profiles=[4,5,1,2,3,6,7,8]

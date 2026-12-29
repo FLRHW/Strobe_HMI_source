@@ -247,7 +247,7 @@ static void usb_report(void){
     if((e22_active||e22_report_pending)&&e06_used(&usbq)<=E06_FIFO_N-128u){
         e10_packet(p,E22_USB_STATUS,session,++usb_seq);
         uint32_t bench[]={e22_active,e22_serial,e22_op,e22_result,e22_freq,e22_width,
-            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x020113u,e24_arm_stage,e28_start_denied,0,0};
+            e22_active?(uint32_t)(miliseconds-e22_stamp):0u,0x020114u,e24_arm_stage,e28_start_denied,0,0};
         for(unsigned i=0;i<12;++i)sw_put32(p+16+4*i,bench[i]);
         n=sw_encode(SW_CONTROL,(uint16_t)usb_seq,miliseconds,E10_USB_BOOT,p,b);
         if(n){(void)e06_offer(&usbq,b,n-1u);e22_report_pending=false;}
@@ -255,7 +255,7 @@ static void usb_report(void){
 #endif
     /* USB-only detailed RX DMA diagnostics. Do not add traffic to UART. */
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x020113u);
+        e10_packet(p,39u,session,++usb_seq);sw_put32(p+12,0x020114u);
         uint32_t rx[]={link_dma_te,link_dma_empty,link_dma_both,link_dma_phase,link_dma_snapshot,
             link_diag.hw[HD_RING],link_diag.local[D_CRC],link_diag.local[D_FRAME],link_diag.local[D_TYPE],
             link_diag.local[D_LOSS],link_diag.local[D_GAP],link_diag.local[D_TIMEOUT]};
@@ -264,7 +264,7 @@ static void usb_report(void){
         if(n)(void)e06_offer(&usbq,b,n-1u);
     }
     if(e06_used(&usbq)<=E06_FIFO_N-128u){
-        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x020113u);
+        e10_packet(p,40u,session,++usb_seq);sw_put32(p+12,0x020114u);
         uint32_t flow[]={E06_FIFO_N,e06_used(&usbq),usbq.peak,usbq.offered_frames,
             usbq.dropped_frames,usbq.dropped_bytes,usbq.accepted_bytes,usb_busy,usb_fail,usb_stall_max,
 #ifdef DEBUG

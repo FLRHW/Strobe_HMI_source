@@ -1,6 +1,6 @@
 # E36 consolidated logic-only acceptance
 
-**Physically disconnect HV and collector/calibration sources, verify stored energy discharged.** Logic-only, no mass erase. No separate E35 flash. Both repositories `dev2-check/e36`; Main 2.0.16, HMI 2.1.20, MAIN CAPS 00FFH. Clean/rebuild Debug after checkout (Main Debug now uses -Os; HMI remains unchanged). Preserve persistent data.
+**Physically disconnect HV and collector/calibration sources, verify stored energy discharged.** Logic-only, no mass erase. No separate E35 flash. Both repositories `dev2-check/e36`; Main 2.0.16, HMI 2.1.21, MAIN CAPS 00FFH. Clean/rebuild Debug after checkout (Main Debug now uses -Os; HMI remains unchanged). Preserve persistent data.
 
 ## A — startup and inhibited journal write
 Check FW versions, capabilities, all DIAG populated, Main fault 0, calibration and capacitance retained. No unexplained uptime rollback. Unlock parameters, set all three maximum limits OFF (zero), keep output disabled until automated test. If all were already OFF, temporarily change MAX ENERGY and restore to OFF to cover one persistent save/restart cycle; verify write succeeds, stored settings remain valid, no unexpected IWDG reset. No HMI-only restart. Leave Main on HOME.
@@ -29,3 +29,5 @@ python3 scripts/e24_overnight.py --port "$PORT" --hv-isolated --e36 --read-limit
 Expected IWDG flag 0x20 set in shifted Main reset flags, uptime restarted, zero pulses/rises/falls, no Main fault, PA11 low and output inhibited, settings retained. Other reset flags may coexist. Test must not arm; send report. Scope LAMP_EN during halt if convenient (low throughout). This validates reset recovery only, not active-pulse protection, reset-time electrical safety or HV eligibility. If debugger halts after reset, report and disconnect/resume safely with isolated hardware; do not interpret absence of reset flag as success. No automatic rearm.
 
 References: ST DS12589 Table 44, RM0440 IWDG chapter, UM2237 STM32CubeProgrammer CLI -halt. R02 independent hardware fail-low review remains open.
+
+**Correction:** if upgrading from initial E36 (HMI 2.1.20), reflash only HMI 2.1.21; Main 2.0.16 unchanged. Main/HMI pairing correction validated offline; previous HMI 2.1.20 greyed controls due to stale required Main version. Use updated host script.

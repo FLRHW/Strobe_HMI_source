@@ -1,3 +1,7 @@
+## E40 hardware preflight and host-only correction — 2026-12-29
+
+Report e24-run-20261229-134106.json: automated identity checks PASS; exact Main 2.0.20/HMI 2.1.25, CAPS 00FFH, contract 3901H, persistent cap 5 uF/generation 2/mask 7 match E39. Full BUS/COL 10-point records and current calibration fields captured. Report failed before watchdog command (readiness timeout); no pulse/rise/fall, pin low, fault 0, no new UART counter changes or USB drops, both readiness blocker masks zero. Root cause: Python StartReadiness flow-version allowlist stopped at 2.1.24 despite exact preflight accepting 2.1.25. Host-only fix uses the already verified HMI version as expected flow version rather than a redundant allowlist, explicitly rejects mismatch, preserves all existing readiness conditions. Native regression exercises both watchdog and profile readiness using version derived from the actual HMI header, plus mismatch rejection. Existing pair/watchdog/report tests passed locally. No firmware rebuild/reflash necessary; git pull --ff-only in HMI repo and rerun original watchdog test, then profiles if PASS. E40 hardware watchdog and profiles still pending; no HV or overnight approval.
+
 ## E40 implementation and validation — 2026-12-29
 
 E39 Test A accepted by user; B/C already passed, so E39 logic-only validation complete. User approved E40 and requested that firmware versions, Main capabilities, calibration and capacitance retention be verified automatically in reports rather than by repeated manual checks.

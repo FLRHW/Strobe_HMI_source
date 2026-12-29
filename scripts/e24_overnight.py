@@ -279,8 +279,9 @@ class StartReadiness:
     Firmware remains authoritative; only explicit command-pending rejection
     is eligible for a limited START retry (never AUTO ARM).
     """
-    def __init__(self, peer, require_sync, started):
+    def __init__(self, peer, require_sync, started, expected_hmi_version):
         self.peer=peer
+        self.expected_hmi_version=expected_hmi_version
         self.require_sync=require_sync
         self.started=started
         self.synced_at=None
@@ -302,10 +303,12 @@ class StartReadiness:
             if self.synced_at is None:self.synced_at=status_at
         stamp=m.at.get(40,0)
         flow_fresh=flow.get("peer")==self.peer and now-stamp<1.5
+        if flow_fresh and flow.get("version")!=self.expected_hmi_version:
+            raise ValueError("bench precondition: HMI flow version mismatch (expected %06X, got %s)" % (self.expected_hmi_version, flow.get("version")))
         if flow_fresh and flow.get("blockers",0)&3:
             raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
         synced=not self.require_sync or self.synced_at is not None
-        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112,0x020113,0x020114,0x020115,0x020116,0x020117,0x020118) and flow.get("blockers")==0
+        ready=(flow_fresh and flow.get("version")==self.expected_hmi_version and flow.get("blockers")==0
                and now-status_at<.5 and status.get("configured") and not status.get("pending")
                and status.get("result")==0
                and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
@@ -524,7 +527,7 @@ def run(args):
         peer=m.status["peer"]
         require_sync=args.fresh_main
         for attempt in range(1,4):
-            gate=StartReadiness(peer,require_sync,time.monotonic())
+            gate=StartReadiness(peer,require_sync,time.monotonic(),m.hmi_dma["version"])
             deadline=time.monotonic()+12
             while time.monotonic()<deadline:
                 pump()
@@ -621,7 +624,7 @@ def run(args):
             if args.watchdog_test:
                 # Main authority also checks state, token, calibration, timer and pin.
                 # This mode never starts a lease or issues ARM. Do not retry reset.
-                gate=StartReadiness(m.status["peer"],False,time.monotonic())
+                gate=StartReadiness(m.status["peer"],False,time.monotonic(),m.hmi_dma["version"])
                 deadline=time.monotonic()+12
                 while time.monotonic()<deadline:
                     pump()

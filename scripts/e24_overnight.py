@@ -214,7 +214,7 @@ class StartReadiness:
         if flow_fresh and flow.get("blockers",0)&3:
             raise ValueError("bench precondition: "+blocker_text(flow["blockers"]))
         synced=not self.require_sync or self.synced_at is not None
-        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111) and flow.get("blockers")==0
+        ready=(flow_fresh and flow.get("version") in (0x02010c,0x02010d,0x02010e,0x02010f,0x020110,0x020111,0x020112) and flow.get("blockers")==0
                and now-status_at<.5 and status.get("configured") and not status.get("pending")
                and status.get("result")==0
                and limits.get("peer")==self.peer and now-m.at.get(37,0)<2
@@ -306,14 +306,19 @@ def self_test():
     check(saved["invalid_reports"]["cap_energy"]==1 and m.invalid_reports["cap_energy"]==2,"E31 counter snapshot immutable")
     m.frame(0x34,109,107,MAIN,struct.pack("<16I",MAGIC,25,7,3,2,279|8,0,3,0,0,0,0,0,0,0,0))
     check(m.quantized_zero_reports==1 and saved["quantized_zero_reports"]==0,"E32 corrected report count and snapshot")
-    print("E24/E25/E27/E28/E30/E31/E32/E33 profile monitor self-test PASS")
+    check(acquisition_deadline(False)==76800 and acquisition_deadline(True)==87040,"E34 version-specific acquisition deadline")
+    print("E24/E25/E27/E28/E30/E31/E32/E33/E34 profile monitor self-test PASS")
 
+
+def acquisition_deadline(e34):
+    return 87040 if e34 else 76800
 
 def run(args):
     print("LOGIC ONLY: HV physically isolated, stored energy discharged, calibration source disconnected.",flush=True)
     check(args.hv_isolated,"--hv-isolated is required (physical isolation, not software HV OFF)")
     m=BenchMonitor()
-    report={"result":"RUNNING","seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"e25":args.e25,"read_limits":args.read_limits,"started":datetime.now().isoformat()}
+    block_deadline=acquisition_deadline(args.e34)
+    report={"result":"RUNNING","main_clock_hz":170000000 if args.e34 else 150000000,"block_deadline_cycles":block_deadline,"seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"e25":args.e25,"read_limits":args.read_limits,"started":datetime.now().isoformat()}
     profiles=[PROFILES[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
     output=Path(args.out)
     check(not output.exists(),"output report already exists")
@@ -350,7 +355,7 @@ def run(args):
             check(not m.errors,"USB decode error")
             if m.status:check(not m.status["fault"],"Main fault "+str(m.status["fault"]))
             if m.metrics:
-                check(m.metrics["block_cycles"]<76800 and m.metrics["dma_lag"]<=1,"acquisition deadline/lag")
+                check(m.metrics["block_cycles"]<block_deadline and m.metrics["dma_lag"]<=1,"acquisition deadline/lag")
                 check(not any(m.metrics[k] for k in ("edge_errors","tx_errors","dropped")),"Main acquisition error")
             if m.usb:check(not m.usb["drops"] and not m.usb_drop_max,"USB drop")
             if args.e28 and m.usb_flow:check(not m.usb_flow["dropped"],"USB drop (HMI FIFO)")
@@ -445,11 +450,11 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             report["limits_preflight"]=m.snapshot()
             if args.idle_seconds:
@@ -486,7 +491,7 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -623,6 +628,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e34",action="store_true",help="Require E34 170 MHz Main / HMI pair and verify all limits OFF")
     ap.add_argument("--e33",action="store_true",help="Require E33 pair and verify all limits OFF")
     ap.add_argument("--e32",action="store_true",help="Require E32 pair and verify all limits OFF")
     ap.add_argument("--e31",action="store_true",help="Require E31 pair and verify all limits OFF")
@@ -639,7 +645,7 @@ if __name__=="__main__":
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
-    if args.e29 or args.e30 or args.e31 or args.e32 or args.e33:args.e28=True
+    if args.e29 or args.e30 or args.e31 or args.e32 or args.e33 or args.e34:args.e28=True
     if args.self_test:self_test()
     else:
         if args.idle_seconds and (not (args.e27 or args.e28) or args.idle_seconds<10 or args.lease_test or args.read_limits or args.rehearsal):ap.error("idle monitor requires --e27 or --e28 and >=10 seconds, no other test mode")

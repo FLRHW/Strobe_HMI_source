@@ -73,7 +73,7 @@ class Capture:
 
 def run(args):
     path = Path("e40-current-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
-    report = dict(points=[], complete=False, error=None)
+    report = dict(mode="voltage_sweep" if args.voltage_sweep else "current", points=[], complete=False, error=None)
     def save():
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(report, indent=2))
@@ -84,10 +84,12 @@ def run(args):
     try:
         port = Port(args.port)
         port.send("STREAM START")
-        targets = [0, 1, 2, 5] + ([10, 15, 20] if args.max_current == 20 else []) + [0]
+        targets = ([0, 0.1, 0.2, 0.5, 1, 2, 3, 4, 5, 0] if args.voltage_sweep else
+                   [0, 1, 2, 5] + ([10, 15, 20] if args.max_current == 20 else []) + [0])
+        unit = "V" if args.voltage_sweep else "A"
         with open("/dev/tty") as terminal:
             for target in targets:
-                print(f"Set approximately {target} A; enter actual PSU reading (A), or q: ",end="",flush=True)
+                print(f"Set approximately {target} {unit}; enter actual reference ({unit}), or q: ",end="",flush=True)
                 # Continue draining while waiting for manual reference entry.
                 # If the user needs a long time, never accumulate serial backlog.
                 while not select.select([terminal],[],[],0)[0]:
@@ -96,10 +98,14 @@ def run(args):
                 if reply.lower() == "q":
                     report["error"] = "operator ended test"
                     return 1
-                reference = float(reply)
-                if not 0 <= reference <= args.max_current + 0.1:
+                value = float(reply)
+                if not 0 <= value <= (5.01 if args.voltage_sweep else args.max_current + 0.1):
                     raise ValueError("Reference outside selected range")
-                entry = dict(target_A=target, reference_A=reference, attempts=[])
+                reference = 100 * value if args.voltage_sweep else value
+                entry = dict(target_A=100 * target if args.voltage_sweep else target,
+                             reference_A=reference, attempts=[])
+                if args.voltage_sweep:
+                    entry.update(target_V=target, reference_V=value)
                 report["points"].append(entry)
                 for attempt in range(1,4):
                     c.begin()
@@ -118,7 +124,7 @@ def run(args):
                     if result is not None:
                         entry.update(measured_A=result["measured_A"],
                                      error_A=result["measured_A"]-reference)
-                        print(f"Measured {entry['measured_A']:.3f} A; error {entry['error_A']:+.3f} A. Return current to zero before the next point.",flush=True)
+                        print(f"Measured {entry['measured_A']:.3f} A; error {entry['error_A']:+.3f} A. Return stimulus to zero before the next point.",flush=True)
                         save()
                         break
                     print(f"Missing telemetry, attempt {attempt}/3.",flush=True)
@@ -137,13 +143,14 @@ def run(args):
             port.close()
         save()
         print("Report:",path)
-        print("Turn off external current source. No output-enable commands were issued.")
+        print("Turn off external stimulus source. No output-enable commands were issued.")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", required=True)
     ap.add_argument("--hv-isolated",action="store_true",help="confirm HV disconnected, discharged and gate drive independently inhibited")
     ap.add_argument("--max-current",type=int,choices=(5,20),default=5)
+    ap.add_argument("--voltage-sweep",action="store_true",help="isolated R50 input: 0 to 5 V, nominal 10 milliohm equivalent current; never connect to ADC directly")
     ap.add_argument("--seconds",type=float,default=3)
     args = ap.parse_args()
     if not args.hv_isolated or not 1 <= args.seconds <= 10:

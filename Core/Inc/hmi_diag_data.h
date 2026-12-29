@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #define HMI_FW_MAJOR 2u
 #define HMI_FW_MINOR 1u
-#define HMI_FW_PATCH 24u
+#define HMI_FW_PATCH 25u
 #define HMI_FW_PACKED ((HMI_FW_MAJOR<<16)|(HMI_FW_MINOR<<8)|HMI_FW_PATCH)
 #include "e39_contract.h"
 enum { HD_ORE, HD_FE, HD_NE, HD_PE, HD_RX_DMA, HD_TX_DMA, HD_RING, HD_HW_COUNT };

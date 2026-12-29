@@ -1,5 +1,5 @@
 /* Stage 3 row-based dashboard. RGB565 palette is intentionally provisional. */
-#pragma GCC optimize ("Os")
+#pragma GCC optimize ("Oz")
 #include "hmi_screen.h"
 #include "e19_diag.h"
 #include "hmi_telemetry_view.h"

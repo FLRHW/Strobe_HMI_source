@@ -94,6 +94,8 @@ jobs:
           python3 tests/test_e37_diagnostics.py
       - name: E39 contract and report regression
         run: python3 tests/test_e39_report.py
+      - name: E40 automated calibration retention and reasons
+        run: python3 tests/test_e40_report.py
 
       - name: Install pinned Arm GNU Toolchain
         shell: bash

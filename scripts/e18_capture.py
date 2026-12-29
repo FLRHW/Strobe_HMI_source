@@ -133,7 +133,7 @@ class BaseAnalyzer:
                     self.windows[d["window_end"]]=d
             elif op==E17:
                 d=dict(zip("peer id generation flags iv_mj pred_mj residual_mean_dv residual_n end duration count bad power_dw next_mj".split(),v[2:]))
-                check(d["flags"]<=255 and d["residual_n"]<=4 and d["residual_mean_dv"]<=10000 and d["bad"]<=d["count"]<=320,"E17 report bounds")
+                check(d["flags"]<0x10000000 and d["residual_n"]<=4 and d["residual_mean_dv"]<=10000 and d["bad"]<=d["count"]<=320,"E17 report bounds")
                 check(not d["duration"] or 500000<=d["duration"]<=20000000,"E17 averaging length")
                 for flag,key in ((IV,"iv_mj"),(PRED,"pred_mj"),(POWER,"power_dw"),(NEXT,"next_mj")):
                     check(d["flags"]&flag or d[key]==0,"invalid E17 value: "+key)

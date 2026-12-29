@@ -602,7 +602,9 @@ def run(args):
             if args.e37:
                 wait(lambda:m.main_uart and m.hmi_detail and m.hmi_overview and m.nv and m.nv["peer"]==m.status["peer"] and m.main_uart["peer"]==m.status["peer"] and m.hmi_detail["peer"]==m.status["peer"] and time.monotonic()-m.at.get(41,0)<3 and time.monotonic()-m.at.get(42,0)<2,5,"E37 detailed diagnostics")
             if args.e40:
-                wait(lambda:m.cal_record.record(m.nv) is not None,10,"complete saved calibration record")
+                wait(lambda:m.cal_record.record(m.nv) is not None and m.nv["peer"]==m.status["peer"] and
+                     m.hmi_overview and m.hmi_overview["peer"]==m.status["peer"] and
+                     time.monotonic()-m.at.get(43,0)<2,10,"complete saved calibration record and current HMI status")
                 check(m.nv["peer"]==m.status["peer"] and m.hmi_overview["peer"]==m.status["peer"] and
                       (m.hmi_overview["cap"],m.hmi_overview["generation"],m.hmi_overview["saved_mask"])==
                       (m.nv["cap"],m.nv["generation"],m.nv["mask"]),"Main/HMI calibration metadata mismatch")

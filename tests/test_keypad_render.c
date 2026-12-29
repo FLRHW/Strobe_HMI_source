@@ -182,6 +182,15 @@ int main(void){
     assert(hmi_limit_keypad_open(&lk,HMI_POWER_LIMIT_CHANNEL,0)&&hmi_keypad_value(&lk,&val)&&val==0);
     limit_online=false;assert(render(HMI_LIMIT_SET,1,0,1200,false).color==UI_MUTED);
 
+    const unsigned max_widths[]={800000,500000,123456,999,10,1000};
+    const char *const ranges[]={"10 " HMI_US_UNIT " - 800 ms","10 " HMI_US_UNIT " - 500 ms",
+        "10 " HMI_US_UNIT " - 123.456 ms","10 " HMI_US_UNIT " - 999 " HMI_US_UNIT,
+        "10 " HMI_US_UNIT " - 10 " HMI_US_UNIT,"10 " HMI_US_UNIT " - 1 ms"};
+    for(unsigned i=0;i<6;++i)for(unsigned ms=0;ms<2;++ms){
+        HmiKeypad k={.channel=PERIOD,.maximum=max_widths[i],.width_ms=ms};
+        UiRow row=keypad_header(2,&k);
+        assert(!memcmp(row.text,ranges[i],strlen(ranges[i])));
+    }
     const uint8_t channels[]={PERIOD,FREQUENCY,SUPPLY,HMI_CAP_CHANNEL,HMI_VCAL_CHANNEL,HMI_ICAL_CHANNEL,HMI_ENERGY_LIMIT_CHANNEL,HMI_POWER_LIMIT_CHANNEL};
     for(unsigned i=0;i<sizeof channels/sizeof channels[0];i++){
         HmiKeypad k={.channel=channels[i],.focus=12,.draft="500",.length=3,.maximum=1000};

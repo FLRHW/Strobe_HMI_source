@@ -498,8 +498,17 @@ static UiRow keypad_header(uint8_t row, const HmiKeypad *k)
     }
     if (row == 2) {
         if(!k->error&&!cap&&!ref&&!limit&&ch==PERIOD){
-            HmiDisplayUnit u=hmi_width_unit(k->width_ms);
-            right_value(&r,"MAX WIDTH",k->maximum,u.count,u.fraction,u.unit,true,-1);
+            bool ms=hmi_width_ms(k->maximum);
+            uint32_t value=k->maximum;
+            uint8_t fraction=ms?3u:0u;
+            while(fraction&&value%10u==0u){value/=10u;--fraction;}
+            char formatted[13];
+            hmi_ui_number(formatted,value,6u,fraction,true,-1);
+            const char *first=formatted;
+            while(*first==' ')++first;
+            put(&r,0,"10 " HMI_US_UNIT " - ");
+            put(&r,8,first);
+            put(&r,9u+(uint8_t)strlen(first),ms?"ms":HMI_US_UNIT);
         }else put(&r, 0, k->error ? "INVALID / RANGE" : limit?(k->channel==HMI_COL_LIMIT_CHANNEL?"0 OFF / MAX 20.0":k->channel==HMI_COL_BLANK_CHANNEL?"0 - 200 " HMI_US_UNIT:"0 OFF / MAX 9999.0"):ref?(k->channel==HMI_ICAL_CHANNEL?"0 - 660 A":"0 - 1000 V"):cap?"1 - 60000 " "\xb5" "F":ranges[ch]);
         r.color = k->error ? UI_WARN : UI_INSTRUCTION;
     }

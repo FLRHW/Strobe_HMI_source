@@ -8,13 +8,13 @@ root=Path(__file__).resolve().parents[1]
 src=(root/"Core/Src/main.c").read_text()
 host=(root/"scripts/e24_overnight.py").read_text()
 header=(root/"Core/Inc/hmi_diag_data.h").read_text()
-main_version=0x020014
+main_version=0x020015
 version_parts=[int(re.search(r"#define HMI_FW_"+k+r" (\d+)u",header)[1]) for k in ("MAJOR","MINOR","PATCH")]
 hmi_version=(version_parts[0]<<16)|(version_parts[1]<<8)|version_parts[2]
 # Make the actual pair and all three host checks agree; keep exact-version
 # rejection, never relax safety readiness to work around a version mismatch.
 assert src.count("HMI_FW_PACKED")==5
-assert [int(s,16) for s in re.findall(r"(0x[0-9a-f]+) if args\.e40",host)]==[hmi_version,main_version,hmi_version]
+assert [int(s,16) for s in re.findall(r"(0x[0-9a-f]+) if args\.e41",host)]==[hmi_version,main_version,hmi_version]
 assert "E39_CONTRACT" in src
 body=src[src.index("bool e25_fresh("):src.index("void e15_app_prepare(")]
 state_enum=re.search(r"enum \{E10_WAIT=.*?\};",(root/"Core/Inc/e10_live.h").read_text())[0]

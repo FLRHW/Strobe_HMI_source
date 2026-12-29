@@ -595,11 +595,11 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x02011a if args.e41 else 0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x020014 if args.e40 else 0x020013 if args.e39 else 0x020012 if args.e38 else 0x020011 if args.e37 else 0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x020015 if args.e41 else 0x020014 if args.e40 else 0x020013 if args.e39 else 0x020012 if args.e38 else 0x020011 if args.e37 else 0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             if args.e39:check(m.diag.get("contract")==0x3901 and m.diag["caps"]&0xff==0xff,"E39 compatibility contract/capabilities required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             if args.e37:
@@ -633,7 +633,7 @@ def run(args):
                 before=m.snapshot()
                 check(before["status"]["uptime"]>3000,"Main uptime too short to prove fresh reset")
                 check(before["limits"]["storage"]&1,"invalid journal before watchdog test")
-                pair=(0x020014,0x020119) if args.e40 else (0x020013,0x020118) if args.e39 else (0x020012,0x020117) if args.e38 else (0x020011,0x020116)
+                pair=(0x020015,0x02011a) if args.e41 else (0x020014,0x020119) if args.e40 else (0x020013,0x020118) if args.e39 else (0x020012,0x020117) if args.e38 else (0x020011,0x020116)
                 event("watchdog preflight",snapshot=before)
                 m.diagnostic=True
                 hmi_base=None
@@ -704,7 +704,7 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x02011a if args.e41 else 0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
@@ -858,6 +858,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e41",action="store_true",help="Require E41 pair and full stored calibration verification")
     ap.add_argument("--e40",action="store_true",help="Require E40 pair and full stored calibration verification")
     ap.add_argument("--expect-nv-from",help="Prior passing JSON report for retention across firmware update")
     ap.add_argument("--e39",action="store_true",help="Require E39 release and compatibility contract")
@@ -884,6 +885,7 @@ if __name__=="__main__":
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
+    if args.e41:args.e40=True
     if args.e40:args.e39=True
     if args.e39:args.e38=True
     if args.e38:args.e37=True # inherit detailed diagnostics, with exact E38 versions

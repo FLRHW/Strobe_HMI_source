@@ -3,12 +3,37 @@ from types import SimpleNamespace
 import sys
 import time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from e42_observe import matches, nonincrease, Recorder
+from e42_observe import matches, nonincrease, Recorder, reduction_timeout
 from e42_replay import replay
 
 assert nonincrease((100,20),(50,10))
 for target in ((101,10),(50,21),(100,20),(0,10),(50,9)):
     assert not nonincrease((100,20),target)
+# 0.05 Hz has a 20-second old period: do not time out before its boundary.
+assert reduction_timeout((5,100))==24.0
+assert reduction_timeout((25,100))==8.0
+assert reduction_timeout((100,100))==8.0
+# Simulate a confirmation arriving at 19 s, beyond the old 8 s deadline.
+from unittest.mock import patch
+clock=[0.0]
+r=Recorder(SimpleNamespace(note="test",expect=(5,100),cap_uf=400))
+r.healthy=lambda:None
+r.monitor.status={"state":3}
+r.monitor.tele={"freq":5,"width":100}
+def pump():
+    clock[0]+=1
+    if clock[0]>=19:r.monitor.tele["width"]=20
+r.pump=pump
+with patch("e42_observe.time.monotonic",side_effect=lambda:clock[0]):
+    r.wait(lambda:r.monitor.tele["width"]==20,reduction_timeout((5,100)),
+           "timeout",lambda:r.reduction_guard((5,100),(5,20)))
+assert clock[0]==19
+for state,width in ((1,20),(3,99)):
+    r.monitor.status["state"]=state
+    r.monitor.tele["width"]=width
+    try:r.reduction_guard((5,100),(5,20))
+    except RuntimeError:pass
+    else:raise AssertionError("unexpected reduction state accepted")
 now=time.monotonic()
 m=SimpleNamespace(at={i:now for i in (16,36,29,39)},status={"configured":3,"pending":0,"peer":8},
     tele={"freq":100,"width":20,"accepted":True},nv={"cap":2,"peer":8},

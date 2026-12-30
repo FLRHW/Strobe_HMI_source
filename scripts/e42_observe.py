@@ -27,6 +27,10 @@ def profile(f,w):
 def nonincrease(old,new):
     return profile(*new) and all(a<=b for a,b in zip(new,old)) and new!=old
 
+def reduction_timeout(old):
+    # A running configuration may not be applied until the next old-period boundary.
+    return max(8.0,100.0/old[0]+4.0)
+
 def fresh(m,ops,now):
     return all(0<=now-m.at.get(op,-1e9)<2.5 for op in ops)
 
@@ -132,6 +136,14 @@ class Recorder:
             raise RuntimeError("Main session, fault or telemetry freshness changed")
         if (m.stream_errors,self.report["decode_errors"],self.report["capture_decode_errors"])!=self.error_baseline:
             raise RuntimeError("stream/decode error")
+    def reduction_guard(self,old,new):
+        self.healthy()
+        m=self.monitor
+        if m.status["state"]!=3:
+            raise RuntimeError("output stopped while confirming reduction")
+        actual=(m.tele.get("freq"),m.tele.get("width"))
+        if actual not in (old,new):
+            raise RuntimeError("unexpected running profile while confirming reduction")
     def command(self,op,target=None):
         # One command, no automatic retry, enable, restoration or increase.
         tag=secrets.randbelow(65535)+1
@@ -205,10 +217,13 @@ class Recorder:
                 self.healthy()
                 if not matches(m,a.expect,a.cap_uf,time.monotonic()) or m.status["state"]!=3:
                     raise RuntimeError("cannot confirm pre-reduction profile")
+                timeout=reduction_timeout(a.expect)
                 stamp=self.command(1,a.reduce_to)
+                self.report["reduction_confirmation_timeout_s"]=timeout
                 self.wait(lambda: m.at.get(36,0)>=stamp and m.at.get(16,0)>=stamp and
                           matches(m,a.reduce_to,a.cap_uf,time.monotonic()) and m.status["state"]==3,
-                          8,"Main did not confirm reduced profile",self.healthy)
+                          timeout,"Main did not confirm reduced profile",
+                          lambda: self.reduction_guard(a.expect,a.reduce_to))
                 self.phase(a.reduce_to)
             self.report["acquisition_complete"]=True
         except (Exception,KeyboardInterrupt) as exc:

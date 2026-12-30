@@ -78,7 +78,7 @@ static inline E23Value e23_cap_bound(uint32_t cap_uf,uint32_t bus_dv){
 /* Estimated power from energy and repetition rate, rounded UP. This is
  * predicted E*f, never the measured rolling average. */
 static inline E23Value e23_pred_power(E23Value energy,uint32_t freq_chz){
-    if(!energy.valid||freq_chz<5u||freq_chz>20000u)return (E23Value){0};
+    if(!energy.valid||freq_chz<5u||freq_chz>29999u)return (E23Value){0};
     uint64_t n=(uint64_t)energy.value*freq_chz;
     uint64_t dw=(n+9999u)/10000u;
     if(dw>UINT32_MAX)return (E23Value){0};

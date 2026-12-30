@@ -17,6 +17,7 @@ from e18_capture import Port, MAIN, USB, MAGIC, check
 # (centihertz, microseconds); Main E21 actual bounds, distinct workload corners.
 PROFILES = [(100,400000),(500,80000),(5000,8000),(20000,2000),
             (20000,10),(500,10),(50,800000),(5,800000)]
+PROFILES_E43 = PROFILES + [(29999,10),(29999,1650)]
 START, SET, END, AUTO_ARM, WATCHDOG = 1,3,4,5,6
 E40_REASONS=("valid","context","warmup","bad_sample","overflow","epoch","count","negative","empty")
 
@@ -346,7 +347,7 @@ def classify_failure(first, latest, error):
     return "UNATTRIBUTED_STREAM_GAP"
 
 def valid_profile(f,w):
-    return 5<=f<=20000 and 10<=w<=800000 and w<=50*(1000000//f)
+    return 5<=f<=29999 and 10<=w<=800000 and w<=50*(1000000//f)
 
 
 def pulse_progress(count,elapsed,freq):
@@ -367,8 +368,8 @@ def self_test():
     m=BenchMonitor()
     m.frame(0x34,1,100,USB,struct.pack("<16I",MAGIC,33,7,1,1,2,SET,0,100,400000,200,0,0,0,0,0))
     check(m.bench["active"]==1 and m.bench["freq"]==100 and m.bench["width"]==400000,"USB ack decode")
-    check(all(valid_profile(*p) for p in PROFILES),"profile limits")
-    check(not valid_profile(20001,10) and not valid_profile(20000,2501),"reject invalid")
+    check(all(valid_profile(*p) for p in PROFILES_E43),"profile limits")
+    check(not valid_profile(30000,10) and not valid_profile(20000,2501),"reject invalid")
     check(pulse_progress(1200,1200,100) and not pulse_progress(0,1200,100),"pulse-rate check")
     check(pulse_progress(3,60,5) and not pulse_progress(0,100,5),"slow pulse check")
     m.frame(0x34,2,101,USB,struct.pack("<16I",MAGIC,33,7,2,1,3,AUTO_ARM,0,100,400000,200,0x020108,2,0,0,0))
@@ -462,7 +463,7 @@ def run(args):
     m=BenchMonitor()
     block_deadline=acquisition_deadline(args.e34 or args.e35 or args.e36 or args.e37)
     report={"result":"RUNNING","main_clock_hz":170000000 if args.e34 or args.e35 or args.e36 or args.e37 else 150000000,"block_deadline_cycles":block_deadline,"seconds_per_profile":args.seconds_per_profile,"lease_test":args.lease_test,"profiles":[],"requested_profiles":args.profiles,"events":[],"port":args.port,"e25":args.e25,"read_limits":args.read_limits,"started":datetime.now().isoformat()}
-    profiles=[PROFILES[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
+    profiles=[(PROFILES_E43 if args.e43 else PROFILES)[i-1] for i in args.profiles] if not args.lease_test else [PROFILES[0]]
     output=Path(args.out)
     check(not output.exists(),"output report already exists")
     # Create the initial durable checkpoint before opening USB.
@@ -595,11 +596,11 @@ def run(args):
         if args.e27 or args.e28:
             wait(lambda:m.hmi_dma is not None and time.monotonic()-m.at.get(39,0)<2,5,"E27 HMI DMA status")
             hmi_base=dict(m.hmi_dma)
-            check(m.hmi_dma["version"]==(0x02011b if args.e42 else 0x02011a if args.e41 else 0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
+            check(m.hmi_dma["version"]==(0x02011c if getattr(args,"e43",False) else 0x02011b if args.e42 else 0x02011a if args.e41 else 0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b),"Matching HMI firmware required")
             if args.e28:wait(lambda:m.usb_flow and time.monotonic()-m.at.get(40,0)<2,5,"E28 USB diagnostics")
             report["hmi_dma_baseline"]=hmi_base
         if args.e25:
-            check(m.diag["version"]==(0x020015 if args.e42 else 0x020015 if args.e41 else 0x020014 if args.e40 else 0x020013 if args.e39 else 0x020012 if args.e38 else 0x020011 if args.e37 else 0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
+            check(m.diag["version"]==(0x020016 if getattr(args,"e43",False) else 0x020015 if args.e42 else 0x020015 if args.e41 else 0x020014 if args.e40 else 0x020013 if args.e39 else 0x020012 if args.e38 else 0x020011 if args.e37 else 0x020010 if args.e36 else 0x02000f if args.e35 else 0x02000e if args.e34 else 0x02000d if args.e33 else 0x02000c if args.e32 else 0x02000b if args.e31 else 0x02000a if args.e30 else 0x020009 if args.e29 else 0x020008 if args.e27 or args.e28 else 0x020007 if args.e26 else 0x020006) and m.diag["caps"]&(64 if args.e26 or args.e27 or args.e28 else 32),"Matching Main firmware required")
             if args.e39:check(m.diag.get("contract")==0x3901 and m.diag["caps"]&0xff==0xff,"E39 compatibility contract/capabilities required")
             wait(lambda:m.limits and m.limits["peer"]==m.status["peer"] and time.monotonic()-m.at.get(37,0)<2,5,"E25 limit status")
             if args.e37:
@@ -633,7 +634,7 @@ def run(args):
                 before=m.snapshot()
                 check(before["status"]["uptime"]>3000,"Main uptime too short to prove fresh reset")
                 check(before["limits"]["storage"]&1,"invalid journal before watchdog test")
-                pair=(0x020015,0x02011b) if args.e42 else (0x020015,0x02011a) if args.e41 else (0x020014,0x020119) if args.e40 else (0x020013,0x020118) if args.e39 else (0x020012,0x020117) if args.e38 else (0x020011,0x020116)
+                pair=(0x020016,0x02011c) if getattr(args,"e43",False) else (0x020015,0x02011b) if args.e42 else (0x020015,0x02011a) if args.e41 else (0x020014,0x020119) if args.e40 else (0x020013,0x020118) if args.e39 else (0x020012,0x020117) if args.e38 else (0x020011,0x020116)
                 event("watchdog preflight",snapshot=before)
                 m.diagnostic=True
                 hmi_base=None
@@ -704,11 +705,11 @@ def run(args):
             check(m.status["uptime"]<60000 and m.status["pulses"]==0 and m.status["rises"]==0 and m.status["falls"]==0,"Main reset not verified")
         if args.e28:start_e28()
         else:command(START,"BENCH START")
-        check(m.bench["active"] and m.bench["version"]==(0x02011b if args.e42 else 0x02011a if args.e41 else 0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
+        check(m.bench["active"] and m.bench["version"]==(0x02011c if getattr(args,"e43",False) else 0x02011b if args.e42 else 0x02011a if args.e41 else 0x020119 if args.e40 else 0x020118 if args.e39 else 0x020117 if args.e38 else 0x020116 if args.e37 else 0x020115 if args.e36 else 0x020113 if args.e35 else 0x020112 if args.e34 else 0x020111 if args.e33 else 0x020110 if args.e32 else 0x02010f if args.e31 else 0x02010e if args.e30 else 0x02010d if args.e29 else 0x02010c if args.e28 else 0x02010b if args.e27 else 0x02010a if args.e26 else 0x020109 if args.e25 else 0x020108),"Matching HMI Debug lease required")
         keep=True
         # Reject out-of-range values and excessive duty without altering the tuple.
         old=(m.bench["freq"],m.bench["width"])
-        for invalid in ("BENCH SET 20001 10","BENCH SET 20000 800000"):
+        for invalid in ("BENCH SET 30000 10" if args.e43 else "BENCH SET 20001 10","BENCH SET 20000 800000"):
             command(SET,invalid,expected=1)
             check((m.bench["freq"],m.bench["width"])==old,"invalid command altered setpoints")
         report["invalid_commands"]="PASS"
@@ -858,6 +859,7 @@ if __name__=="__main__":
     ap.add_argument("--profiles",type=lambda s:[int(i) for i in s.split(",")],default=list(range(1,9)),help="comma-separated profile indices 1..8")
     ap.add_argument("--out",default="e24-run-"+datetime.now().strftime("%Y%m%d-%H%M%S")+".json")
     ap.add_argument("--self-test",action="store_true")
+    ap.add_argument("--e43",action="store_true",help="Require E43 HMI and Main")
     ap.add_argument("--e42",action="store_true",help="Require E42 HMI with unchanged E41 Main")
     ap.add_argument("--e41",action="store_true",help="Require E41 pair and full stored calibration verification")
     ap.add_argument("--e40",action="store_true",help="Require E40 pair and full stored calibration verification")
@@ -886,6 +888,7 @@ if __name__=="__main__":
     ap.add_argument("--diagnostic-seconds",type=int,default=60)
     ap.add_argument("--rehearsal",action="store_true",help="200 Hz profiles first, then the remaining profiles, 60 s each")
     args=ap.parse_args()
+    if args.e43:args.e42=True
     if args.e42:args.e41=True
     if args.e41:args.e40=True
     if args.e40:args.e39=True
@@ -908,6 +911,7 @@ if __name__=="__main__":
             raise KeyboardInterrupt(f"signal {signum}")
         signal.signal(signal.SIGTERM,stop_signal)
         signal.signal(signal.SIGHUP,stop_signal)
-        if not args.profiles or any(i<1 or i>8 for i in args.profiles):ap.error("profile indices must be 1..8")
+        if not args.profiles or any(i<1 or i>(10 if args.e43 else 8) for i in args.profiles):ap.error("profile indices must be 1..8 (1..10 for E43)")
         if args.seconds_per_profile<60:ap.error("minimum profile duration is 60 s")
         raise SystemExit(run(args))
+

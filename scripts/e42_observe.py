@@ -22,14 +22,14 @@ DENIALS={1:"HMI/Main not ready or configuration pending",
          3:"invalid or increasing requested profile"}
 
 def profile(f,w):
-    return 5<=f<=20000 and 10<=w<=800000 and w<=50*(1000000//f)
+    return 5<=f<=29999 and 10<=w<=800000 and w<=50*(1000000//f)
 
 def nonincrease(old,new):
     return profile(*new) and all(a<=b for a,b in zip(new,old)) and new!=old
 
-def reduction_timeout(old):
+def reduction_timeout(old,new=None):
     # A running configuration may not be applied until the next old-period boundary.
-    return max(8.0,100.0/old[0]+4.0)
+    return max(8.0,100.0/min(old[0],new[0] if new else old[0])+4.0)
 
 def fresh(m,ops,now):
     return all(0<=now-m.at.get(op,-1e9)<2.5 for op in ops)
@@ -217,7 +217,7 @@ class Recorder:
                 self.healthy()
                 if not matches(m,a.expect,a.cap_uf,time.monotonic()) or m.status["state"]!=3:
                     raise RuntimeError("cannot confirm pre-reduction profile")
-                timeout=reduction_timeout(a.expect)
+                timeout=reduction_timeout(a.expect,a.reduce_to)
                 stamp=self.command(1,a.reduce_to)
                 self.report["reduction_confirmation_timeout_s"]=timeout
                 self.wait(lambda: m.at.get(36,0)>=stamp and m.at.get(16,0)>=stamp and
@@ -267,17 +267,23 @@ def parse_profile(s):
     raise argparse.ArgumentTypeError("expected centihertz,microseconds within Main bounds")
 
 def main():
+    global MAIN_VERSION,HMI_VERSION
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port",required=True)
+    ap.add_argument("--e43",action="store_true",help="Require E43 Main and HMI")
     ap.add_argument("--expect",type=parse_profile,required=True,help="manually set frequency in centihertz,width in us")
     ap.add_argument("--cap-uf",type=int,required=True)
     ap.add_argument("--reduce-to",type=parse_profile,help="optional lower profile, after first capture")
     ap.add_argument("--seconds",type=int,choices=range(5,121),metavar="5..120",default=25,help="seconds per profile")
     ap.add_argument("--note",default="")
     a=ap.parse_args()
+    MAIN_VERSION=0x020016 if a.e43 else 0x020015
+    HMI_VERSION=0x02011c if a.e43 else 0x02011b
+    if not a.e43 and (a.expect[0]>20000 or (a.reduce_to and a.reduce_to[0]>20000)):ap.error("E42 maximum is 200 Hz; use --e43 for the E43 pair")
     if not 1<=a.cap_uf<=60000:ap.error("invalid capacitance")
     if a.reduce_to and not nonincrease(a.expect,a.reduce_to):ap.error("reduction must not increase either parameter")
     return Recorder(a).run()
 
 if __name__=="__main__":
     raise SystemExit(main())
+

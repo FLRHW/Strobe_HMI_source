@@ -102,6 +102,7 @@ jobs:
           gcc -std=c11 -Wall -Wextra -Werror -pedantic -I Core/Inc tests/test_e42_control.c -o "$RUNNER_TEMP/test-e42-control"
           "$RUNNER_TEMP/test-e42-control"
           python3 tests/test_e42_observe.py
+          python3 tests/test_e43_comms.py
 
       - name: E40 lossless font bitmap regression
         run: |
@@ -175,3 +176,4 @@ jobs:
         if: always()
         shell: bash
         run: git diff --exit-code
+

@@ -75,7 +75,7 @@ static inline bool sw_peer_accept(SWPeer *p,const SWFrame *f,uint32_t *gaps,bool
 static inline bool sw_cap_valid(uint32_t c){return c>=SW_CAP_MIN&&c<=SW_CAP_MAX;}
 static inline bool sw_settings_valid(const uint8_t *p){
     uint32_t w=sw_get32(p+8);uint16_t f=sw_get16(p+12),v=sw_get16(p+14);
-    return sw_get32(p)!=0&&w>=10&&w<=800000&&f>=5&&f<=20000&&v>=400&&v<=1000&&sw_cap_valid(sw_get16(p+16));
+    return sw_get32(p)!=0&&w>=10&&w<=800000&&f>=5&&f<=29999&&v>=400&&v<=1000&&sw_cap_valid(sw_get16(p+16));
 }
 static inline bool sw_telemetry_valid(const uint8_t *p){
     uint16_t v=sw_get16(p+26),s=sw_get16(p+28),e=sw_get16(p+30);
@@ -84,3 +84,4 @@ static inline bool sw_telemetry_valid(const uint8_t *p){
         (!(p[23]&128u)||(p[23]&64u));
 }
 #endif
+

@@ -8,7 +8,7 @@ enum {E22_NONE,E22_START,E22_KEEP,E22_SET,E22_END,E24_AUTO_ARM,E37_WATCHDOG};
 #define E22_LEASE_MS 2000u
 typedef struct {uint32_t freq,width;uint8_t op;} E22Command;
 static inline bool e22_profile(uint32_t f,uint32_t w){
-    return f>=5u&&f<=20000u&&w>=10u&&w<=800000u&&w<=50u*(1000000u/f);
+    return f>=5u&&f<=29999u&&w>=10u&&w<=800000u&&w<=50u*(1000000u/f);
 }
 static inline bool e22_expired(bool active,uint32_t now,uint32_t stamp){
     return active&&(uint32_t)(now-stamp)>=E22_LEASE_MS;

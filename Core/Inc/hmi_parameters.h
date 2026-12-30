@@ -8,7 +8,7 @@
 enum ParamTypes { PERIOD, FREQUENCY, SUPPLY, PARAMS };
 #define HMI_SELECT_MS 60000u
 #define HMI_STEP_MS 5u
-#define HMI_WIDTH_MAX_US 999999u
+#define HMI_WIDTH_MAX_US 800000u
 #define HMI_FREQ_MAX_CHZ 29999u
 
 typedef struct {
@@ -35,8 +35,7 @@ static inline int32_t hmi_parameter_max(uint8_t ch)
     static const int32_t limits[PARAMS] = {HMI_WIDTH_MAX_US, HMI_FREQ_MAX_CHZ, 1000};
     return ch < PARAMS ? limits[ch] : 0;
 }
-/* Same integer rounding as the present main controller. Local edit bounds
- * intentionally exceed current main acceptance bounds; do not alter codec. */
+/* Match the Main wire/settings acceptance envelope and duty rounding. */
 static inline uint32_t hmi_width_limit(uint32_t freq){
     if(!freq)return 0;
     uint32_t limit=50u*(1000000u/freq);
@@ -136,3 +135,4 @@ static inline void hmi_parameter_expire(HmiParameters *p, uint8_t ch, uint32_t n
 }
 
 #endif
+

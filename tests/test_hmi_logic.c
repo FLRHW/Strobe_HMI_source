@@ -276,12 +276,17 @@ static void test_stage4a_view(void){
 static void test_stage4a_refinements(void){
     HmiParameters p=HMI_PARAMETERS_INITIAL;HmiKeypad k;
     assert(hmi_parameter_set(&p,FREQUENCY,5));
-    assert(hmi_parameter_set(&p,PERIOD,999999));
+    assert(hmi_parameter_set(&p,PERIOD,800000));
     assert(hmi_parameter_set(&p,FREQUENCY,10000)&&p.requested[PERIOD]==5000);
     assert(!hmi_parameter_set(&p,PERIOD,5001));
+    assert(!hmi_parameter_set(&p,FREQUENCY,30000));
     assert(hmi_parameter_set(&p,FREQUENCY,29999)&&p.requested[PERIOD]==1650);
+    uint8_t wire[18]={0};
+    sw_put32(wire,1);sw_put32(wire+8,(uint32_t)p.requested[PERIOD]);
+    sw_put16(wire+12,(uint16_t)p.requested[FREQUENCY]);sw_put16(wire+14,600);sw_put16(wire+16,400);
+    assert(sw_settings_valid(wire));sw_put16(wire+12,30000);assert(!sw_settings_valid(wire));
     assert(hmi_parameter_set(&p,FREQUENCY,5)&&p.requested[PERIOD]==1650);
-    assert(hmi_parameter_set(&p,PERIOD,999999));
+    assert(hmi_parameter_set(&p,PERIOD,800000));
     assert(hmi_parameter_set(&p,FREQUENCY,100));
     assert(p.requested[PERIOD]==500000);
     assert(hmi_keypad_open(&k,&p,PERIOD,0)&&k.maximum==500000);
@@ -294,7 +299,7 @@ static void test_stage4a_refinements(void){
     hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_BUTTON,200);
     hmi_parameter_event(&p,FREQUENCY,HMI_ENCODER_INCREASE,205);
     assert(p.requested[FREQUENCY]==200&&p.requested[PERIOD]==250000);
-    assert(hmi_width_limit(29999)==1650&&hmi_width_limit(5)==999999);
+    assert(hmi_width_limit(29999)==1650&&hmi_width_limit(5)==800000);
     /* Exact requested examples, ordinary carry/borrow and full-step refusal. */
     assert(hmi_step(9900,4,false,5,29999)==9900);
     assert(hmi_step(10551,3,false,5,29999)==9551);
@@ -589,8 +594,8 @@ static void test_auto_units(void)
     assert(hmi_keypad_open(&k,&p,PERIOD,70007) && !k.width_ms);
     assert(hmi_parameter_set(&p,FREQUENCY,5));
     assert(hmi_keypad_open(&k,&p,PERIOD,70007));
-    for(const char *s="999999";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
-    assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==999999);
+    for(const char *s="800000";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);
+    assert(hmi_keypad_apply(&k,&p) && p.requested[PERIOD]==800000);
     assert(!k.width_ms && hmi_parameter_width_ms(&p,70008));
     assert(hmi_keypad_open(&k,&p,PERIOD,70008) && k.width_ms);
     for(const char *s="0.010";*s;++s) hmi_keypad_input(&k,(uint8_t)*s);

@@ -1,3 +1,7 @@
+## 2026-12-31 — HMI E43 CI passed
+
+GitHub Actions run 52994732965 completed successfully on f79538bb5f9b8425002c6779e22483d06492a7a2, including all native regressions and STM32 compile/link, memory checks and linked-symbol/stack inventory. Firmware source unchanged since hardware-tested E43. No reflash or repeated hardware test required by CI-only changes.
+
 ## 2026-12-31 — E43 CI regression maintenance
 
 HMI native integration stopped at the old E42 codec pin. Reviewed the HMI codec change: only 20000→29999 cHz and trailing whitespace. Repinned the reviewed HMI codec, updated the legacy transaction simulator to confirm 29999 cHz/1650 us and reject 30000 cHz, and updated the bench C test for 29999/1650 and 29999/1651. All five integration scenarios and bench test passed locally (ASan/UBSan integration, leak detection disabled only in local sandbox). Historical E22 Python runner remains version-specific. GUI CI passed; Main and HMI original CI runs stopped before target compiler execution. Full rerun pending. Only test infrastructure and this record changed; no compiled firmware sources or firmware versions changed, so no reflash or hardware regression repetition is required by this commit. Prior logic-only hardware observations stand.

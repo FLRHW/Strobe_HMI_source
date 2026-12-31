@@ -12,7 +12,7 @@ FIX = ROOT / "tests/peer_main"
 BLOBS = {
     "strobe_request.h": "e62e213b3e7c38323b8b0e2c86dff13ec61dcf0c",
     "strobe_energy.h": "0956b009b05c90b5a851e4a6083fbf441a866b70",
-    "strobe_wire.h": "ec9f8e6e09822db8bf38ccfa4ef6d2dbcbfe982e",
+    "strobe_wire.h": "dc9880fc83318b414752fe18ce5cc424df6312f3",
 }
 
 def blob(data):

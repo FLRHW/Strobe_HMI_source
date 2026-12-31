@@ -168,7 +168,7 @@ static void transactions(void){
     assert(settings(&s,2,s.main.boot,20,100,600,60001)==SR_REJECT);
     assert(settings(&s,2,s.main.boot+1,20,100,600,1)==SR_DROP);
     assert(settings(&s,2,s.main.boot,9,100,600,1)==SR_REJECT);
-    assert(settings(&s,2,s.main.boot,20,20001,600,1)==SR_REJECT);
+    assert(settings(&s,2,s.main.boot,20,30000,600,1)==SR_REJECT);
     assert(settings(&s,2,s.main.boot,20,100,1001,1)==SR_REJECT);
     assert(s.main.staged==1);
     assert(hmi_cap_set(&s.hmi.param,1));s.hmi.req_id=2;
@@ -188,9 +188,12 @@ static void transactions(void){
     assert(s.main.request.configured[0]==5000);
     assert(!ack(&s,2,5000,10000,1000,60000,true));
     assert(hmi_parameter_set(&s.hmi.param,FREQUENCY,29999));s.hmi.req_id=4;
-    assert(request(&s)==SR_REJECT);s.now=250;telemetry(&s,5,true);
-    assert(hmi_view_ack(&s.hmi.m,&s.hmi.link,&s.hmi.param,4)==HA_REJECTED);
-    assert(s.main.request.configured[0]==5000&&s.main.request.configured[1]==10000);
+    assert(s.hmi.param.requested[PERIOD]==1650);
+    assert(request(&s)==SR_STAGE);apply(&s,1650);s.now=250;telemetry(&s,5,true);
+    assert(ack(&s,4,1650,29999,1000,60000,false));
+    assert(hmi_view_ack(&s.hmi.m,&s.hmi.link,&s.hmi.param,4)==HA_CONFIGURED);
+    assert(s.main.request.configured[0]==1650&&s.main.request.configured[1]==29999);
+    assert(!hmi_parameter_set(&s.hmi.param,FREQUENCY,30000));
     puts("PASS transactions: startup, all four fields, pending/configured/limited, duplicate, invalid, stale, target");
 }
 static void fault_recovery(void){
